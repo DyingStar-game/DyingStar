@@ -12,7 +12,7 @@ const LOWER_MAX_DB: float = -9.0
 const CORRECT_DB_S: float = 3.0
 ## A sound is speech when it is this far over the background noise, and over the floor (dB).
 const SPEECH_OVER_NOISE_DB: float = 10.0
-const FLOOR_DB: float = -52.0
+const FLOOR_DB: float = -60.0
 ## How fast the background noise is found to be louder (dB/s); found quieter at once.
 const NOISE_RISE_DB_S: float = 1.5
 ## Kept sending after the last speech (s): the ends of words, the pauses between them.

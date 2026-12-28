@@ -23,7 +23,7 @@ const RANGE_M: float = 150.0
 const RADIO_DB: float = 0.0
 ## Seconds to go from one way of hearing to the next: stepping behind a wall is no switch.
 const SMOOTH_S: float = 0.18
-## Height of the mouth above a player's origin, its feet (m).
+## Height of the mouth of a standing player above its origin, its feet (m): VoiceAcoustics.mouth_height.
 const MOUTH_HEIGHT_M: float = 1.6
 
 ## Only bare rock sends words back whole: the echo comes in over this hardness, at this level at most (dB).
@@ -42,6 +42,8 @@ var _target := VoiceAcoustics.Hearing.new()
 # What is heard now, on its way to _target: muffle, wet, room, hard, gain.
 var _now := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
 var _settled: bool = false
+var _ringing: bool = false
+var _probed: bool = false
 
 
 func _init(mix_rate: float = 48000.0) -> void:
@@ -89,11 +91,17 @@ static func catch_up(waiting_s: float) -> float:
 	return 1.0 + CATCH_UP_MAX * clampf((waiting_s - LEAD_S) / CATCH_UP_OVER_S, 0.0, 1.0)
 
 
+## Whether it was found to come through air, not on the radio.
+func on_air() -> bool:
+	return _probed and not _target.radio
+
+
 ## From now on this voice is heard as [param hearing].
 func hear_as(hearing: VoiceAcoustics.Hearing) -> void:
 	if hearing.radio != _target.radio:
 		_switch_radio(hearing.radio)
 	_target = hearing
+	_probed = true
 	_settled = false
 
 
@@ -119,12 +127,18 @@ func _apply() -> void:
 	_low_pass.cutoff_hz = VoiceAcoustics.cutoff_hz(_now[0])
 	AudioServer.set_bus_effect_enabled(at, LOW_PASS, _now[0] > 0.01)
 	var rings: bool = _now[1] > 0.01
+	if rings and not _ringing:
+		# Switched off they kept the end of an old sentence, and would play it now: put back in, they are empty.
+		for effect: Array in [[ECHO, _echo], [REVERB, _reverb]]:
+			AudioServer.remove_bus_effect(at, effect[0])
+			AudioServer.add_bus_effect(at, effect[1], effect[0])
 	if rings:
 		_reverb.wet = _now[1]
 		_reverb.dry = 1.0 - 0.5 * _now[1]
 		_reverb.room_size = lerpf(0.2, 0.92, _now[2])
 		_reverb.damping = lerpf(0.65, 0.2, _now[3])
 	AudioServer.set_bus_effect_enabled(at, REVERB, rings)
+	_ringing = rings
 	var echo: float = smoothstep(ECHO_FROM, 1.0, _now[3]) * _now[2] if rings else 0.0
 	if echo > 0.01:
 		_echo.tap1_level_db = ECHO_DB + linear_to_db(echo)

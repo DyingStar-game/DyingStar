@@ -41,13 +41,10 @@ func test_a_voice_plays_on_its_speakers_body() -> void:
 	var body := Node3D.new()
 	add_child_autofree(body)
 	_agent.players_list[ALICE] = body
-	assert_null(_voice._find_player_node(ALICE), "Horizon has not named her: nobody to hear")
-	_voice.allow_participant(ALICE, ALICE)
-	assert_same(_voice._find_player_node(ALICE), body)
+	assert_same(_voice._find_player_node(ALICE), body, "without a word from Horizon")
 
 
 func test_a_player_met_again_is_found_again() -> void:
-	_voice.allow_participant(ALICE, ALICE)
 	var body := Node3D.new()
 	add_child(body)
 	_agent.players_list[ALICE] = body
@@ -56,16 +53,17 @@ func test_a_player_met_again_is_found_again() -> void:
 	var next := Node3D.new()
 	add_child_autofree(next)
 	_agent.players_list[ALICE] = next
-	assert_same(_voice._find_player_node(ALICE), next, "no second word from Horizon needed")
+	assert_same(_voice._find_player_node(ALICE), next)
 
 
 func test_a_forbidden_voice_has_no_body() -> void:
 	var body := Node3D.new()
 	add_child_autofree(body)
 	_agent.players_list[ALICE] = body
-	_voice.allow_participant(ALICE, ALICE)
 	_voice.forbid_participant(ALICE)
 	assert_null(_voice._find_player_node(ALICE))
+	_voice.allow_participant(ALICE)
+	assert_same(_voice._find_player_node(ALICE), body, "allowed again")
 
 
 func test_a_late_speaker_catches_up_a_little() -> void:

@@ -1,6 +1,8 @@
 extends GutTest
 ## The way a voice reaches us: walls, rooms, caves, air (VoiceAcoustics), on a real physics space.
 
+const TRUCK := "res://scenes/_universe/vehicles/ground/trucks/truck.tscn"
+
 var _world: Node3D
 
 
@@ -120,9 +122,60 @@ func test_a_speaker_outlives_a_change_of_parent() -> void:
 
 
 func test_a_truck_with_its_doors_shut_muffles() -> void:
-	var truck := (load("res://scenes/_universe/vehicles/ground/trucks/truck.tscn") as PackedScene).instantiate() as Vehicle
+	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
 	_world.add_child(truck)
 	assert_true(VoiceAcoustics.is_closed_cab(truck))
 	truck.server_toggle_door(truck.door_ids()[0], true)
 	assert_false(VoiceAcoustics.is_closed_cab(truck), "a door open lets the voice out")
 	assert_false(VoiceAcoustics.is_closed_cab(null), "on foot")
+
+
+func test_someone_standing_in_a_ship_is_in_it() -> void:
+	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
+	_world.add_child(truck)
+	var rider := Node3D.new()
+	truck.add_child(rider)
+	assert_same(VoiceAcoustics.vehicle_of(rider), truck, "on foot, a child of the ship")
+	assert_null(VoiceAcoustics.vehicle_of(_world))
+
+
+func test_a_crate_in_ones_arms_is_no_wall() -> void:
+	var speaker := Node3D.new()
+	speaker.position = Vector3(5, 0, 0)
+	_world.add_child(speaker)
+	var crate := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = Vector3(0.6, 6, 6)
+	crate.add_child(shape)
+	crate.position.x = -0.8
+	speaker.add_child(crate)
+	for _i in 3:
+		await get_tree().physics_frame
+	var space := _world.get_world_3d().direct_space_state
+	var mouth := speaker.position + Vector3.UP * 1.6
+	assert_gt(VoiceAcoustics.obstacle(space, Vector3.UP * 1.6, mouth, Vector3.UP, []), 0.0, "a crate by itself")
+	assert_eq(VoiceAcoustics.obstacle(space, Vector3.UP * 1.6, mouth, Vector3.UP,
+			VoiceAcoustics.carried_bodies(speaker)), 0.0)
+
+
+func test_a_street_of_a_dead_moon_holds_no_air() -> void:
+	for side: float in [-1.0, 1.0]:
+		_wall(Vector3(0, 0, side * 4.0), Vector3(200, 60, 0.2))
+	var heard: VoiceAcoustics.Hearing = await _hear(3.0)
+	assert_true(heard.radio, "two walls and the sky")
+	_wall(Vector3(0, 30, 0), Vector3(200, 0.2, 20))
+	heard = await _hear(3.0)
+	assert_true(heard.radio, "a covered street is still open at its ends")
+	for side: float in [-1.0, 1.0]:
+		_wall(Vector3(side * 90.0, 0, 0), Vector3(0.2, 80, 20))
+	heard = await _hear(3.0)
+	assert_false(heard.radio, "a hall closed at both ends, 90 m away: a station")
+
+
+func test_the_mouth_follows_the_stance() -> void:
+	var player := Player.new()
+	assert_almost_eq(VoiceAcoustics.mouth_height(player), VoiceSpeaker.MOUTH_HEIGHT_M, 0.15)
+	player.stance = 1
+	assert_lt(VoiceAcoustics.mouth_height(player), 1.3, "crouched")
+	player.free()

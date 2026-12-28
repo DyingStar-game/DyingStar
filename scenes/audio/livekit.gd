@@ -28,11 +28,15 @@ const HEARD_BONUS_M: float = 3.0
 const ACOUSTICS_INTERVAL_S: float = 0.2
 ## Kept sending after the push-to-talk key is let go (s): the finger is quicker than the last word.
 const RELEASE_TAIL_S: float = 0.25
+## Longest stall of the game that loses nothing of what is said in the microphone (s).
+const MIC_BUFFER_S: float = 0.3
 ## Microphones' rumble, breath and desk knocks are under this (Hz).
 const MIC_HIGH_PASS_HZ: float = 90.0
 ## Wait before joining the room again after losing it (s): doubled at each failure, up to the maximum.
 const REJOIN_FIRST_S: float = 2.0
 const REJOIN_MAX_S: float = 30.0
+## A room that held this long (s) before it was lost is joined again after the first wait.
+const REJOIN_STABLE_S: float = 30.0
 ## System libraries LiveKit's library loads by itself when it joins a room (Linux, VA-API video
 ## encoding). Its loader stubs abort the whole game when one is missing -- the client closed as the
 ## player entered the game on NixOS through appimage-run (2026-10-25) -- so voice is left off instead.
@@ -91,10 +95,11 @@ static func missing_system_libraries(names: Array[String] = SYSTEM_LIBRARIES) ->
 			missing.append(library)
 	return missing
 
-## Who we may hear: participant identity -> player uuid, as told by Horizon (livekit_subscribe). Kept when
-## the participant leaves the room: one that lost its connection comes back, and Horizon, which saw
-## nothing, does not tell us again.
-var mapping_participant_player: Dictionary = {}
+## Players Horizon forbade us to hear (livekit_unsubscribe): uuid -> true. Everybody else in the room whose
+## body is near us is heard, without a word from Horizon: a participant's identity IS the player's uuid.
+## Waiting for its livekit_subscribe left two players who were close at login deaf to each other: it comes
+## before our room exists for the one who arrives, and never for the one already there (seen in game).
+var _forbidden: Dictionary = {}
 
 # Voices received: track sid -> { "participant_id", "lk_stream": LiveKitAudioStream, "mix_rate",
 # "player": its VoiceSpeaker or null while its body is not there, "probed_ms" }
@@ -103,6 +108,7 @@ var _audio_bridges: Dictionary = {}
 var _subscribed: Dictionary = {}
 var _hearing_in: float = 0.0
 var _rejoin_after: float = REJOIN_FIRST_S
+var _connected_ms: int = -1
 var _mic: VoiceMic = null
 var _talk_tail_s: float = 0.0
 
@@ -177,7 +183,7 @@ func _join_room() -> void:
 func _on_connected():
 	# print("[livekit] Connected as: ", room.get_local_participant().get_identity())
 	_set_link_state(LinkState.CONNECTED, "")
-	_rejoin_after = REJOIN_FIRST_S
+	_connected_ms = Time.get_ticks_msec()
 	_refresh_identities()  # those already in the room never fire participant_connected
 	_start_microphone_publish()
 
@@ -205,6 +211,9 @@ func _check_room_lost() -> void:
 func _rejoin_later() -> void:
 	if _shut_down or room == null:
 		return
+	if _connected_ms >= 0 and Time.get_ticks_msec() - _connected_ms > REJOIN_STABLE_S * 1000.0:
+		_rejoin_after = REJOIN_FIRST_S  # it had held: not a room that throws us out each time we come in
+	_connected_ms = -1
 	_free_all_bridges()
 	_subscribed.clear()
 	_identity_by_participant.clear()
@@ -273,16 +282,16 @@ func _on_track_published(_publication, participant):
 	_subscribed.erase(_identity_of(participant))
 
 
-## Horizon says we may hear [param participant_id], who plays [param player_uuid].
-func allow_participant(participant_id: String, player_uuid: String) -> void:
-	mapping_participant_player[participant_id] = player_uuid
+## Horizon says we may hear [param participant_id] again (everybody may be, until it forbids them).
+func allow_participant(participant_id: String) -> void:
+	_forbidden.erase(participant_id)
 
 
 ## Horizon says we may no longer hear [param participant_id].
 func forbid_participant(participant_id: String) -> void:
 	if _subscribed.has(participant_id):
 		_set_subscribed(participant_id, false)
-	mapping_participant_player.erase(participant_id)
+	_forbidden[participant_id] = true
 
 
 ## Whether a voice [param distance_m] away is wanted, given whether it is heard now.
@@ -293,14 +302,14 @@ static func wants_voice(distance_m: float, heard: bool) -> bool:
 ## Ask the room for the voices of the players near us, and let go of the others.
 ##
 ## Looked at again and again rather than on events: a voice needs our room joined, the other one's too,
-## their microphone published, Horizon's word and their body in our world. These come in any order and
-## any of them can go away and come back, and each order missed was somebody nobody heard.
+## their microphone published, and their body in our world. These come in any order and any of them can go
+## away and come back, and each order missed was somebody nobody heard.
 func _update_hearing() -> void:
 	if room == null or link_state != LinkState.CONNECTED:
 		return
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	var distances: Dictionary = {}  # those in range: participant -> metres
-	for participant_id: String in mapping_participant_player:
+	for participant_id: String in _identity_by_participant.values():
 		var body: Node3D = _find_player_node(participant_id)
 		if body != null and camera != null:
 			var distance_m: float = camera.global_position.distance_to(body.global_position)
@@ -433,7 +442,8 @@ func _attach_speaker(key: String) -> bool:
 func _physics_process(_delta: float) -> void:
 	var due: Dictionary = {}
 	for bridge: Dictionary in _audio_bridges.values():
-		if is_instance_valid(bridge["player"]) and (due.is_empty() or bridge["probed_ms"] < due["probed_ms"]):
+		if is_instance_valid(bridge["player"]) and bridge["player"].is_inside_tree() \
+				and (due.is_empty() or bridge["probed_ms"] < due["probed_ms"]):
 			due = bridge
 	var now: int = Time.get_ticks_msec()
 	var camera: Camera3D = get_viewport().get_camera_3d()
@@ -441,16 +451,17 @@ func _physics_process(_delta: float) -> void:
 		return
 	due["probed_ms"] = now
 	var speaker: VoiceSpeaker = due["player"]
+	speaker.position.y = VoiceAcoustics.mouth_height(speaker.get_parent())
 	speaker.hear_as(VoiceAcoustics.probe(speaker.get_parent(), speaker.global_position, Player.of(camera),
-			camera.global_position))
+			camera.global_position, speaker.on_air()))
 
 
 ## The body of the player behind [param participant_id], or null while it is not in our world.
 func _find_player_node(participant_id: String) -> Node3D:
 	var agent = NetworkOrchestrator.network_agent
-	if agent == null or not ("players_list" in agent):
+	if agent == null or not ("players_list" in agent) or _forbidden.has(participant_id):
 		return null
-	var body = agent.players_list.get(mapping_participant_player.get(participant_id, ""), null)
+	var body = agent.players_list.get(participant_id, null)
 	# Checked before any cast: a freed node held by the list would abort it.
 	return body if is_instance_valid(body) and body is Node3D and body.is_inside_tree() else null
 
@@ -534,7 +545,7 @@ func shutdown() -> void:
 
 	# Stop receiving: close each reader thread and free each speaker.
 	_free_all_bridges()
-	mapping_participant_player.clear()
+	_forbidden.clear()
 	_subscribed.clear()
 	_identity_by_participant.clear()
 
@@ -545,7 +556,7 @@ func shutdown() -> void:
 			# Quitting waits until it has left (GameOrchestrator.voice_rooms_leaving).
 			var leaving: LiveKitRoom = room
 			GameOrchestrator.voice_rooms_leaving.append(leaving)
-			leaving.disconnected.connect(func(_reason: String) -> void:
+			leaving.disconnected.connect(func(_reason: String = "") -> void:
 				GameOrchestrator.voice_rooms_leaving.erase(leaving), CONNECT_ONE_SHOT)
 			room.disconnect_from_room()
 		room = null
@@ -592,6 +603,7 @@ func _start_microphone_publish() -> void:
 			break
 	if _mic_capture == null:
 		_mic_capture = AudioEffectCapture.new()
+		_mic_capture.buffer_length = MIC_BUFFER_S
 		var high_pass := AudioEffectHighPassFilter.new()
 		high_pass.cutoff_hz = MIC_HIGH_PASS_HZ
 		AudioServer.add_bus_effect(bus_idx, high_pass)
@@ -612,7 +624,8 @@ func _start_microphone_publish() -> void:
 		push_warning("[livekit] Failed to create LiveKitLocalAudioTrack")
 		return
 
-	_mic_publication = room.get_local_participant().publish_track(_mic_track, {})
+	_mic_publication = room.get_local_participant().publish_track(_mic_track,
+			{"source": LiveKitTrack.SOURCE_MICROPHONE})
 	# print("[livekit] Microphone track published")
 	# Honour a mute chosen before the room existed (HUD button, previous session).
 	_apply_microphone_state()

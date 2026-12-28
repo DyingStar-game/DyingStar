@@ -1956,11 +1956,11 @@ func vocal_manage(event: Dictionary) -> void:
 	livekit_node.livekit_token = event["token"]
 	add_child(livekit_node)
 
-## Horizon names a player near us whose voice we may hear; livekit.gd subscribes while they are in range.
+## Horizon lets us hear a player it had forbidden (livekit.gd hears everybody near us otherwise).
 func vocal_subscribe_manage(event: Dictionary) -> void:
 	var lk: Node = get_node_or_null("LiveKitAudio")
-	if lk != null and event.has("participant_uuid") and event.has("player_id"):
-		lk.allow_participant(event["participant_uuid"], event["player_id"])
+	if lk != null and event.has("participant_uuid"):
+		lk.allow_participant(event["participant_uuid"])
 
 func vocal_unsubscribe_manage(event: Dictionary) -> void:
 	var lk: Node = get_node_or_null("LiveKitAudio")

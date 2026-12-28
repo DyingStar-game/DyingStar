@@ -29,8 +29,10 @@ class Hearing extends RefCounted:
 const WALL_CUTOFF_HZ: float = 450.0
 const WALL_DB: float = -10.0
 const OPEN_CUTOFF_HZ: float = 20000.0
-## What is left of a wall when the voice finds a way around it (a door, a corner): 1 = as good as a wall.
-const CORNER_MUFFLE: float = 0.35
+## What is left of a wall when the voice finds one way around it (a door, a corner), and all of them (a post,
+## a crate): 1 = as good as a wall.
+const CORNER_MUFFLE: float = 0.55
+const POST_MUFFLE: float = 0.15
 ## A closed cab, for whoever is on its other side.
 const CAB_MUFFLE: float = 0.55
 ## How far aside (m) a way around an obstacle is looked for.
@@ -48,6 +50,15 @@ const RADIO_AIR: float = 0.03
 ## Thin air takes this much off at most, dense air adds this much at most (dB).
 const THIN_AIR_DB: float = -14.0
 const DENSE_AIR_DB: float = 3.0
+## Where the air is that thin, a place is closed, and holds its own, with a roof and this many of the nine
+## directions walled in; a voice already on air stays so with fewer: a corridor's end is no switch.
+const SEALED_FROM: int = 8
+const SEALED_UNTIL: int = 6
+## How far (m) those walls are looked for: a station's hall is wide.
+const SEALED_REACH_M: float = 150.0
+## The mouth is this far (m) under the top of the head, and this high for someone lying down.
+const MOUTH_UNDER_TOP_M: float = 0.2
+const MOUTH_LYING_M: float = 0.3
 ## What a speaker who turns their back loses (dB).
 const BACK_DB: float = -5.0
 ## In a cave, a voice this far (m) is wholly round a bend.
@@ -78,7 +89,7 @@ static func through(first: float, second: float) -> float:
 static func around(ways: int, tried: int) -> float:
 	if ways <= 0 or tried <= 0:
 		return 1.0
-	return lerpf(CORNER_MUFFLE * 1.6, CORNER_MUFFLE, float(ways) / float(tried))
+	return lerpf(CORNER_MUFFLE, POST_MUFFLE, float(ways - 1) / maxf(tried - 1, 1.0))
 
 
 ## The room made by [param hits] walls met out of [param rays], [param mean_m] away on average:
@@ -112,17 +123,22 @@ static func rock_muffle(mine: float, theirs: float, distance_m: float) -> float:
 # ------------------------------------------------------------------------------ the world
 
 ## How [param speaker] (a player's body, its mouth at [param mouth]) is heard by [param own], from
-## [param ear]. Physics frame only: elsewhere there are no rays, and nothing is in the way.
-static func probe(speaker: Node3D, mouth: Vector3, own: Node3D, ear: Vector3) -> Hearing:
+## [param ear]. [param was_on_air]: they were heard through air until now, for the edges of it. Physics frame only:
+## elsewhere there are no rays, and nothing is in the way.
+static func probe(speaker: Node3D, mouth: Vector3, own: Node3D, ear: Vector3, was_on_air: bool = false) -> Hearing:
 	var out := Hearing.new()
 	var distance_m: float = ear.distance_to(mouth)
 	var their_vehicle: Node3D = vehicle_of(speaker)
 	var own_vehicle: Node3D = vehicle_of(own)
 	var together: bool = their_vehicle != null and their_vehicle == own_vehicle
 	var space: PhysicsDirectSpaceState3D = speaker.get_world_3d().direct_space_state
+	var skip: Array[RID] = carried_bodies(speaker)
+	skip.append_array(carried_bodies(own))
 	var room := Vector2.ZERO
-	if space != null and not together:
-		var skip: Array[RID] = []
+	if space != null and together:
+		if not is_seated(speaker):  # walking about in a ship: its cabin rings, and stands in nobody's way
+			room = _room(space, mouth, _up_of(speaker), skip)
+	elif space != null:
 		for vehicle: Node3D in [their_vehicle, own_vehicle]:
 			if vehicle is CollisionObject3D:
 				skip.append((vehicle as CollisionObject3D).get_rid())
@@ -142,33 +158,64 @@ static func probe(speaker: Node3D, mouth: Vector3, own: Node3D, ear: Vector3) ->
 	# Further away less of the voice itself reaches us, and as much of the room.
 	out.wet = minf(out.wet * (1.0 + distance_m / 25.0), 0.75)
 
-	# Walls all around hold their air: a station's halls, a ship, a sealed room on a dead moon. Not being
-	# aboard: someone drifting beside the station has none.
-	var held: bool = together or (rock <= 0.0 and room.x > 0.0)
 	var air: float = air_at(speaker, mouth)
-	var no_air: bool = air < RADIO_AIR and not held
-	if not no_air and not together and own != null and space != null and air_at(own, ear) < RADIO_AIR:
-		# We are the one outside: they hear us on the radio, so we hear them on it too.
-		no_air = own_rock <= 0.0 and _room(space, ear, _up_of(own), []).x <= 0.0
-	if no_air:
-		out.radio = true
-		out.muffle = 0.0
-		out.wet = 0.0
-		return out
-	out.gain_db = air_db(NORMAL_AIR if held and air < NORMAL_AIR else air)
+	if not together and space != null:
+		# Both need air: whoever is outside hears the others on the radio, as they hear them.
+		var theirs: bool = _breathes(space, speaker, mouth, air, their_vehicle, rock, was_on_air)
+		if not theirs or (own != null and not _breathes(space, own, ear, air_at(own, ear), own_vehicle, own_rock, was_on_air)):
+			out.radio = true
+			out.muffle = 0.0
+			out.wet = 0.0
+			return out
+	out.gain_db = air_db(maxf(air, NORMAL_AIR) if air < RADIO_AIR else air)
 	if distance_m > 0.1:
 		out.gain_db += facing_db((-speaker.global_basis.z).normalized().dot((ear - mouth) / distance_m))
 	return out
 
 
-## The vehicle [param body] rides in, or null.
+## Air to speak in at [param point]: the world's [param air], or the one a closed place holds: a cabin with
+## its doors shut, a cave, the halls of a station.
+static func _breathes(space: PhysicsDirectSpaceState3D, body: Node3D, point: Vector3, air: float, vehicle: Node3D,
+		rock: float, was_on_air: bool) -> bool:
+	if air >= RADIO_AIR * (1.0 if was_on_air else 1.5) or rock > 0.0 or is_closed_cab(vehicle):
+		return true
+	var up: Vector3 = _up_of(body)
+	if not _ray.cast(space, point, point + up * SEALED_REACH_M, Globals.MASK_OBSTACLE, carried_bodies(body)):
+		return false
+	var walls: Vector2 = _walls(space, point, up, carried_bodies(body), SEALED_REACH_M)
+	return int(walls.x) >= (SEALED_UNTIL if was_on_air else SEALED_FROM)
+
+
+static func is_seated(body: Node) -> bool:
+	return body != null and not str(body.get(&"seated_role")) in ["", "<null>"]
+
+
+## The vehicle [param body] is in, seated or walking about in it (a ship's cabin), or null.
 static func vehicle_of(body: Node) -> Node3D:
-	if body == null or str(body.get(&"seated_role")) in ["", "<null>"]:
-		return null
-	var walk: Node = body.get_parent()
+	var walk: Node = body.get_parent() if body != null else null
 	while walk != null and not (walk is Vehicle):
 		walk = walk.get_parent()
 	return walk as Node3D
+
+
+## What [param body] holds, which keeps its collision while carried: a crate in one's arms is no wall.
+static func carried_bodies(body: Node) -> Array[RID]:
+	var out: Array[RID] = []
+	if body == null:
+		return out
+	for child: Node in body.get_children():
+		if child is CollisionObject3D:
+			out.append((child as CollisionObject3D).get_rid())
+	return out
+
+
+## How high (m) above its feet the mouth of [param body] is: standing, crouched, lying down.
+static func mouth_height(body: Node) -> float:
+	if body == null or not body.has_method(&"stance_height"):
+		return VoiceSpeaker.MOUTH_HEIGHT_M
+	if is_instance_valid(body.get(&"lying_on")):
+		return MOUTH_LYING_M
+	return maxf(float(body.call(&"stance_height")) - MOUTH_UNDER_TOP_M, MOUTH_LYING_M)
 
 
 ## A cab with doors, all of them shut.
@@ -241,15 +288,22 @@ static func obstacle(space: PhysicsDirectSpaceState3D, ear: Vector3, mouth: Vect
 	return around(ways, 3)
 
 
-## The room around [param from] (room_of): nine rays, the ground left out.
+## The room around [param from] (room_of), within ROOM_REACH_M.
 static func _room(space: PhysicsDirectSpaceState3D, from: Vector3, up: Vector3, skip: Array[RID]) -> Vector2:
+	var walls: Vector2 = _walls(space, from, up, skip, ROOM_REACH_M)
+	return room_of(int(walls.x), 9, walls.y)
+
+
+## (how many of nine rays meet a wall within [param reach], how far they are on average); the ground left out.
+static func _walls(space: PhysicsDirectSpaceState3D, from: Vector3, up: Vector3, skip: Array[RID],
+		reach: float) -> Vector2:
 	var a: Vector3 = up.cross(Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
 	var b: Vector3 = up.cross(a)
 	var hits: int = 0
 	var total_m: float = 0.0
 	for dir: Vector3 in [up, a, -a, b, -b, (a + up).normalized(), (up - a).normalized(),
 			(b + up).normalized(), (up - b).normalized()]:
-		if _ray.cast(space, from, from + dir * ROOM_REACH_M, Globals.MASK_OBSTACLE, skip):
+		if _ray.cast(space, from, from + dir * reach, Globals.MASK_OBSTACLE, skip):
 			hits += 1
 			total_m += from.distance_to(_ray.hit.position)
-	return room_of(hits, 9, total_m / maxf(hits, 1.0))
+	return Vector2(hits, total_m / maxf(hits, 1.0))
