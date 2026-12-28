@@ -1096,6 +1096,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# GradeGeom.with_tangent): the tube had the same wedge at a tile seam.
 		# v75 → v96: a chunk waits for the lines of the chunks around it, and what was laid out before all its tiles were here (a
 		# line, a bridge that is not one) is no longer kept (TileResidency, PlanetData; v76 to v95 are another change's).
+		# v96 → v100: mesh and shape keep the heights of the cells a road's cutting refines, for the scattered rocks to
+		# stand on ("nova_fine", GradeRefine; v97 to v99 are other changes').
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1104,7 +1106,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v96%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v100%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -6596,9 +6598,9 @@ func _nova_lay_rocks(key: String, nside: int, ipix: int, shape: ConcavePolygonSh
 	var slot := [-1]
 	slot[0] = PerfTasks.add_task("nova:lay_rocks", func() -> void:
 		var t0 := Time.get_ticks_usec()
-		var grid := NOVA_ROCKS.chunk_grid(data, nside, ipix, shape)
+		var ground: Array = NOVA_ROCKS.chunk_ground(data, nside, ipix, shape)
 		var t1 := Time.get_ticks_usec()
-		var boxes: Array = NOVA_ROCKS.lay(descs, data, data.nova_relief, nside, ipix, grid, origin, cancel)
+		var boxes: Array = NOVA_ROCKS.lay(descs, data, data.nova_relief, nside, ipix, ground[0], origin, cancel, ground[1])
 		var t2 := Time.get_ticks_usec()
 		var body: StaticBody3D = NOVA_ROCKS.make_body(boxes, key, origin)
 		var times := Vector3(t1 - t0, t2 - t1, Time.get_ticks_usec() - t2) / 1000.0
@@ -6937,6 +6939,7 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 	var res := int(mesh.get_meta("nova_res"))
 	var grid: PackedVector3Array = mesh.get_meta("nova_grid")
 	var vid: PackedInt32Array = mesh.get_meta("nova_vid")
+	var fine: Dictionary = mesh.get_meta("nova_fine", {})
 	var center: Vector3 = info.center
 	var data := planet_data
 	var mi_id := mi.get_instance_id()
@@ -6957,7 +6960,7 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 				# The zones and the ground kept clear round the chunk, read here and not on the main thread: their
 				# modifier tiles may be decoded, the roads, pads and village beds gathered (as the chunk builders do).
 				var zones := NovaScatter.zone_context(data, nside, ipix)
-				var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(res, grid, vid, center), zones,
+				var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(res, grid, vid, center, fine), zones,
 						cancel, false, masks)
 				PerfTasks.deferred("nova:scatter_done", _nova_scatter_done.bind(slot, job_id, mi_id, gen, epoch, cancel, masks,
 						laid)))
