@@ -9,7 +9,7 @@ extends Node
 ## never lent: their own steps ring whatever the noise around.
 
 const SLOTS: int = 8
-## Before the players it starts, which otherwise wait for one more physics step.
+## Before the players: one told to play begins in its own physics step, its bus chosen by then.
 const PRIORITY: int = -100
 const BUS_PREFIX: String = "World"
 ## How often (s) the way of a body's sounds is asked again.
@@ -41,17 +41,12 @@ static var _instance: WorldSounds = null
 var _own: Slot = null  # the listener's
 var _slots: Array[Slot] = []  # the others', lent
 var _looked: bool = false  # one body asked for again per physics step, no more: a look is a dozen rays
-var _waiting: Array[AudioStreamPlayer3D] = []  # to be started, or picked up, at the next physics step
+var _waiting: Array[AudioStreamPlayer3D] = []  # taken at the next physics step
 
 
-## Start [param player], in the tree already, at the next physics step when this is none: the world can only be
-## asked from there, and a sound behind a wall must not begin in front of it.
-static func play(player: AudioStreamPlayer3D) -> void:
-	player.set_meta(&"world_start", true)
-	_of(player)._take(player)
-
-
-## The same for a loop that its owner starts and stops: call it each time it is started.
+## Have [param player], just told to play, heard through the world. A loop its owner starts and stops: call it each
+## time it is started. The world can only be asked in a physics step, which is where a player really begins:
+## nothing is heard before we know how.
 static func follow(player: AudioStreamPlayer3D) -> void:
 	_of(player)._take(player)
 
@@ -104,9 +99,7 @@ func _process(delta: float) -> void:
 
 
 func _begin(player: AudioStreamPlayer3D, listener: Node3D, camera: Camera3D) -> void:
-	var starts: bool = player.has_meta(&"world_start")
-	player.remove_meta(&"world_start")
-	if not starts and not player.playing:
+	if not player.playing:
 		return  # stopped before we came to it
 	player.bus = Sfx3D.SFX_BUS
 	var near: bool = camera != null and (player.max_distance <= 0.0
@@ -118,8 +111,6 @@ func _begin(player: AudioStreamPlayer3D, listener: Node3D, camera: Camera3D) -> 
 			_ask(slot, player, listener, camera, slot.idle_s >= TAIL_S)
 		slot.idle_s = 0.0
 		player.bus = slot.acoustics.name
-	if starts:
-		player.play()
 
 
 ## The bus of [param body], or a free one, or the one that has been silent the longest; null when all play.
