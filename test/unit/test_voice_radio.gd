@@ -46,12 +46,28 @@ func test_a_radio_stays_on_the_squad_whichever_it_is() -> void:
 	assert_eq(_radio.tuned(1).id, "another")
 
 
-func test_a_channel_that_is_gone_leaves_the_first_one() -> void:
+func test_a_chosen_channel_that_is_gone_leaves_none() -> void:
+	# Deleted under them, the radio went to the command: they would have spoken there without having chosen it.
 	_radio.tune(1, "m")
 	_radio.learn([SQUAD, COMMAND], ALICE)
-	assert_eq(_radio.tuned(1).id, "c")
-	_radio.learn([], ALICE)
 	assert_eq(_radio.tuned(1), {})
+	assert_string_contains(_radio.text(1), tr("%%RADIO_LOST"))
+	_radio.tick(0.01, 1)
+	assert_false(_radio.on_air())
+	assert_eq(_said, [], "the key sends nothing")
+	assert_eq(_radio.tuned(0).id, "s", "never tuned: on its first one")
+	_radio.learn([SQUAD, COMMAND, MINING], ALICE)
+	assert_eq(_radio.tuned(1).id, "m", "back on it when it returns")
+
+
+func test_a_chosen_channel_is_not_gone_before_the_service_answers() -> void:
+	_radio.tune(1, "m")
+	_radio.forget()
+	assert_eq(_radio.tuned(1), {})
+	assert_false(_radio.is_lost(1))
+	assert_string_contains(_radio.text(1), tr("%%RADIO_OFF"))
+	_radio.learn([SQUAD, COMMAND, MINING], ALICE)
+	assert_eq(_radio.tuned(1).id, "m")
 
 
 func test_a_channel_opens_and_closes_for_its_players_only() -> void:

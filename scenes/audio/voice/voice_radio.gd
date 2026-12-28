@@ -53,6 +53,7 @@ var held: int = NONE
 ## Sends a word to some players: (word: String, to: PackedStringArray). livekit.gd's, or a test's.
 var say: Callable = Callable()
 var _own: String = ""
+var _known: bool = false  # the service has answered: a channel that is not there is gone, not late
 var _sources: Dictionary = {}  # source -> its channels
 var _claims: Dictionary = {}  # who says they speak: id -> [channel id, seconds left]
 var _air: Dictionary = {}  # the channel we speak on, empty for none
@@ -98,20 +99,30 @@ static func name_of(channel: Dictionary) -> String:
 	return TranslationServer.translate(KIND_NAMES[kind]) if KIND_NAMES.has(kind) else str(channel.get("name", ""))
 
 
-## The channel [param radio] is on, empty for none.
+## The channel [param radio] is on, empty for none. One the player chose and is not on any more (deleted, their rank
+## taken off it, another corporation active) leaves the radio without a channel, never on another they did not choose;
+## the choice is kept, for when it comes back.
 func tuned(radio: int) -> Dictionary:
 	if radio == NONE:
 		return {}
-	var first: String = RADIOS[radio].first
-	var wanted: String = str(SettingsManager.config.get_value(SECTION, SETTING % radio, first))
-	var otherwise: Dictionary = {}
+	var wanted: String = _chosen(radio)
+	if wanted == "":
+		wanted = RADIOS[radio].first
 	for channel: Dictionary in channels():
-		var key: String = key_of(channel)
-		if key == wanted:
+		if key_of(channel) == wanted:
 			return channel
-		if key == first:
-			otherwise = channel
-	return {} if wanted == OFF else otherwise  # the one chosen is gone: as before the choice
+	return {}
+
+
+## Whether [param radio] is without a channel because the one the player chose is not there for them now. Not said
+## before the service has answered once.
+func is_lost(radio: int) -> bool:
+	return _known and not _chosen(radio) in ["", OFF] and tuned(radio).is_empty()
+
+
+## What the player tuned [param radio] to, there or not: a key, OFF, or "" when they never did.
+static func _chosen(radio: int) -> String:
+	return str(SettingsManager.config.get_value(SECTION, SETTING % radio, ""))
 
 
 ## Put [param radio] on the channel of that [param key] (see [method key_of]), or OFF.
@@ -136,7 +147,7 @@ func text(radio: int) -> String:
 	var channel: Dictionary = tuned(radio)
 	var what: String
 	if channel.is_empty():
-		what = TranslationServer.translate("%%RADIO_OFF")
+		what = TranslationServer.translate("%%RADIO_LOST" if is_lost(radio) else "%%RADIO_OFF")
 	else:
 		what = name_of(channel)
 		if not may_speak(channel):
@@ -230,11 +241,13 @@ func refresh() -> void:
 ## Take in the service's channels, [param own] being our own id.
 func learn(theirs: Array, own: String) -> void:
 	_own = own
+	_known = true
 	offer(SERVICE, theirs)
 
 
 ## Leaving the game: nothing of it goes to the next one.
 func forget() -> void:
+	_known = false
 	_sources.clear()
 	_claims.clear()
 	_air = {}

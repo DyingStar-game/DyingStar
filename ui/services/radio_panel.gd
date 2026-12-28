@@ -65,6 +65,8 @@ func _fill_radios() -> void:
 		var on: Dictionary = ours.tuned(radio)
 		_select_enum_value(pick, VoiceRadio.OFF if on.is_empty() else VoiceRadio.key_of(on))
 		var note: String = "" if on.is_empty() else tr("%%SVC_RADIO_OTHERS") % ours.others(on).size()
+		if ours.is_lost(radio):
+			note = tr("%%SVC_RADIO_LOST")
 		if not on.is_empty() and not ours.may_speak(on):
 			note += "\n" + tr("%%SVC_RADIO_LISTEN_ONLY")
 		note += "\n" + tr("%%SVC_RADIO_KEY") % InputLabel.for_action(VoiceRadio.RADIOS[radio].key)
