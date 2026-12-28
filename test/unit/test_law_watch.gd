@@ -304,3 +304,11 @@ func test_what_was_reported_is_kept_until_the_service_takes_it() -> void:
 	await LawWatch.flush(_call)
 	assert_eq(LawWatch._reports.size(), 0)
 	assert_eq(_said[-1], ["/offences/cleared", {"act": "theft", "objectId": "crate"}])
+
+
+func test_the_key_of_an_offence_is_one_the_service_takes() -> void:
+	var id := VILLAGE  # as long as every id of the game
+	var fact := {"act": LawWatch.PARKING, "player": id, "object": id, "village": id, "measures": {}}
+	for grace: int in [0, 5]:
+		var key: String = LawWatch._open(fact, {"lineId": id, "graceMinutes": grace}, NOW).body.key
+		assert_lt(key.length(), 129, key)
