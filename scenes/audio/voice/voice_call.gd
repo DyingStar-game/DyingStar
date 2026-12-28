@@ -14,6 +14,8 @@ enum State { IDLE, CALLING, RINGING, TALKING }
 const RING_S: float = 30.0
 ## The other's voice missing from the room for this long (s): their game stopped without hanging up.
 const LOST_S: float = 15.0
+## And this long when the room says that they left: time for a game that joins it again, no more.
+const LEFT_S: float = 3.0
 
 ## The longest delay a call may be given (s).
 const DELAY_MAX_S: float = 10.0
@@ -92,6 +94,12 @@ func hear(player_id: String, word: String) -> void:
 					_end("%%CALL_MISSED")
 				_:
 					_end("%%CALL_ENDED")
+
+
+## The voice room says that [param player_id] left it: their game stopped, or joins again.
+func left(player_id: String) -> void:
+	if state == State.TALKING and player_id == peer:
+		_waited_s = maxf(_waited_s, LOST_S - LEFT_S)
 
 
 ## [param delta] seconds went by; [param peer_in_room]: whether the other's voice can be had.

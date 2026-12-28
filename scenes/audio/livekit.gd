@@ -330,6 +330,8 @@ func _on_participant_disconnected(participant):
 		_identity_by_participant.erase(participant.get_instance_id())
 	if identity == "":
 		return
+	if link_state == LinkState.CONNECTED:  # not when it is we who leave
+		VoiceCall.current().left(identity)
 	# The SFU does not always send track_unsubscribed when someone leaves, so this is the ONLY thing
 	# that silences a departed player and frees their speaker. It used to be an empty handler, which
 	# is why a player who left was still heard.
