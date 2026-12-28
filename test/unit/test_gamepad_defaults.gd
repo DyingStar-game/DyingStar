@@ -91,3 +91,13 @@ func test_moving_reads_the_left_stick_as_a_stick() -> void:
 	var forward := InputDevice.bindings(&"move_forward", InputDevice.Kind.GAMEPAD)[0] as InputEventJoypadMotion
 	assert_eq(forward.axis, JOY_AXIS_LEFT_Y)
 	assert_eq(forward.axis_value, -1.0, "forward is the stick pushed up")
+
+
+func test_every_key_of_the_game_can_be_changed_in_the_menu() -> void:
+	var listed: Dictionary = {}
+	for group: String in MenuConfig.ACTION_GROUPS:
+		listed.merge(MenuConfig.labels_of(MenuConfig.ACTION_GROUPS[group]))
+	for property: Dictionary in ProjectSettings.get_property_list():
+		var action: String = String(property.name).trim_prefix("input/")
+		if action != property.name and not action.begins_with("ui_"):
+			assert_true(listed.has(action), "%s has no line in the controls menu" % action)

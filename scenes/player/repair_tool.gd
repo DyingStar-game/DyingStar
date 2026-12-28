@@ -80,10 +80,8 @@ func set_active(on: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _active or not (event is InputEventMouseButton):
-		return
-	if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		_holding = event.pressed
+	if _active and event.is_action(&"perforate") and not event.is_echo():
+		_holding = event.is_pressed()
 		if _holding:
 			_next_stroke_ms = 0  # the first stroke right away
 		get_viewport().set_input_as_handled()
