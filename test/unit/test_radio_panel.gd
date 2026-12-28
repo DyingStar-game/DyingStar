@@ -28,11 +28,17 @@ func test_a_radio_is_tuned_from_the_page() -> void:
 	var pick: OptionButton = _panel._picks[1]
 	assert_eq(pick.item_count, 3, "off, the squad, the corporation's")
 	assert_eq(_panel._enum_value(pick), VoiceRadio.OFF, "no command: on nothing")
+	var hold: String = tr("%%SVC_RADIO_KEY") % InputLabel.for_action(VoiceRadio.RADIOS[1].key)
+	assert_false(_panel._notes[1].text.contains(hold), "no key to hold on no channel")
 	pick.select(2)
 	pick.item_selected.emit(2)
 	assert_eq(VoiceRadio.current().tuned(1).id, "m")
 	assert_eq(_panel._enum_value(pick), "m")
 	assert_string_contains(_panel._notes[1].text, tr("%%SVC_RADIO_LISTEN_ONLY"))
+	assert_false(_panel._notes[1].text.contains(hold), "nor where we only listen")
+	pick.select(1)
+	pick.item_selected.emit(1)
+	assert_string_contains(_panel._notes[1].text, hold)
 
 
 func test_who_may_change_the_channels_gets_the_editor() -> void:

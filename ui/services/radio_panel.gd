@@ -67,9 +67,9 @@ func _fill_radios() -> void:
 		var note: String = "" if on.is_empty() else tr("%%SVC_RADIO_OTHERS") % ours.others(on).size()
 		if ours.is_lost(radio):
 			note = tr("%%SVC_RADIO_LOST")
-		if not on.is_empty() and not ours.may_speak(on):
-			note += "\n" + tr("%%SVC_RADIO_LISTEN_ONLY")
-		note += "\n" + tr("%%SVC_RADIO_KEY") % InputLabel.for_action(VoiceRadio.RADIOS[radio].key)
+		if not on.is_empty():
+			note += "\n" + (tr("%%SVC_RADIO_KEY") % InputLabel.for_action(VoiceRadio.RADIOS[radio].key)
+					if ours.may_speak(on) else tr("%%SVC_RADIO_LISTEN_ONLY"))
 		_notes[radio].text = note.strip_edges()
 
 
