@@ -1,18 +1,20 @@
 extends ServicePanel
 
-## App « Social » : the three social sections under one app — the contacts phone-book, the squads
-## and the corporations. Each segment MOUNTS a whole section (see [method ServicePanel.
+## App « Social » : the social sections under one app — the contacts phone-book, the squads, the
+## corporations and the radio. Each segment MOUNTS a whole section (see [method ServicePanel.
 ## mount_segment]), so every section keeps its own app bar, its own tabs and its own action column;
 ## this shell only owns the bar that picks between them and relays the keyboard and layout contract.
 ##
-## The sections stay in their own files ([friends_panel], [groups_panel], [corporations_panel]):
+## The sections stay in their own files ([friends_panel], [groups_panel], [corporations_panel],
+## [radio_panel]):
 ## this app composes them, it does not restate them.
 
-## The three sections, in bar order. Each is mounted into the segment of the same index.
+## The sections, in bar order. Each is mounted into the segment of the same index.
 const SECTIONS: Array = [
 	{"title": "%%SVC_TAB_CONTACTS", "path": "res://ui/services/friends_panel.gd"},
 	{"title": "%%SVC_TAB_SQUAD", "path": "res://ui/services/groups_panel.gd"},
 	{"title": "%%SVC_TAB_CORPORATIONS", "path": "res://ui/services/corporations_panel.gd"},
+	{"title": "%%SVC_TAB_RADIO", "path": "res://ui/services/radio_panel.gd"},
 ]
 
 

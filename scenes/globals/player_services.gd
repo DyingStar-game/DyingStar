@@ -183,8 +183,8 @@ func my_activity(limit: int = 20, offset: int = 0) -> Dictionary:
 func my_reputation(limit: int = 20, offset: int = 0) -> Dictionary:
 	return await _http_get(SERVICE_SOCIAL, "/api/me/reputation", {"limit": limit, "offset": offset})
 
-## Who is on our two radio channels: {squad, command}, each {id, name, members} or null. The command is that of
-## [param corporation_id], or of our first corporation when "" or no longer ours.
+## The radio channels we are on: {channels: [{id, kind, name, members, speakers}]}. Those of [param corporation_id], or
+## of our first corporation when "" or no longer ours.
 func my_radio(corporation_id: String = "") -> Dictionary:
 	return await _http_get(SERVICE_SOCIAL, "/api/me/radio",
 			{} if corporation_id == "" else {"corporationId": corporation_id})
@@ -466,6 +466,29 @@ func corporation_rank_update(corporation_id: String, rank_id: int, patch: Dictio
 func corporation_rank_delete(corporation_id: String, rank_id: int) -> Dictionary:
 	var r: Dictionary = await _http_delete(SERVICE_SOCIAL,
 			"/api/corporations/%s/ranks/%d" % [corporation_id, rank_id])
+	if _ok(r): changed.emit("corporations")
+	return r
+
+## The radio channels a corporation made: {items: [{id, name, ranks: [{rankId, canSpeak}]}], canManage}.
+func corporation_radio_channels(corporation_id: String) -> Dictionary:
+	return await _http_get(SERVICE_SOCIAL, "/api/corporations/%s/radio-channels" % corporation_id)
+
+## Change [param channel_id], or create it when "". [param ranks] replaces those it had.
+func corporation_radio_channel_save(corporation_id: String, channel_id: String, name: String,
+		ranks: Array) -> Dictionary:
+	var path: String = "/api/corporations/%s/radio-channels" % corporation_id
+	var body: Dictionary = {"name": name, "ranks": ranks}
+	var r: Dictionary = {}
+	if channel_id == "":
+		r = await _http_post(SERVICE_SOCIAL, path, body)
+	else:
+		r = await _http_patch(SERVICE_SOCIAL, "%s/%s" % [path, channel_id], body)
+	if _ok(r): changed.emit("corporations")
+	return r
+
+func corporation_radio_channel_delete(corporation_id: String, channel_id: String) -> Dictionary:
+	var r: Dictionary = await _http_delete(SERVICE_SOCIAL,
+			"/api/corporations/%s/radio-channels/%s" % [corporation_id, channel_id])
 	if _ok(r): changed.emit("corporations")
 	return r
 

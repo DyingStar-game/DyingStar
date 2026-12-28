@@ -107,16 +107,12 @@ func show_voice_reach(reach: int) -> void:
 	_reach_label.text = _reach_text
 
 
-## While the key of a radio channel is held, that channel takes the place of the voice's reach.
-func _show_radio(channel: int) -> void:
-	if channel == _shown_radio or _reach_label == null:
+## While the key of a radio is held, its channel takes the place of the voice's reach.
+func _show_radio(radio: int) -> void:
+	if radio == _shown_radio or _reach_label == null:
 		return
-	_shown_radio = channel
-	if channel == VoiceRadio.NONE:
-		_reach_label.text = _reach_text
-	else:
-		var on_it: bool = VoiceRadio.current().has(channel)
-		_reach_label.text = VoiceRadio.CHANNELS[channel].label if on_it else VoiceRadio.CHANNELS[channel].none
+	_shown_radio = radio
+	_reach_label.text = _reach_text if radio == VoiceRadio.NONE else VoiceRadio.current().text(radio)
 
 
 func _on_button_speaker_pressed() -> void:

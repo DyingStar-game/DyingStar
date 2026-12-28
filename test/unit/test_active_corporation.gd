@@ -7,7 +7,7 @@ var _before: Variant
 
 
 func before_each() -> void:
-	_before = SettingsManager.config.get_value(ActiveCorporation.SECTION, ActiveCorporation.KEY, null)
+	_before = SettingsManager.config.get_value(ActiveCorporation.SECTION, ActiveCorporation.KEY, "")
 	SettingsManager.config.set_value(ActiveCorporation.SECTION, ActiveCorporation.KEY, "")
 
 
