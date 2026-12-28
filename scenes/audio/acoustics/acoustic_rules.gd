@@ -1,0 +1,81 @@
+class_name AcousticRules
+extends RefCounted
+## What walls, rooms, rock and air do to a sound: pure functions and their numbers, no scene and no ray.
+## AcousticProbe feeds them with what it finds in the world.
+
+## Lowest cut-off (Hz), and what is taken off the level (dB), behind a full wall.
+const WALL_CUTOFF_HZ: float = 450.0
+const WALL_DB: float = -10.0
+const OPEN_CUTOFF_HZ: float = 20000.0
+## What is left of a wall when the voice finds one way around it (a door, a corner), and all of them (a post,
+## a crate): 1 = as good as a wall.
+const CORNER_MUFFLE: float = 0.55
+const POST_MUFFLE: float = 0.15
+## A closed cab, for whoever is on its other side.
+const CAB_MUFFLE: float = 0.55
+## Walls this far on average (m) make the smallest and the largest room.
+const ROOM_SMALL_M: float = 1.5
+const ROOM_LARGE_M: float = 22.0
+## Under this share of directions closed the place is open air: a street, a yard.
+const ROOM_FROM: float = 0.45
+## Air a sound is normal in, and air too thin to carry one (kg/m3).
+const NORMAL_AIR: float = 1.2
+const SILENT_AIR: float = 0.03
+## Thin air takes this much off at most, dense air adds this much at most (dB).
+const THIN_AIR_DB: float = -14.0
+const DENSE_AIR_DB: float = 3.0
+## Where the air is that thin, a place is closed, and holds its own, with a roof and this many of the nine
+## directions walled in; a voice already on air stays so with fewer: a corridor's end is no switch.
+const SEALED_FROM: int = 8
+const SEALED_UNTIL: int = 6
+## In a cave, a voice this far (m) is wholly round a bend.
+const CAVE_BENDS_FROM_M: float = 12.0
+const CAVE_BENDS_TO_M: float = 60.0
+
+
+## The low-pass cut-off (Hz) of a voice muffled by [param muffle], in octaves.
+static func cutoff_hz(muffle: float) -> float:
+	return OPEN_CUTOFF_HZ * pow(WALL_CUTOFF_HZ / OPEN_CUTOFF_HZ, clampf(muffle, 0.0, 1.0))
+
+
+## Two obstacles in a row: each takes its share of what the other left.
+static func through(first: float, second: float) -> float:
+	return 1.0 - (1.0 - clampf(first, 0.0, 1.0)) * (1.0 - clampf(second, 0.0, 1.0))
+
+
+## The muffling of an obstacle [param ways] of [param tried] detours lead around.
+static func around(ways: int, tried: int) -> float:
+	if ways <= 0 or tried <= 0:
+		return 1.0
+	return lerpf(CORNER_MUFFLE, POST_MUFFLE, float(ways - 1) / maxf(tried - 1, 1.0))
+
+
+## The room made by [param hits] walls met out of [param rays], [param mean_m] away on average:
+## (share of reverberation, size), both 0..1.
+static func room_of(hits: int, rays: int, mean_m: float) -> Vector2:
+	if hits <= 0 or rays <= 0:
+		return Vector2.ZERO
+	var size: float = clampf(inverse_lerp(ROOM_SMALL_M, ROOM_LARGE_M, mean_m), 0.0, 1.0)
+	return Vector2(smoothstep(ROOM_FROM, 1.0, float(hits) / float(rays)) * lerpf(0.1, 0.4, size), size)
+
+
+## What air of [param density] (kg/m3) does to the level of a voice (dB): its pressure follows the density.
+static func air_db(density: float) -> float:
+	if density <= 0.0:
+		return THIN_AIR_DB
+	return clampf(linear_to_db(density / NORMAL_AIR), THIN_AIR_DB, DENSE_AIR_DB)
+
+
+## Rock between two players, one [param mine] (0..1) in it and the other [param theirs], [param distance_m]
+## apart: the mouth of the cave between them, or its bends.
+static func rock_muffle(mine: float, theirs: float, distance_m: float) -> float:
+	var bends: float = 0.6 * minf(mine, theirs) * smoothstep(CAVE_BENDS_FROM_M, CAVE_BENDS_TO_M, distance_m)
+	return through(absf(mine - theirs) * 0.8, bends)
+
+
+## Whether a place holds a sound: the world's air of [param density] (kg/m3), or its own behind a roof and
+## [param walls] of nine directions closed. [param was_carried]: it held it until now, for the edges.
+static func holds_air(density: float, roofed: bool, walls: int, was_carried: bool) -> bool:
+	if density >= SILENT_AIR * (1.0 if was_carried else 1.5):
+		return true
+	return roofed and walls >= (SEALED_UNTIL if was_carried else SEALED_FROM)

@@ -110,10 +110,7 @@ func _depth_in(site: CavePlacement) -> float:
 	var planet := Planet.of(_player.get_parent()) if site != null else null
 	if planet == null:
 		return -1.0
-	var mouths := PackedVector3Array()
-	for opening: Dictionary in site.openings():
-		mouths.append((opening.frame as Transform3D).origin)
-	return CaveAmbience.depth_from(mouths, planet.to_local(_player.global_position))
+	return CaveAmbience.depth_in(site, planet.to_local(_player.global_position))
 
 
 ## The banner's two lines for a place of kind [param kind] and its [param discovery] (null: none yet).

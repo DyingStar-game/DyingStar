@@ -1,0 +1,187 @@
+class_name AcousticProbe
+extends RefCounted
+## Asks the world what stands between a sound and an ear: walls, cabs, the rock of a cave, the room it rings
+## in, the air that carries it. CLIENT only. Knows nothing of what makes the sound: a voice, a step, a siren.
+##
+##   var path: SoundPath = AcousticProbe.probe(engine, engine.global_position, listener, ear, [engine.get_rid()])
+##   acoustic_bus.follow(path)
+##
+## Rays see buildings, vehicles and props, and are cast from a physics frame only (elsewhere nothing is in the
+## way). A client has no collision for the rock of a cave: there the place itself is asked (rock_at).
+
+## How far aside (m) a way around an obstacle is looked for.
+const DETOUR_M: float = 1.6
+## How far (m) the walls of a room are looked for.
+const ROOM_REACH_M: float = 40.0
+## How far (m) those walls are looked for: a station's hall is wide.
+const SEALED_REACH_M: float = 150.0
+## Our own place is asked for once for all the voices heard from it, this often (ms).
+const OWN_ROCK_MS: int = 250
+
+static var _ray := ReusableRay.new()
+static var _own_rock: float = 0.0
+static var _own_rock_ms: int = -OWN_ROCK_MS
+
+
+## How a sound made at [param from] by [param source] reaches [param ear], on [param listener] (null: nobody's).
+## [param skip]: bodies in nobody's way (their own, what they hold). [param was_carried]: air carried it until
+## now. [param boxed_in]: when both are in one vehicle, the source sits in a cab too small to ring.
+static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3, skip: Array[RID] = [],
+		was_carried: bool = false, boxed_in: bool = false) -> SoundPath:
+	var out := SoundPath.new()
+	var distance_m: float = ear.distance_to(from)
+	var source_vehicle: Node3D = vehicle_of(source)
+	var own_vehicle: Node3D = vehicle_of(listener)
+	var together: bool = source_vehicle != null and source_vehicle == own_vehicle
+	var space: PhysicsDirectSpaceState3D = source.get_world_3d().direct_space_state
+	var seen_through: Array[RID] = skip.duplicate()
+	if not together:
+		for vehicle: Node3D in [source_vehicle, own_vehicle]:
+			if vehicle is CollisionObject3D:
+				seen_through.append((vehicle as CollisionObject3D).get_rid())
+		if space != null:
+			out.muffle = obstacle(space, ear, from, _up_of(source), seen_through)
+			for vehicle: Node3D in [source_vehicle, own_vehicle]:
+				if is_closed_cab(vehicle):
+					out.muffle = AcousticRules.through(out.muffle, AcousticRules.CAB_MUFFLE)
+	var rock: float = rock_at(source, from)
+	var own_rock: float = _rock_around_us(listener, ear) if listener != null else rock
+	_ring(out, null if together and boxed_in else space, from, _up_of(source), seen_through, rock)
+	if not together:
+		out.muffle = AcousticRules.through(out.muffle, AcousticRules.rock_muffle(own_rock, rock, distance_m))
+	# Further away less of the sound itself reaches us, and as much of the room.
+	out.wet = minf(out.wet * (1.0 + distance_m / 25.0), 0.75)
+
+	var air: float = air_at(source, from)
+	if not together and space != null:
+		out.carried = _holds_air(space, source, from, air, source_vehicle, rock, skip, was_carried) \
+				and (listener == null or _holds_air(space, listener, ear, air_at(listener, ear), own_vehicle,
+						own_rock, skip, was_carried))
+	if not out.carried:
+		out.muffle = 0.0
+		out.wet = 0.0
+		return out
+	out.gain_db = AcousticRules.air_db(maxf(air, AcousticRules.NORMAL_AIR) if air < AcousticRules.SILENT_AIR else air)
+	return out
+
+
+## The place around [param body] at [param at], for sounds made right there: how it rings, nothing in the way.
+static func place(body: Node3D, at: Vector3, skip: Array[RID] = []) -> SoundPath:
+	var out := SoundPath.new()
+	_ring(out, body.get_world_3d().direct_space_state, at, _up_of(body), skip, rock_at(body, at))
+	return out
+
+
+## How the place around [param from] rings, into [param out].
+static func _ring(out: SoundPath, space: PhysicsDirectSpaceState3D, from: Vector3, up: Vector3, skip: Array[RID],
+		rock: float) -> void:
+	var room := Vector2.ZERO
+	if space != null:
+		var walls: Vector2 = _walls(space, from, up, skip, ROOM_REACH_M)
+		room = AcousticRules.room_of(int(walls.x), 9, walls.y)
+	out.wet = maxf(room.x, 0.5 * rock)
+	out.room = maxf(room.y, 0.85 * rock)
+	out.hard = rock
+
+
+## Whether there is air to carry a sound at [param point]: the world's, or the one a closed place holds: a
+## cabin with its doors shut, a cave, the halls of a station.
+static func _holds_air(space: PhysicsDirectSpaceState3D, body: Node3D, point: Vector3, air: float,
+		vehicle: Node3D, rock: float, skip: Array[RID], was_carried: bool) -> bool:
+	if AcousticRules.holds_air(air, false, 0, was_carried) or rock > 0.0 or is_closed_cab(vehicle):
+		return true
+	var up: Vector3 = _up_of(body)
+	if not _ray.cast(space, point, point + up * SEALED_REACH_M, Globals.MASK_OBSTACLE, skip):
+		return false
+	return AcousticRules.holds_air(air, true, int(_walls(space, point, up, skip, SEALED_REACH_M).x), was_carried)
+
+
+## The vehicle [param body] is in, seated or walking about in it (a ship's cabin), or null.
+static func vehicle_of(body: Node) -> Node3D:
+	var walk: Node = body.get_parent() if body != null else null
+	while walk != null and not (walk is Vehicle):
+		walk = walk.get_parent()
+	return walk as Node3D
+
+
+## A cab with doors, all of them shut.
+static func is_closed_cab(vehicle: Node) -> bool:
+	if vehicle == null:
+		return false
+	var doors: PackedStringArray = vehicle.door_ids()
+	for door: String in doors:
+		if vehicle.is_door_open(door):
+			return false
+	return not doors.is_empty()
+
+
+## How much rock is around [param point], 0 (outside) .. 1: in a cave, or down a mine.
+static func rock_at(body: Node, point: Vector3) -> float:
+	var mine: float = MineSite.underground_at(point)
+	var planet: Planet = Planet.of(body)
+	if planet == null or planet.planet_data == null or planet.planet_data.stargrot_plans.is_empty():
+		return mine
+	var local: Vector3 = planet.to_local(point)
+	var site: CavePlacement = CavePlanetRegistry.site_at(planet.planet_data, local)
+	if site == null:
+		return mine
+	return CaveAmbience.buried_at(CaveAmbience.depth_in(site, local), mine)
+
+
+static func _rock_around_us(own: Node, ear: Vector3) -> float:
+	var now: int = Time.get_ticks_msec()
+	if now - _own_rock_ms >= OWN_ROCK_MS:
+		_own_rock_ms = now
+		_own_rock = rock_at(own, ear)
+	return _own_rock
+
+
+## The density of the air (kg/m3) at [param point]: the planet's at that height, none in space.
+static func air_at(body: Node, point: Vector3) -> float:
+	var planet: Planet = Planet.of(body)
+	if planet == null:
+		return 0.0
+	var profile: AtmosphereProfile = planet.planet_data.atmosphere_profile if planet.planet_data != null else null
+	if profile == null:
+		return AcousticRules.NORMAL_AIR  # not described: a test ground
+	if not profile.has_atmosphere():
+		return 0.0
+	if profile.surface_pressure_pa <= 0.0:
+		return AcousticRules.NORMAL_AIR  # not imported yet
+	return profile.air_density(planet.elevation_of(point))
+
+
+static func _up_of(body: Node3D) -> Vector3:
+	return body.global_basis.y.normalized()
+
+
+## What stands between [param ear] and [param from]: 0 with a clear line, less than 1 when the sound finds a
+## way around, 1 behind a wall.
+static func obstacle(space: PhysicsDirectSpaceState3D, ear: Vector3, from: Vector3, up: Vector3,
+		skip: Array[RID]) -> float:
+	if not _ray.cast(space, ear, from, Globals.MASK_OBSTACLE, skip):
+		return 0.0
+	# By the obstacle itself, where the way around it is the shortest.
+	var at: Vector3 = _ray.hit.position
+	var side: Vector3 = (from - ear).cross(up).normalized() * DETOUR_M
+	var ways: int = 0
+	for aside: Vector3 in [side, -side, up * DETOUR_M]:
+		if not _ray.cast(space, ear, at + aside, Globals.MASK_OBSTACLE, skip) \
+				and not _ray.cast(space, at + aside, from, Globals.MASK_OBSTACLE, skip):
+			ways += 1
+	return AcousticRules.around(ways, 3)
+
+
+## (how many of nine rays meet a wall within [param reach], how far they are on average); the ground left out.
+static func _walls(space: PhysicsDirectSpaceState3D, from: Vector3, up: Vector3, skip: Array[RID],
+		reach: float) -> Vector2:
+	var a: Vector3 = up.cross(Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+	var b: Vector3 = up.cross(a)
+	var hits: int = 0
+	var total_m: float = 0.0
+	for dir: Vector3 in [up, a, -a, b, -b, (a + up).normalized(), (up - a).normalized(),
+			(b + up).normalized(), (up - b).normalized()]:
+		if _ray.cast(space, from, from + dir * reach, Globals.MASK_OBSTACLE, skip):
+			hits += 1
+			total_m += from.distance_to(_ray.hit.position)
+	return Vector2(hits, total_m / maxf(hits, 1.0))
