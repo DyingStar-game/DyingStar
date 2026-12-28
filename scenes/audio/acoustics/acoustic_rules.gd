@@ -21,6 +21,9 @@ const ROOM_FROM: float = 0.45
 ## Air a sound is normal in, and air too thin to carry one (kg/m3).
 const NORMAL_AIR: float = 1.2
 const SILENT_AIR: float = 0.03
+## The share of it that is heard (dB for dB): the other sounds of the game do not follow the air, and a voice
+## that did was the only faint thing on a high plateau. Named simplification.
+const AIR_SHARE: float = 0.5
 ## Thin air takes this much off at most, dense air adds this much at most (dB).
 const THIN_AIR_DB: float = -14.0
 const DENSE_AIR_DB: float = 3.0
@@ -82,7 +85,7 @@ static func room_of(hits: int, rays: int, mean_m: float) -> Vector2:
 static func air_db(density: float) -> float:
 	if density <= 0.0:
 		return THIN_AIR_DB
-	return clampf(linear_to_db(density / NORMAL_AIR), THIN_AIR_DB, DENSE_AIR_DB)
+	return clampf(AIR_SHARE * linear_to_db(density / NORMAL_AIR), THIN_AIR_DB, DENSE_AIR_DB)
 
 
 ## Rock between two players, one [param mine] (0..1) in it and the other [param theirs], [param distance_m]

@@ -15,8 +15,9 @@ const LEAD_S: float = 0.1
 ## waiting beyond the lead (s) that calls for it.
 const CATCH_UP_MAX: float = 0.04
 const CATCH_UP_OVER_S: float = 0.1
+## Measured in the town hall of a village: with 2 m, someone 5 m away was lost in the music and the wind.
 ## Full level within this (m), then half of it each time the distance doubles, down to silence at RANGE_M.
-const NEAR_M: float = 2.0
+const NEAR_M: float = 4.0
 const RANGE_M: float = 150.0
 ## Level of a voice on the radio (dB): the distance does not count, up to RANGE_M.
 const RADIO_DB: float = 0.0
