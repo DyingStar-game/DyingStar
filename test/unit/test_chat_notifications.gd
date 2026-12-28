@@ -44,6 +44,16 @@ func test_a_squad_invitation_names_who_invites_and_the_squad() -> void:
 	assert_false(text.contains("%s"), "no unreplaced placeholder left: %s" % text)
 
 
+## mission/assignments.service.ts sends `mission.accepted` (data.playerId, data.title) to the player who
+## created the mission: they used to learn it only by opening the DataPad (bug report 2026-12).
+func test_an_accepted_mission_names_who_took_it_and_the_mission() -> void:
+	var text: String = CHAT_NETWORK.notification_text(envelope("mission.accepted",
+			{"missionId": "m", "title": "Sauver moi", "playerId": SENDER}), NAMES)
+	assert_true(text.contains("Alice"), "who took it: %s" % text)
+	assert_true(text.contains("Sauver moi"), "which mission: %s" % text)
+	assert_false(text.contains("%s"), "no unreplaced placeholder left: %s" % text)
+
+
 func test_an_accepted_request_names_who_accepted() -> void:
 	var text: String = CHAT_NETWORK.notification_text(
 			envelope("friend_request_accepted", {"playerId": SENDER}), NAMES)

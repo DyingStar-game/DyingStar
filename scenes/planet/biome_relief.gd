@@ -124,7 +124,8 @@ static func prepare_roads(roads: Array, vtx_spacing_m: float = 0.0) -> Array:
 ## [method road_weight] over roads read by [method prepare_roads]: the same arithmetic, the same answer to the
 ## bit (test_nova pins it), without reading each road's type and width again. A road whose box is already out
 ## of its reach is passed over: no segment of it can be nearer than its box (road_weight passes it over too).
-static func prepared_road_weight(lonlat: Vector2, prepared: Array, m_per_deg: float) -> float:
+## [param reach_m]: the weight at the nearest point to a road of a disc of that radius round [param lonlat].
+static func prepared_road_weight(lonlat: Vector2, prepared: Array, m_per_deg: float, reach_m := 0.0) -> float:
 	if prepared.is_empty():
 		return 1.0
 	var lat_scale := cos(deg_to_rad(clampf(lonlat.y, -89.5, 89.5)))
@@ -133,8 +134,8 @@ static func prepared_road_weight(lonlat: Vector2, prepared: Array, m_per_deg: fl
 	var w := 1.0
 	for road: Array in prepared:
 		var cl: PackedVector2Array = road[0]
-		var flat_m: float = road[1]
-		var full_m: float = road[2]
+		var flat_m: float = road[1] + reach_m
+		var full_m: float = road[2] + reach_m
 		var full_deg := full_m / m_per_deg
 		var lo: Vector2 = road[3]
 		var hi: Vector2 = road[4]

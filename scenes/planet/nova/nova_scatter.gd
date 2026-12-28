@@ -109,6 +109,10 @@ const FOOTPRINT_RING_SAMPLES := [8, 4]
 ## share of its reach (the rolling of an open ground) plus FOOTPRINT_GAP_M, on top of the depth it is sunk by.
 const FOOTPRINT_GAP_SHARE := 0.035
 const FOOTPRINT_GAP_M := 1.0
+## Beside the cutting of a road or a railway, an object's footprint is looked at from this reach (m): the ground falls
+## away 2 to 10 m there, and half a boulder hung over the road. The gap allowed is at most this share of its reach.
+const CUT_FOOTPRINT_MIN_REACH_M := 2.0
+const CUT_FOOTPRINT_GAP_SHARE := 0.1
 
 
 ## How far a model of bounds [param aabb], scaled by [param scale] and sunk by [param sink] of its height
@@ -555,8 +559,11 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 				candidates[1] = true
 	var out := {"variant_at": variant_at, "candidates": candidates}
 	# The ground under a wide object's footprint (footprint_fit): the body's relief at full detail, the same answer
-	# at every level of detail and on the server. One sampler per chunk laying (its tile frames are its own).
-	out["ground_at"] = data.relief_sampler()
+	# at every level of detail and on the server. One sampler per chunk laying (its tile frames are its own). The
+	# cuttings of the roads and railways are in it (GradeBed.CutGround, kept here: a Callable does not hold it).
+	var cut := GradeBed.CutGround.new(data, nside, ipix, data.relief_sampler())
+	out["cut"] = cut
+	out["ground_at"] = cut.height
 	out["ground_radius"] = data.radius
 	var clearance := NovaClearance.for_chunk(data, nside, ipix)
 	if clearance != null:
@@ -595,6 +602,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 			var meshes: Array = []
 			var heights := PackedFloat32Array()
 			var reaches := PackedFloat32Array()  # how far each model reaches from its middle, along the ground
+			var spans := PackedFloat32Array()  # how far from its cell's point: off-centre models, pieces moved up a slope
+			var up_slope := MASSIF_INTO_SLOPE if NovaSites.id_of(int(of.call("site"))).begins_with("massif") else 0.0
 			var solid_scales := PackedFloat32Array()  # from which scale each model collides (solid_scale)
 			var shadows := PackedByteArray()  # whether each model casts a shadow (SHADOW_MIN_PROUD_M)
 			var view := 0.0
@@ -625,6 +634,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				meshes.append(m)
 				heights.append(maxf(m.get_aabb().size.y, 0.01))
 				reaches.append(maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5)
+				spans.append(span_of(m.get_aabb()) + reaches[-1] * up_slope)
 				solid_scales.append(solid_scale(m.get_aabb(), float(of.call("sink"))))
 				shadows.append(int(proud_height(m.get_aabb(), float(of.call("scale_max")), float(of.call("sink")))
 						>= SHADOW_MIN_PROUD_M))
@@ -667,6 +677,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				"meshes": meshes,
 				"heights": heights,
 				"reaches": reaches,
+				"spans": spans,
 				"solid_scales": solid_scales,
 				"shadows": shadows,
 				# The landform zone the layer is kept to (NovaSites.SITES' index; 0 = everywhere).
@@ -685,6 +696,12 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 ## The one rule for laying a layer, culling its nodes and fading its rocks in.
 static func view_of(mesh: Mesh, limit: float) -> float:
 	return limit if limit > 0.0 else mesh.get_aabb().get_longest_axis_size() * VIEW_PER_SIZE
+
+
+## How far (m) a model of box [param box] reaches from its origin along the ground, turned any way: its farthest corner.
+## Half its longest side fell short by up to 1.41 (a whaleback fills its box), and a corner still lay on the road.
+static func span_of(box: AABB) -> float:
+	return Vector2(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.z), absf(box.end.z))).length()
 
 
 ## A Mesh from a .tres/.res/.mesh, or the merged meshes of a scene (.glb, .tscn). Null when unusable. In the
@@ -814,7 +831,7 @@ static func _same_format(a: Array, b: Array) -> bool:
 
 
 ## The ground of one chunk the layers are laid on (lay_chunk): what its mesh carries in the metas nova_res,
-## nova_grid and nova_vid, and where it stands.
+## nova_grid, nova_vid and nova_fine, and where it stands.
 class Ground extends RefCounted:
 	## The chunk's grid resolution: (res+1)² vertices.
 	var res: int
@@ -824,12 +841,30 @@ class Ground extends RefCounted:
 	var vid: PackedInt32Array
 	## The chunk's centre, planet-local.
 	var center: Vector3
+	## The cells drawn finer than the grid, a road's cutting or a building's pad (GradeRefine.build's "fine"): {} for none.
+	var fine: Dictionary
 
-	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3) -> void:
+	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3, p_fine := {}) -> void:
 		res = p_res
 		grid = p_grid
 		vid = p_vid
 		center = p_center
+		fine = p_fine
+
+	## The small quad drawn at ([param tx], [param ty]) of cell ([param xi], [param yi]): [its corners' heights 00, 10,
+	## 01, 11 over the cell's first corner (m), the place inside it (tx, ty)], [] on a cell the grid itself draws.
+	func fine_quad(xi: int, yi: int, tx: float, ty: float) -> Array:
+		if fine.is_empty():
+			return []
+		var first: int = fine.of[yi * res + xi]
+		if first < 0:
+			return []
+		var k: int = fine.k
+		var h: PackedFloat32Array = fine.h
+		var a := clampi(int(tx * k), 0, k - 1)
+		var b := clampi(int(ty * k), 0, k - 1)
+		var at := first + b * (k + 1) + a
+		return [h[at], h[at + 1], h[at + k + 1], h[at + k + 2], tx * k - a, ty * k - b]
 
 
 ## Lays every layer on one chunk. Pure, thread-safe: returns {[mesh, block of the chunk, the layer's view
@@ -865,6 +900,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 	# The ground round a wide object (zone_context's "ground_at"; absent in the tests' bare layings).
 	var ground_at: Callable = zones.get("ground_at", Callable())
 	var ground_radius := float(zones.get("ground_radius", 0.0))
+	var cut: GradeBed.CutGround = zones.get("cut")
 	var shore: RefCounted = zones.get("shore")
 	for layer in descs.size():
 		var d: Dictionary = descs[layer]
@@ -879,6 +915,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 		var y0: int = cells.y0
 		var blocks := layer_blocks(d, nside, ipix)
 		var slot := float(d.get("slot", 0))
+		var spans: PackedFloat32Array = d.get("spans", d.get("reaches", PackedFloat32Array()))
 		var solid_from: PackedFloat32Array = d.get("solid_scales", PackedFloat32Array())
 		var model_count := (d.get("meshes", []) as Array).size()
 		if solid_from.size() != model_count:
@@ -939,8 +976,15 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 				continue
 			# Too steep: the grid's slope there, first — a few vector operations, where the clearance and the
 			# zone below are the dear part of an object (the same objects come out in any order of the tests).
-			var n := (grid[i10] - grid[i00] + grid[i11] - grid[i01]).cross(
-					grid[i01] - grid[i00] + grid[i11] - grid[i10]).normalized()
+			var ex := grid[i10] - grid[i00] + grid[i11] - grid[i01]
+			var ey := grid[i01] - grid[i00] + grid[i11] - grid[i10]
+			# In a cell a road's cutting refines, the slope of the small quad drawn there.
+			var quad := ground.fine_quad(xi, yi, tx, ty)
+			if not quad.is_empty():
+				var k := float(ground.fine.k)
+				ex = (ex - up * ex.dot(up)) / k + up * (quad[1] - quad[0] + quad[3] - quad[2])
+				ey = (ey - up * ey.dot(up)) / k + up * (quad[2] - quad[0] + quad[3] - quad[1])
+			var n := ex.cross(ey).normalized()
 			if n.dot(up) < 0.0:
 				n = -n
 			if n.dot(up) < d.cos_slope:
@@ -951,7 +995,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			# A wide object: the ground under its whole footprint decides (asked last: a dozen samples).
 			var wide := ground_at.is_valid() and float(d.reaches[mi]) * sc >= FOOTPRINT_MIN_REACH_M
 			# Nothing on a road, under a building or in a village, and fewer and fewer objects toward them.
-			if clearance != null and u_keep >= clearance.share_for(up, float(d.reaches[mi]) * sc, u_keep):
+			if clearance != null and u_keep >= clearance.share_for(up, spans[mi] * sc, u_keep):
 				continue
 			if bool(d.get("body_wide", false)):
 				pass  # A landform's layer of the body's own file: on every ground the landform crosses.
@@ -980,6 +1024,11 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var r11 := _radial(center, grid[i11])
 			var rad: float = r00 + tx * (r10 - r00) + ty * (r01 - r00) if tx + ty <= 1.0 \
 					else r11 + (1.0 - tx) * (r01 - r11) + (1.0 - ty) * (r10 - r11)
+			# A refined cell is cut the same way, k times smaller. On the grid's two triangles the rocks stood up to 3 m
+			# in the air at the foot of a cutting's wall.
+			if not quad.is_empty():
+				rad = r00 + (quad[0] + quad[4] * (quad[1] - quad[0]) + quad[5] * (quad[2] - quad[0]) if quad[4] + quad[5] <= 1.0 \
+						else quad[3] + (1.0 - quad[4]) * (quad[2] - quad[3]) + (1.0 - quad[5]) * (quad[1] - quad[3]))
 			var site := int(d.get("site", 0))
 			var uphill := Vector3.ZERO  # on a massif's rock: the way up its slope (the piece's +X turns to it)
 			var on_rock := false  # on a massif's rock: a block of its own (MASSIF_AT_META)
@@ -1019,11 +1068,14 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					if uphill.length_squared() > 1e-10:
 						uphill = uphill.normalized()
 					on_rock = true
+			var reach := float(d.reaches[mi]) * sc
+			if not wide and not on_rock and cut != null and reach >= CUT_FOOTPRINT_MIN_REACH_M:
+				wide = cut.near(up, reach)
 			if wide:
 				var sunk := float(d.sink) * float(d.heights[mi]) * sc
-				var fit := footprint_fit(ground_at, up, ground_radius, float(d.reaches[mi]) * sc)
+				var fit := footprint_fit(ground_at, up, ground_radius, reach)
 				if fit.is_empty() or (fit.normal as Vector3).dot(up) < d.cos_slope or float(fit.gap) > sunk \
-						+ FOOTPRINT_GAP_SHARE * float(d.reaches[mi]) * sc + FOOTPRINT_GAP_M:
+						+ FOOTPRINT_GAP_SHARE * reach + minf(FOOTPRINT_GAP_M, CUT_FOOTPRINT_GAP_SHARE * reach):
 					continue
 				n = fit.normal
 				# On a hump the middle stands over the footprint's mean ground: the object goes down with it

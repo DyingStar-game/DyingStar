@@ -17,11 +17,9 @@ const ARG := "--medium-bench"
 const SHOTS_ARG := "--bench-shots"
 ## By path, not by class name: a class added without a re-import is not known by its name yet.
 const MediumPassScript := preload("res://scenes/player/medium_pass.gd")
-## Around where the volcano is looked for, (longitude, latitude) in degrees: the erupting one south-west of the
-## spawn plateau, where a wall was seen drawn over the smoke it ran behind (2026-12-01).
+## Where the volcano is looked for, (longitude, latitude) in degrees: the active one nearest it (it was the one
+## south-west of the spawn plateau, where a wall was seen drawn over the smoke it ran behind, 2026-12-01).
 const SEED_LONLAT := Vector2(-39.79, 24.37)
-## How far around it the tiles are read (degrees).
-const SEED_REACH_DEG := 0.5
 ## The window every run is measured in: borderless, this size, no vsync, no frame cap (VillageBench's).
 const WINDOW_SIZE := Vector2i(1920, 1080)
 ## The stage's clock is frozen (time_scale 0), which leaves the smoke's own clock undefined (a division by it):
@@ -35,6 +33,8 @@ const ERUPTION_SCAN_S := 14.0 * 86400.0
 ## How long the volcano's node is waited for (s) before it is built here: the terrain makes it with the chunk
 ## that owns its summit, once fine enough.
 const VOLCANO_WAIT_S := 25.0
+## How long the modifier tiles round SEED_LONLAT are waited for (s): they are streamed, the first read only asks.
+const VOLCANO_TILES_WAIT_S := 30.0
 ## Seconds before anything is measured: the ground under the eye arrives, the wall reads its ground, the
 ## shaders of the volumes compile.
 const SETTLE_S := 12.0
@@ -117,9 +117,15 @@ func _ready() -> void:
 
 func _run() -> void:
 	var data: PlanetData = _planet.planet_data
-	_volcano = nearest_volcano(data, SEED_LONLAT, SEED_REACH_DEG)
+	# The volcanoes are in the streamed modifier tiles: a first read asks for a tile and finds nothing yet.
+	var waited := 0.0
+	_volcano = nearest_volcano(data, SEED_LONLAT)
+	while _volcano == null and waited < VOLCANO_TILES_WAIT_S:
+		await _wait(0.5)
+		waited += 0.5
+		_volcano = nearest_volcano(data, SEED_LONLAT)
 	if _volcano == null:
-		push_error("[MediumBench] no active volcano within %.1f deg of %s" % [SEED_REACH_DEG, SEED_LONLAT])
+		push_error("[MediumBench] no active volcano on the planet")
 		get_tree().quit(1)
 		return
 	_frame = SurfaceFrame.new(_volcano.c * data.radius, data.radius, _ground)
@@ -148,23 +154,17 @@ func _run() -> void:
 	get_tree().quit()
 
 
-## The active volcano nearest [param lonlat] (degrees) among the export tiles within [param reach_deg] of it, or
-## null.
-static func nearest_volcano(data: PlanetData, lonlat: Vector2, reach_deg: float) -> VolcanoRelief.Volcano:
+## The active volcano nearest [param lonlat] on the whole planet, or null when it has none. Read off the
+## modifier pack's level-1 tiles, which hold every volcano (PlanetData.dm_volcano_signature reads them so): the
+## finer tiles are streamed and only hold the volcanoes whose relief reaches them.
+static func nearest_volcano(data: PlanetData, lonlat: Vector2) -> VolcanoRelief.Volcano:
 	var seed_dir := HEALPix.lonlat2vec(lonlat.x, lonlat.y)
-	var seen := {}
 	var best: VolcanoRelief.Volcano = null
-	for dx: float in [-1.0, 0.0, 1.0]:
-		for dy: float in [-1.0, 0.0, 1.0]:
-			var tile := HEALPix.vec2pix_nest(data.export_nside,
-					HEALPix.lonlat2vec(lonlat.x + dx * reach_deg, lonlat.y + dy * reach_deg))
-			if seen.has(tile):
-				continue
-			seen[tile] = true
-			for found: Variant in data.get_chunk_volcanoes(data.export_nside, tile):
-				var volcano := found as VolcanoRelief.Volcano
-				if volcano.activity == "active" and (best == null or volcano.c.dot(seed_dir) > best.c.dot(seed_dir)):
-					best = volcano
+	for tile in 12:
+		for found: Variant in data.get_chunk_volcanoes(1, tile):
+			var volcano := found as VolcanoRelief.Volcano
+			if volcano.activity == "active" and (best == null or volcano.c.dot(seed_dir) > best.c.dot(seed_dir)):
+				best = volcano
 	return best
 
 

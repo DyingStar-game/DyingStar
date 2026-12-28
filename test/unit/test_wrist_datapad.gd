@@ -67,11 +67,21 @@ class FakeModel:
 	func set_notified(on: bool) -> void:
 		notified = on
 
+	var hushed: bool = false
+
+	func hush() -> void:
+		hushed = true
+
 	func face(_eye: Vector3, _up: Vector3, _amount: float = 1.0) -> void:
 		pass
 
 	func rest() -> void:
 		pass
+
+
+## The real worn device, for the tests that hear its beeps.
+func _real_device() -> WristDatapadModel:
+	return (load("res://scenes/_universe/props/datapad/wrist_datapad.tscn") as PackedScene).instantiate()
 
 
 var _tablet: TerminalUI
@@ -243,6 +253,7 @@ func test_the_light_blinks_on_until_the_app_with_news_is_opened() -> void:
 	_wrist.toggle()
 	_run(_player.datapad_raise_time + 0.02)
 	assert_true(model.notified, "the missions tab has news nobody opened: still blinking")
+	assert_true(model.hushed, "but read: the beeping stops")
 
 
 func test_f3_during_the_zoom_closes_the_tablet_and_lowers() -> void:
@@ -319,7 +330,7 @@ func test_the_mount_follows_the_forearm_not_the_bone_axes() -> void:
 ## The real device: an unread notification beeps, then again every REMIND_S, the light blinking; read,
 ## both stop.
 func test_an_unread_notification_beeps_like_a_pager_until_read() -> void:
-	var device: WristDatapadModel = (load("res://scenes/_universe/props/datapad/wrist_datapad.tscn") as PackedScene).instantiate()
+	var device: WristDatapadModel = _real_device()
 	add_child_autofree(device)
 	var remind: Timer = device._remind
 	assert_true(remind.is_stopped(), "nothing to remind of yet")
@@ -331,6 +342,19 @@ func test_an_unread_notification_beeps_like_a_pager_until_read() -> void:
 	assert_true(remind.is_stopped(), "read: quiet")
 	assert_false(device.is_processing())
 	assert_null(device.led.material_override, "and the light out")
+
+
+## Read with a tab's news still unopened: silent, the light blinking on (2026-12-23: it beeped on every
+## three seconds until that very tab was opened).
+func test_hushed_the_device_stops_beeping_and_keeps_blinking() -> void:
+	var device: WristDatapadModel = _real_device()
+	add_child_autofree(device)
+	device.set_notified(true)
+	device.hush()
+	assert_true(device._remind.is_stopped(), "no beep coming back")
+	assert_true(device.is_processing(), "the light still blinks")
+	device.set_notified(true, true)
+	assert_true(device._remind.is_stopped(), "put away with the news still there: the light alone")
 
 
 ## The seated shake: the wrist's pose is handed to the rig in the skeleton's own space and written as it

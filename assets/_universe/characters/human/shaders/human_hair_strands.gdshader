@@ -27,6 +27,9 @@ render_mode cull_disabled, depth_prepass_alpha, diffuse_burley, specular_schlick
 #include "res://scenes/_universe/environment/weather_common.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
+// The dust sea fades the hair as the aerial pass fades the body under it (sea_fog_near_eye; DustSea values
+// sent by AtmosphereRenderer with the air): a head stayed crisp over a body the sea had hidden.
+#include "res://scenes/planet/weather/dust_sea_light.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
 #include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
@@ -352,7 +355,7 @@ void fragment() {
 	}
 	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
 	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
-	ALPHA = cover * tip * cut;
+	ALPHA = cover * tip * cut * sea_fog_near_eye(length(VERTEX));
 	vec3 coloured = mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a);
 	float pigmented = 1.0;
 	if (hair_look.z > 0.001) {
