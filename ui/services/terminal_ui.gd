@@ -324,6 +324,9 @@ func _build() -> void:
 	column.add_theme_constant_override("separation", 0)
 	root.add_child(column)
 
+	var call_bar := CallBar.new()
+	column.add_child(call_bar)
+
 	# Chrome: the open app's header and tabs, above the panels so they survive a form-only segment
 	# (which hands the whole content panel to the action column).
 	var chrome_margin := MarginContainer.new()

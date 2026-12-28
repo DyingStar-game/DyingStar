@@ -109,6 +109,8 @@ var _subscribed: Dictionary = {}
 var _hearing_in: float = 0.0
 ## Whether anybody is within reach of our own voice. With nobody there it does not leave this machine.
 var _someone_near: bool = true
+## The one we are on a call with, when too far to be heard by themselves: heard in our DataPad.
+var _on_line: String = ""
 var _rejoin_after: float = REJOIN_FIRST_S
 var _connected_ms: int = -1
 var _mic: VoiceMic = null
@@ -317,6 +319,8 @@ static func wants_voice(distance_m: float, range_m: float, heard: bool) -> bool:
 ## their microphone published, and their body in our world. These come in any order and any of them can go
 ## away and come back, and each order missed was somebody nobody heard.
 func _update_hearing() -> void:
+	var caller: String = VoiceCall.on_the_line()
+	VoiceCall.current().tick(HEARING_INTERVAL_S, _identity_by_participant.values().has(caller))
 	if room == null or link_state != LinkState.CONNECTED:
 		return
 	var camera: Camera3D = get_viewport().get_camera_3d()
@@ -330,8 +334,19 @@ func _update_hearing() -> void:
 			var distance_m: float = camera.global_position.distance_to(body.global_position)
 			_someone_near = _someone_near or distance_m <= own_range_m * HEAR_UNTIL
 			if not VoiceMutes.is_muted(participant_id) \
-					and wants_voice(distance_m, VoiceReach.range_of(body), _subscribed.has(participant_id)):
+					and wants_voice(distance_m, VoiceReach.range_of(body),
+					_subscribed.has(participant_id) and participant_id != _on_line):
 				distances[participant_id] = distance_m
+	var on_line: String = caller if not distances.has(caller) and not _forbidden.has(caller) \
+			and not VoiceMutes.is_muted(caller) else ""
+	if on_line != _on_line:
+		for changed: String in [on_line, _on_line]:
+			_free_speakers_of(changed)
+		_on_line = on_line
+	if caller != "":
+		_someone_near = true
+	if _identity_by_participant.values().has(_on_line):
+		distances[_on_line] = 0.0
 	var wanted: Dictionary = nearest(distances, _subscribed, MAX_VOICES)
 	for participant_id: String in _subscribed.keys():
 		if not wanted.has(participant_id):
@@ -439,16 +454,31 @@ func _on_track_subscribed(track, _publication, participant):
 	_attach_speaker(key)
 
 
-## Give the voice [param key] a speaker on its player's body. False while there is no such body: a voice
+## The voice of [param participant_id] changes place, from their body to our DataPad or back: another speaker is
+## made for it at the next frame.
+func _free_speakers_of(participant_id: String) -> void:
+	for bridge: Dictionary in _audio_bridges.values():
+		if bridge["participant_id"] == participant_id and is_instance_valid(bridge["player"]):
+			bridge["player"].free()
+
+
+## Give the voice [param key] a speaker on its player's body, or on ours for the one on the line. False while there is no such body: a voice
 ## is never played from nowhere.
 func _attach_speaker(key: String) -> bool:
 	var bridge: Dictionary = _audio_bridges[key]
-	var body: Node3D = _find_player_node(bridge["participant_id"])
+	var on_line: bool = bridge["participant_id"] == _on_line
+	var body: Node3D = Player.of(get_viewport().get_camera_3d()) if on_line \
+			else _find_player_node(bridge["participant_id"])
 	if body == null:
 		return false
 	var speaker := VoiceSpeaker.new(bridge["mix_rate"])
-	speaker.name = "LKAudio_" + key  # FaceLife finds it by this prefix
+	# FaceLife finds a voice by its prefix: that of a call must not move our own mouth.
+	speaker.name = ("LKLine_" if on_line else "LKAudio_") + key
 	body.add_child(speaker)
+	if on_line:
+		var line := SoundPath.new()
+		line.carried = false
+		speaker.hear_as(line)
 	bridge["player"] = speaker
 	bridge["probed_ms"] = 0  # before the others: it starts as a voice in the open
 	return true
@@ -459,7 +489,7 @@ func _attach_speaker(key: String) -> bool:
 func _physics_process(_delta: float) -> void:
 	var due: Dictionary = {}
 	for bridge: Dictionary in _audio_bridges.values():
-		if is_instance_valid(bridge["player"]) and bridge["player"].is_inside_tree() \
+		if bridge["participant_id"] != _on_line and is_instance_valid(bridge["player"]) and bridge["player"].is_inside_tree() \
 				and (due.is_empty() or bridge["probed_ms"] < due["probed_ms"]):
 			due = bridge
 	var now: int = Time.get_ticks_msec()
@@ -546,6 +576,7 @@ func shutdown() -> void:
 	if _shut_down:
 		return
 	_shut_down = true
+	VoiceCall.current().hang_up()
 	set_process(false)  # FIRST: our _process must not run again this frame
 
 	# Deliberately minimal. Leaving the room already stops publishing AND receiving, so muting or

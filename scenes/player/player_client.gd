@@ -492,6 +492,8 @@ func setup() -> void:
 	_watch_debug_notification()
 	_watch_debug_shadow_atlas()
 	ChatNetwork.notification_received.connect(_on_notification)
+	VoiceCall.current().changed.connect(_on_call_changed)
+	VoiceCall.current().over.connect(_on_call_over)
 	PlayerServices.mission_accepted.connect(_on_mission_accepted)
 	PlayerServices.locate_requested.connect(_on_locate_requested)
 	_me = _me_mark("notifications", _me)
@@ -3603,6 +3605,26 @@ func _on_notification(envelope: Dictionary) -> void:
 	if str(envelope.get("type", "")).begins_with("group_"):
 		PlayerServices.changed.emit("groups")
 
+
+
+## Somebody calls: the DataPad beeps until looked at, as for any news, and has the buttons to answer.
+func _on_call_changed() -> void:
+	var call: VoiceCall = VoiceCall.current()
+	if call.state != VoiceCall.State.RINGING:
+		return
+	var who: String = await ChatNetwork.lookup_name(call.peer)
+	if call.state == VoiceCall.State.RINGING and is_instance_valid(_notifications):
+		_notifications.push(tr("%%CALL_INCOMING") % _caller_name(who), func() -> void: _wrist.open(true))
+
+
+func _on_call_over(peer_id: String, reason: String) -> void:
+	var who: String = await ChatNetwork.lookup_name(peer_id)
+	if is_instance_valid(_notifications):
+		_push_notice(tr(reason) % _caller_name(who))
+
+
+func _caller_name(found: String) -> String:
+	return found if found != "" else tr(ChatNetwork.NOTIFICATION_UNKNOWN_NAME)
 
 
 ## Show [param text] as a notification; [param gain]: money earned or a paid job done, which chimes once

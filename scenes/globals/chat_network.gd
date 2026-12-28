@@ -193,6 +193,8 @@ signal channels_changed
 ## A social notification envelope arrived on `notify/<my id>` — {id, type, title?, body?,
 ## data?, sentAt}. The UI decides what to do with it; this transport only delivers.
 signal notification_received(payload: Dictionary)
+## A word of a voice call came from the contact [param peer_id], on the private topic only they can write.
+signal call_word(peer_id: String, word: String)
 ## The player asked to open a private conversation with [param peer_id] (contacts app →
 ## "Message"): the DM provider is already registered, the UI only has to pin the thread.
 signal dm_requested(peer_id: String)
@@ -510,6 +512,15 @@ func publish_dm_to(peer_id: String, content: String) -> bool:
 	}))
 	return true
 
+## Say [param word] of a voice call to the contact [param peer_id]. Whether it went out.
+func publish_call_word(peer_id: String, word: String) -> bool:
+	var me := _my_id()
+	if me == "" or peer_id == "" or not _connected or _client == null:
+		return false
+	_client.publish(dm_publish_topic(me, peer_id), JSON.stringify({"call": word}))
+	return true
+
+
 ## Channels currently usable (have a resolvable, non-empty topic). The UI greys out
 ## everything not in this list.
 func active_channels() -> Array:
@@ -740,6 +751,12 @@ func _on_broker_message(topic: String, payload: String) -> void:
 		return
 	var data = JSON.parse_string(payload)
 	if typeof(data) != TYPE_DICTIONARY:
+		return
+	if data.has("call"):
+		if channel == ChatChannel.ChannelE.DIRECT_MESSAGE:
+			var caller: String = dm_sender_of(topic, me)
+			resolve_peer_name(caller)
+			call_word.emit(caller, str(data["call"]))
 		return
 	# The channel comes from the TOPIC we received on, never from the payload:
 	# otherwise anyone can publish on chat/general and have it render as corporation

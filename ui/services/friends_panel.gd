@@ -345,6 +345,7 @@ func _detail_actions(profile: Dictionary) -> Control:
 	# Ouvre la messagerie privée avec ce contact : ChatNetwork épingle ce correspondant comme
 	# la conversation en cours et révèle le journal (fiche → "Message").
 	_action_button(row, tr("%%SVC_ACT_MESSAGE"), func() -> void: _message_player(profile, player_id))
+	_action_button(row, tr("%%CALL_ACT_CALL"), func() -> void: _call_player(profile, player_id))
 	row.add_child(_spacer())
 	ServiceStyle.apply_button_kind(_action_button(row, tr("%%SVC_ACT_REMOVE"),
 			func() -> void: _remove_friend(player_id)), ServiceStyle.ButtonKind.GHOST)
@@ -390,6 +391,13 @@ func _send_dm(player_id: String, field: LineEdit) -> void:
 		return
 	field.clear()
 	field.release_focus()
+
+
+## Call this contact, DataPad to DataPad (VoiceCall); the bar along the top says how it goes.
+func _call_player(profile: Dictionary, player_id: String) -> void:
+	ChatNetwork.remember_peer_name(player_id, str(profile.get("displayName", "")))
+	if not VoiceCall.current().dial(player_id):
+		_say(tr("%%CALL_IMPOSSIBLE"), WARN)
 
 
 func _message_player(profile: Dictionary, player_id: String) -> void:
