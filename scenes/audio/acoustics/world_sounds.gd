@@ -191,7 +191,9 @@ func _share_places(listener: Node3D, camera: Camera3D) -> void:
 		loudness[body] = maxf(db, loudness.get(body, -INF))
 	var held: Dictionary = {}  # body -> its slot
 	for slot: Slot in _places:
-		if is_instance_valid(slot.body) and running.has(slot.body) and not slot.players.is_empty():
+		if not is_instance_valid(slot.body) or not running.has(slot.body):
+			_let_go(slot)  # it runs on, out of our reach
+		elif not slot.players.is_empty():
 			held[slot.body] = slot
 	var chosen: Dictionary = loudest(loudness, held, PLACES)
 	for body: Node3D in running:
@@ -199,7 +201,7 @@ func _share_places(listener: Node3D, camera: Camera3D) -> void:
 			for player: AudioStreamPlayer3D in running[body]:
 				player.bus = Sfx3D.SFX_BUS
 			if held.has(body):
-				held[body].players.clear()
+				_let_go(held[body])
 	for body: Node3D in chosen:
 		var slot: Slot = held.get(body)
 		if slot == null:
@@ -215,6 +217,11 @@ func _share_places(listener: Node3D, camera: Camera3D) -> void:
 			if not slot.players.has(player):
 				slot.players.append(player)
 			player.bus = slot.acoustics.name
+
+
+## The machines of [param slot] leave its bus; a horn on it is heard to its end.
+func _let_go(slot: Slot) -> void:
+	slot.players.assign(slot.players.filter(func(p: Variant) -> bool: return is_instance_valid(p) and not _machines.has(p)))
 
 
 ## One of the machines' buses that none has now; the longest silent first, its place may still ring.
