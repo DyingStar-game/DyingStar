@@ -15,6 +15,12 @@ const RING_S: float = 30.0
 ## The other's voice missing from the room for this long (s): their game stopped without hanging up.
 const LOST_S: float = 15.0
 
+## The longest delay a call may be given (s).
+const DELAY_MAX_S: float = 10.0
+
+## How late (s) the other's voice reaches us, each way: to try what the distance of light, or too many relays,
+## would do to a conversation. 0, but for `call_delay_s` in client.ini.
+static var delay_s: float = clampf(ClientConfig.get_float("call_delay_s", 0.0), 0.0, DELAY_MAX_S)
 static var _current: VoiceCall = null
 
 var state: State = State.IDLE

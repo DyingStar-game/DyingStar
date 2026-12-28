@@ -26,13 +26,16 @@ var _capacity: int = 0
 var _acoustics: AcousticBus = null
 var _target := SoundPath.new()
 var _probed: bool = false
+var _lead_s: float = LEAD_S
 var _reach: int = VoiceReach.SPEAK
 
 
-func _init(mix_rate: float = 48000.0) -> void:
+## [param delay_s]: how much later than it can be the voice is heard (a call over a great distance).
+func _init(mix_rate: float = 48000.0, delay_s: float = 0.0) -> void:
+	_lead_s = LEAD_S + delay_s
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = mix_rate
-	generator.buffer_length = BUFFER_S
+	generator.buffer_length = BUFFER_S + delay_s
 	stream = generator
 	position = Vector3(0.0, MOUTH_HEIGHT_M, 0.0)
 	attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
@@ -47,7 +50,7 @@ func _ready() -> void:
 	_playback = get_stream_playback()
 	_capacity = _playback.get_frames_available()
 	var silence := PackedVector2Array()
-	silence.resize(mini(int((stream as AudioStreamGenerator).mix_rate * LEAD_S), _capacity))
+	silence.resize(mini(int((stream as AudioStreamGenerator).mix_rate * _lead_s), _capacity))
 	_playback.push_buffer(silence)
 
 
@@ -63,12 +66,13 @@ func _notification(what: int) -> void:
 ## Move what [param lk_stream] received into the speaker.
 func receive(lk_stream: Object) -> void:
 	lk_stream.poll(_playback)
-	pitch_scale = catch_up((_capacity - _playback.get_frames_available()) / (stream as AudioStreamGenerator).mix_rate)
+	pitch_scale = catch_up((_capacity - _playback.get_frames_available()) / (stream as AudioStreamGenerator).mix_rate,
+			_lead_s)
 
 
-## The speed a speaker with [param waiting_s] seconds of voice waiting plays at.
-static func catch_up(waiting_s: float) -> float:
-	return 1.0 + CATCH_UP_MAX * clampf((waiting_s - LEAD_S) / CATCH_UP_OVER_S, 0.0, 1.0)
+## The speed a speaker with [param waiting_s] seconds of voice waiting plays at, [param lead_s] being what it keeps.
+static func catch_up(waiting_s: float, lead_s: float = LEAD_S) -> float:
+	return 1.0 + CATCH_UP_MAX * clampf((waiting_s - lead_s) / CATCH_UP_OVER_S, 0.0, 1.0)
 
 
 ## Whether it was found to come through air, not on the radio.

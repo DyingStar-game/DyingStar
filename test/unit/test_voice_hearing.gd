@@ -77,3 +77,22 @@ func test_in_a_crowd_the_nearest_are_heard() -> void:
 	assert_eq_deep(kept, {"b": true, "c": true})
 	kept = LIVEKIT_AUDIO.nearest({"a": 10.0, "b": 11.0}, {"b": true}, 1)
 	assert_eq_deep(kept, {"b": true})  # heard already, and about as near: not swapped
+
+
+func test_a_voice_taken_away_and_given_back() -> void:
+	assert_false(_voice.use_token("same", true), "a token more, nothing new")
+	assert_true(_voice.use_token("listens", false))
+	assert_false(_voice.may_speak)
+	assert_eq(_voice.livekit_token, "listens", "that of the next time it joins")
+	assert_false(_voice.use_token("listens again", false))
+	assert_true(_voice.use_token("speaks", true))
+	assert_true(_voice.may_speak)
+
+
+func test_a_delayed_voice_keeps_its_delay() -> void:
+	var speaker := VoiceSpeaker.new(48000.0, 2.0)
+	add_child_autofree(speaker)
+	var waiting: float = (speaker._capacity - speaker._playback.get_frames_available()) / 48000.0
+	assert_almost_eq(waiting, 2.0 + VoiceSpeaker.LEAD_S, 0.05, "as much silence first")
+	assert_gt(speaker._capacity / 48000.0, waiting + 0.1, "with room for a stall")
+	assert_eq(VoiceSpeaker.catch_up(waiting, speaker._lead_s), 1.0, "and does not hurry to lose it")

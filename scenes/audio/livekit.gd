@@ -492,7 +492,7 @@ func _attach_speaker(key: String) -> bool:
 			else _find_player_node(bridge["participant_id"])
 	if body == null:
 		return false
-	var speaker := VoiceSpeaker.new(bridge["mix_rate"])
+	var speaker := VoiceSpeaker.new(bridge["mix_rate"], VoiceCall.delay_s if on_line else 0.0)
 	# FaceLife finds a voice by its prefix: that of a call must not move our own mouth.
 	speaker.name = ("LKLine_" if on_line else "LKAudio_") + key
 	body.add_child(speaker)
