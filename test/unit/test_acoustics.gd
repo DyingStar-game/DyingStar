@@ -189,7 +189,11 @@ func test_the_garage_has_a_roof_to_ring_under() -> void:
 
 func test_a_bend_underground() -> void:
 	assert_eq(AcousticRules.bend_muffle(0.0), 0.0, "straight down the gallery")
-	assert_gt(AcousticRules.bend_muffle(0.2), 0.5, "round the bend")
+	assert_between(AcousticRules.bend_muffle(0.2), 0.3, 0.5, "round the bend: heard, dulled")
+	assert_eq(AcousticRules.guided_db(1.0, 3.0), 0.0, "side by side")
+	assert_almost_eq(AcousticRules.guided_db(1.0, 16.0), 6.0, 0.1, "half the loss of the open air")
+	assert_eq(AcousticRules.guided_db(0.0, 50.0), 0.0, "one of them outside")
+	assert_eq(AcousticRules.guided_db(1.0, 9000.0), AcousticRules.GUIDED_DB)
 	assert_lt(AcousticRules.bend_muffle(1.0), 1.0, "the galleries lead round")
 
 

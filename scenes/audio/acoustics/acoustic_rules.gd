@@ -36,8 +36,15 @@ const SEALED_UNTIL: int = 6
 ## In a cave, a voice this far (m) is wholly round a bend.
 const CAVE_BENDS_FROM_M: float = 12.0
 const CAVE_BENDS_TO_M: float = 60.0
-## Wholly in the rock, the line between two people underground is this muffled: the galleries still lead round.
-const ROCK_BETWEEN_MUFFLE: float = 0.85
+## A bend underground: how muffled when the line between two people just cuts into the rock, and when it is wholly
+## in it: the galleries still lead the sound round. (With a street corner's 0.55 a call 20 m away was 15 dB under
+## the mine's own noise.)
+const BEND_MUFFLE: float = 0.3
+const ROCK_BETWEEN_MUFFLE: float = 0.7
+## A gallery keeps a sound between its walls: past this (m) it loses half as much with the distance as in the open,
+## and this much less at most (dB).
+const GUIDED_FROM_M: float = 4.0
+const GUIDED_DB: float = 10.0
 ## How much of a wall each family of material makes (SurfaceProbe: the families of the material library), 1 =
 ## as much as can be. A new material is a line here. Named simplification: nobody knows how thick a wall is, so
 ## a family stands for its usual thickness: a sheet of metal, a pane of glass, a poured wall. A family left out
@@ -130,4 +137,9 @@ static func colour_of(families: Array[StringName]) -> Vector3:
 
 ## The muffling of a bend underground: [param share] (0..1) of the straight line between the two is rock.
 static func bend_muffle(share: float) -> float:
-	return lerpf(CORNER_MUFFLE, ROCK_BETWEEN_MUFFLE, clampf(share, 0.0, 1.0)) if share > 0.0 else 0.0
+	return lerpf(BEND_MUFFLE, ROCK_BETWEEN_MUFFLE, clampf(share, 0.0, 1.0)) if share > 0.0 else 0.0
+
+
+## What a gallery gives back (dB) of a sound [param distance_m] away, with [param rock] (0..1) around both ends.
+static func guided_db(rock: float, distance_m: float) -> float:
+	return clampf(rock * 0.5 * linear_to_db(maxf(distance_m, 0.1) / GUIDED_FROM_M), 0.0, GUIDED_DB)

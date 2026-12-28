@@ -59,7 +59,7 @@ static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3,
 		_ring(out, null if together and boxed_in else space, from, _up_of(source), seen_through, rock)
 	if not together:
 		out.muffle = AcousticRules.through(out.muffle, AcousticRules.rock_muffle(own_rock, rock, distance_m))
-		if rock > 0.0 and own_rock > 0.0 and out.muffle < AcousticRules.CORNER_MUFFLE:
+		if rock > 0.0 and own_rock > 0.0 and out.muffle < AcousticRules.ROCK_BETWEEN_MUFFLE:
 			out.muffle = maxf(out.muffle, AcousticRules.bend_muffle(_rock_between(ear, from)))
 	# Further away less of the sound itself reaches us, and as much of the room.
 	out.wet = minf(out.wet * (1.0 + distance_m / 25.0), 0.75)
@@ -74,6 +74,7 @@ static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3,
 		out.wet = 0.0
 		return out
 	out.gain_db = AcousticRules.air_db(maxf(air, AcousticRules.NORMAL_AIR) if air < AcousticRules.SILENT_AIR else air)
+	out.gain_db += AcousticRules.guided_db(minf(rock, own_rock), distance_m)
 	return out
 
 
