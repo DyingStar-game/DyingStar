@@ -28,8 +28,8 @@ extends CanvasLayer
 
 var _column: VBoxContainer = null
 
-## A line was shown: something happened the player has not looked at yet (the wrist DataPad beeps
-## and blinks, see PlayerClient._on_notification_pushed).
+## A line of NEWS was shown (push): something happened the player has not looked at yet (the wrist DataPad
+## beeps and blinks, see PlayerClient._on_notification_pushed). Not for a line of information (inform).
 signal pushed
 
 
@@ -43,14 +43,30 @@ func _init() -> void:
 	add_child(_column)
 
 
-## Show [param text] for [param hold_seconds], fading out on its own. [param on_click] runs when the
-## line is clicked; omit it and the line is not clickable (it stays a plain, inert message).
+## Show [param text], a piece of NEWS (a friend's request, a mission's progress), for [param hold_seconds],
+## fading out on its own; [signal pushed] tells the wrist DataPad, which beeps until it is read.
+## [param on_click] runs when the line is clicked; omit it and the line is not clickable (it stays a plain,
+## inert message).
 ##
 ## A new line pushes the stack down rather than replacing what is on it: [method ScreenToast.show_message]
 ## replaces, and that is the behaviour notifications must NOT have.
 func push(text: String, on_click: Callable = Callable()) -> void:
+	if _show(text, on_click):
+		pushed.emit()
+
+
+## Show [param text], a line of INFORMATION about what the player is doing (the ground still loading, a
+## place that cannot be shown, a name sent): the same line, but nothing to read later, so the DataPad stays
+## silent. Pushed as news, the ground still loading at arrival made the wrist beep every three seconds until
+## the DataPad was opened (2026-12-23).
+func inform(text: String) -> void:
+	_show(text, Callable())
+
+
+## Lay one line on the stack; false when there was nothing to say.
+func _show(text: String, on_click: Callable) -> bool:
 	if text.strip_edges() == "":
-		return
+		return false
 	# The column grows downward from a fixed top, so dropping the oldest from the FRONT is what
 	# takes it off the screen.
 	while _column.get_child_count() >= max_lines:
@@ -69,7 +85,7 @@ func push(text: String, on_click: Callable = Callable()) -> void:
 	# The tween dies with the node it animates; killing it first avoids a callback on a freed line
 	# when the line is dismissed early by a click.
 	line.tree_exiting.connect(tween.kill)
-	pushed.emit()
+	return true
 
 
 ## One line. NOT a Button, and deliberately so: a clickable Control at the top of the screen takes

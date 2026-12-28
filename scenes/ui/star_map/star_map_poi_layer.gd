@@ -220,7 +220,7 @@ func refresh(body_key: String, centre: Vector3, rotation: Basis, radius: float,
 			continue
 		_world[i] = world
 		facing.append(i)
-		on_screen.append(camera.unproject_position(world))
+		on_screen.append(StarMap.screen_of(camera, world))
 
 	# Towns whose badges would overlap are drawn as one marker with their number; the rest, and the
 	# selected one whatever its neighbours, on their own.
@@ -423,7 +423,7 @@ func _place_labels(drawn: Array[int], camera: Camera3D, selected: int, hovered: 
 	for row: Dictionary in ranked:
 		var index: int = int(row["index"])
 		var world: Vector3 = _world[index]
-		var at: Vector2 = camera.unproject_position(world)
+		var at: Vector2 = StarMap.screen_of(camera, world)
 		# Harder to gain a place than to keep one. Two names a hair apart sit right on the threshold and
 		# the ground beneath them turns, so the loser reappeared and vanished every other frame — which
 		# reads as a flicker, not as decluttering. A name already printed keeps its place until it is
@@ -492,7 +492,7 @@ func _place_regions(body_key: String, centre: Vector3, rotation: Basis, radius: 
 		if not StarMapPoi.faces_camera(world, normal, eye) or camera.is_position_behind(world):
 			label.hide()
 			continue
-		var at: Vector2 = camera.unproject_position(world)
+		var at: Vector2 = StarMap.screen_of(camera, world)
 		if _collides(at, taken, 0.6):
 			label.hide()
 			continue

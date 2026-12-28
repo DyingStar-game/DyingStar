@@ -161,9 +161,9 @@ func param_value() -> Variant:
 
 
 ## What to print in a sentence that names this choice. A uuid would read as noise, so the picked
-## row's own label is used instead; a host with one shows nothing better and inherits that.
+## row's own name is used instead, the id only when the row had no name.
 func param_label() -> String:
-	return _picked_id
+	return _picked_name if _picked_name != "" else _picked_id
 
 
 func picked_kind() -> String:
