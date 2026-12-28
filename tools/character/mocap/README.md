@@ -113,6 +113,20 @@ person's joints of takes already through detect2d.py: they tie cameras no board 
 the feet; `--height` only checks the metre against the eye height. `selftest_charuco.py --work <tmp>` renders a
 known 4-camera room and checks the whole chain (about 8 min; points come back within a millimetre).
 
+**The floor in a take of its own** (the board lying still, nothing else moving), and a second floor for the same
+cameras (a treadmill's belt):
+
+```sh
+$PY calibrate_charuco.py $WORK/calib --board ... --square-mm 45.0 --out $WORK/calibration.json --floor-take $WORK/floor
+$PY calibrate_charuco.py --board ... --square-mm 45.0 --refloor $WORK/calibration.json \
+    --floor-take $WORK/floor_treadmill --out $WORK/calibration_treadmill.json
+```
+
+A board on the floor across the room is too small for the usual detection (markers 15-20 px wide): in a floor
+take each camera's frames are averaged into one picture and the board is read by its geometry, so two cameras
+that see its face are enough. `--refloor` keeps the cameras and lays the world on the other board; it prints how
+far and how tilted that floor is from the first.
+
 **A calibration take that did not follow the steps** can still serve, with what an earlier good one measured:
 
 ```sh

@@ -58,6 +58,8 @@ EYE_HEIGHT_RATIO = 0.936
 FLOOR_CLEARANCE_M = 0.5  # a floor board has every camera on one side of it, this far at least
 FLOOR_GROUP_M = 0.05  # flat board poses this close (and FLOOR_GROUP_DEG) are one resting place
 FLOOR_GROUP_DEG = 5.0
+FLOOR_TAKE_CLEARANCE_M = 0.05  # in a take filmed for the floor (--floor-take)
+STILL_UPSCALE = 4  # a still, far board is read on its averaged picture enlarged this much
 BODY_WEIGHT = 0.15  # a body joint is placed to ~5 px, a board corner to ~0.3 px
 
 
@@ -885,6 +887,196 @@ def floor_from_board(inst_poses, observations, sheets, offsets, times, step_s, p
     return best
 
 
+def mean_frame(video, every=3):
+    """Grey average of one frame in `every` of a video: for a still scene, the compression noise goes and what
+    does not move (the board) stays sharp."""
+    capture = cv2.VideoCapture(video)
+    total, count, frame = None, 0, 0
+    while True:
+        if frame % every:
+            if not capture.grab():
+                break
+        else:
+            ok, image = capture.read()
+            if not ok:
+                break
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            total = gray if total is None else total + gray
+            count += 1
+        frame += 1
+    capture.release()
+    return None if total is None else np.clip(total / count, 0, 255).astype(np.uint8)
+
+
+def still_board_corners(gray, sheets, offsets, members):
+    """Chessboard corners of a board lying STILL and far, in an averaged picture: {sheet: (corner ids, pixels)}.
+
+    Across the room and seen at a slant, a marker is 15-20 px wide, 3 px a bit: the usual detection reads two or
+    three of the 48 and gives no corner. Here the markers are decoded leniently (wrong ids are expected), a
+    homography from the board's plane (the sheets placed by `offsets`) to the picture is fitted on them by RANSAC,
+    it says where every chessboard corner must be, and each one is refined as a saddle point on the picture
+    enlarged STILL_UPSCALE times; the homography is fitted again on the refined corners, twice.
+    """
+    params = cv2.aruco.DetectorParameters()
+    params.minMarkerPerimeterRate = 0.005
+    params.adaptiveThreshWinSizeMin, params.adaptiveThreshWinSizeMax, params.adaptiveThreshWinSizeStep = 3, 53, 4
+    params.errorCorrectionRate = 1.0
+    params.perspectiveRemoveIgnoredMarginPerCell = 0.2
+    params.maxErroneousBitsInBorderRate = 0.5
+    marker_corners, ids, _ = cv2.aruco.ArucoDetector(sheets[0].dictionary, params).detectMarkers(gray)
+    if ids is None:
+        return {}
+    marker_plane, keys, plane = {}, [], []
+    for sheet in members:
+        R, t = offsets[sheet]
+        for marker_id, obj in zip(sheets[sheet].ids, sheets[sheet].board.getObjPoints()):
+            marker_plane[int(marker_id)] = (np.asarray(obj, np.float64).reshape(-1, 3) @ R.T + t)[:, :2]
+        for corner_id, point in enumerate(sheets[sheet].corners_m() @ R.T + t):
+            keys.append((sheet, corner_id))
+            plane.append(point[:2])
+    plane = np.array(plane)
+    src = [marker_plane[int(i)] for i in ids.ravel() if int(i) in marker_plane]
+    dst = [c.reshape(4, 2) for c, i in zip(marker_corners, ids.ravel()) if int(i) in marker_plane]
+    if len(src) < 2:
+        return {}
+    H, inliers = cv2.findHomography(np.concatenate(src), np.concatenate(dst).astype(np.float64), cv2.RANSAC, 3.0)
+    if H is None or int(inliers.sum()) < 8:
+        return {}
+
+    def project(H, xy):
+        q = np.c_[xy, np.ones(len(xy))] @ H.T
+        return q[:, :2] / q[:, 2:3]
+
+    predicted = project(H, plane)
+    x0, y0 = np.maximum(np.floor(predicted.min(axis=0) - 40).astype(int), 0)
+    x1, y1 = np.ceil(predicted.max(axis=0) + 40).astype(int)
+    crop = gray[y0:y1, x0:x1]
+    if crop.size == 0:
+        return {}
+    enlarged = cv2.resize(crop, None, fx=STILL_UPSCALE, fy=STILL_UPSCALE, interpolation=cv2.INTER_CUBIC)
+    kept, pixels = np.zeros(len(plane), bool), predicted
+    for _ in range(3):
+        guess = (project(H, plane) - [x0, y0] + 0.5) * STILL_UPSCALE - 0.5
+        inside = ((guess > 12).all(axis=1) & (guess[:, 0] < enlarged.shape[1] - 12)
+                  & (guess[:, 1] < enlarged.shape[0] - 12))
+        if inside.sum() < 8:
+            return {}
+        apart = np.linalg.norm(guess[:, None] - guess[None], axis=2) + np.eye(len(guess)) * 1e9
+        spacing = apart.min(axis=1)
+        window = int(max(2, min(11, np.percentile(spacing, 10) * 0.35)))
+        refined = guess[inside].astype(np.float32).reshape(-1, 1, 2).copy()
+        cv2.cornerSubPix(enlarged, refined, (window, window), (-1, -1),
+                         (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 40, 0.01))
+        refined = refined.reshape(-1, 2).astype(np.float64)
+        kept = np.zeros(len(plane), bool)
+        kept[np.nonzero(inside)[0]] = np.linalg.norm(refined - guess[inside], axis=1) < 0.3 * spacing[inside]
+        pixels = predicted.copy()
+        pixels[inside] = (refined + 0.5) / STILL_UPSCALE - 0.5 + [x0, y0]
+        if kept.sum() < 8:
+            return {}
+        H, inliers = cv2.findHomography(plane[kept], pixels[kept], cv2.RANSAC, 1.5)
+        if H is None:
+            return {}
+        kept[np.nonzero(kept)[0][inliers.ravel() == 0]] = False
+    found = {}
+    for sheet in members:
+        mine = np.array([k[0] == sheet for k in keys]) & kept
+        if mine.sum() >= MIN_CORNERS_POSE:
+            found[sheet] = (np.array([k[1] for k, m in zip(keys, mine) if m], np.int32), pixels[mine])
+    return found
+
+
+def floor_in_take(take_dir, sheets, offsets, poses, lenses, args):
+    """The floor from the board lying still in ANOTHER take of the same camera set-up (floor_from_board's result
+    or None). `poses` take any common frame to each camera; the floor comes back in that frame.
+
+    Nothing moves in such a take, so each camera's frames are averaged into one picture and the board is read on
+    it by its geometry (still_board_corners); its pose is then fitted on every corner of every camera at once.
+    """
+    session = load_session(take_dir)
+    pictures = [mean_frame(camera["video"]) for camera in session["cameras"]]
+    centres = np.array([-R.T @ t for R, t in poses])
+    best = None
+    for group, members in groups_of(sheets).items():
+        members = [s for s in members if s in offsets]
+        observations = []
+        for c, gray in enumerate(pictures):
+            if gray is None:
+                continue
+            for sheet, (ids, xy) in still_board_corners(gray, sheets, offsets, members).items():
+                observations.append({"cam": c, "inst": 0, "sheet": sheet, "ids": ids, "xy": xy})
+        seen = sorted(set(o["cam"] for o in observations))
+        print(f"  {group} board in {os.path.basename(take_dir)}: " + (", ".join(
+            f"{session['cameras'][c]['name']} {sum(len(o['ids']) for o in observations if o['cam'] == c)} corners"
+            for c in seen) or "not found"))
+        if len(seen) < 2:
+            continue
+        first = max(observations, key=lambda o: len(o["ids"]))
+        pose = board_pose(sheets[first["sheet"]].corners_m()[first["ids"]], first["xy"], lenses[first["cam"]]["K"],
+                          lenses[first["cam"]]["dist"])
+        if pose is None:
+            continue
+        group_pose = compose(pose[0], pose[1], *invert(*offsets[first["sheet"]]))
+        R0, t0 = compose(*invert(*poses[first["cam"]]), *group_pose)
+        R, t, rms, cams = fit_board_pose(R0, t0, observations, sheets, offsets, poses, lenses)
+        points = np.concatenate([sheets[s].corners_m() @ offsets[s][0].T + offsets[s][1] for s in members])
+        centre = R @ points.mean(axis=0) + t
+        heights = (centres - centre) @ R[:, 2]
+        # A take filmed for the floor: the cameras only have to be on one side of the board (a camera standing
+        # 30 cm above the floor is fine; FLOOR_CLEARANCE_M is there to tell a floor board from a held one).
+        if not (np.all(heights > FLOOR_TAKE_CLEARANCE_M) or np.all(heights < -FLOOR_TAKE_CLEARANCE_M)):
+            print(f"  the {group} board of {os.path.basename(take_dir)} is not lying flat under the cameras "
+                  f"(cameras at {np.round(heights, 2).tolist()} m from its plane)", file=sys.stderr)
+            continue
+        normal = R[:, 2] * np.sign(heights.mean())
+        height = -np.mean((centres - centre) @ normal)
+        if best is None or height < best[2]:
+            duration = session["cameras"][0]["frames"] / session["fps"]
+            best = (normal, centre - normal * args.board_thickness_mm / 1000.0, height, group, 0.0, duration, rms, cams)
+    return best
+
+
+def floor_text(floor, names):
+    return (f"floor from the {floor[3]} board at {floor[4]:.1f} s ({floor[5]:.1f} s still, seen by "
+            f"{', '.join(names[c] for c in floor[7])}, fit {floor[6]:.2f} px)")
+
+
+def refloor(args, sheets):
+    """A calibration given another floor: the cameras stay where --refloor's calibration put them, the world is
+    laid on the board lying in --floor-take (a treadmill's belt, a platform), Y up from it."""
+    with open(os.path.expanduser(args.refloor)) as f:
+        data = json.load(f)
+    if "sheet_offsets" not in data or not args.floor_take:
+        raise SystemExit("--refloor needs --floor-take, and a calibration.json written by this version (sheet_offsets)")
+    names = [c["name"] for c in data["cameras"]]
+    poses = [(cv2.Rodrigues(np.array(c["rvec"], np.float64))[0], np.array(c["tvec"], np.float64))
+             for c in data["cameras"]]
+    lenses = [{"K": np.array(c["K"], np.float64), "dist": np.array(c["dist"], np.float64)} for c in data["cameras"]]
+    offsets = {int(k): (cv2.Rodrigues(np.array(v["rvec"], np.float64))[0], np.array(v["tvec"], np.float64))
+               for k, v in data["sheet_offsets"].items()}
+    floor_take = os.path.abspath(os.path.expanduser(args.floor_take))
+    floor = floor_in_take(floor_take, sheets, offsets, poses, lenses, args)
+    if floor is None:
+        raise SystemExit(f"no board lying still and flat in {floor_take}")
+    normal, origin = floor[0], floor[1]
+    Rw = axes_from(normal, poses)
+    print(f"{floor_text(floor, names)}: {1000 * float(origin[1]):+.0f} mm from the former floor, tilted "
+          f"{np.degrees(np.arccos(min(1.0, abs(normal[1])))):.2f} deg from it")
+    for c, (R, t) in zip(data["cameras"], poses):
+        R2, t2 = R @ Rw.T, R @ origin + t
+        c["rvec"], c["tvec"] = cv2.Rodrigues(R2)[0].ravel().tolist(), t2.tolist()
+        print(f"{c['name']}: at {(-R2.T @ t2).round(2)} m")
+    for entry, c in zip(data.get("report", []), data["cameras"]):
+        R2 = cv2.Rodrigues(np.array(c["rvec"]))[0]
+        entry["position_m"] = (-R2.T @ np.array(c["tvec"])).round(3).tolist()
+    data["floor"] = floor_text(floor, names) + f" of {floor_take}"
+    data["floor_rms_m"] = None
+    data["refloored_from"] = os.path.abspath(os.path.expanduser(args.refloor))
+    with open(os.path.expanduser(args.out), "w") as f:
+        json.dump(data, f, indent=1)
+    print(f"wrote {args.out}")
+
+
 def axes_from(normal, poses):
     """World axes: Y = normal, X = the first camera's right across the floor (whatever its roll: from where it
     looks, so a camera turned to portrait gives the same X as held level)."""
@@ -912,7 +1104,7 @@ def aim_point(poses):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("take", help="calibration take folder (session.json from sync.py)")
+    parser.add_argument("take", nargs="?", help="calibration take folder (session.json from sync.py)")
     parser.add_argument("--board", required=True, help="board.json written by charuco_board.py")
     parser.add_argument("--square-mm", type=float, required=True,
                         help="a printed square as measured with a ruler (mm): it sets the metre")
@@ -938,14 +1130,23 @@ def main():
     parser.add_argument("--still-px", type=float, default=STILL_PX,
                         help="a board moving less than this (px per frame) counts as still for the cameras' poses; "
                              "raise it for a take filmed without pauses (the poses get noisier)")
+    parser.add_argument("--floor-take", help="another take of the same camera set-up (synchronised by sync.py) in "
+                        "which the board lies still on the floor: the floor comes from it")
+    parser.add_argument("--refloor", help="calibration.json written by this script: keep its cameras and lay the "
+                        "world on the board lying in --floor-take (same cameras, another floor: a treadmill's belt)")
     parser.add_argument("--floor-time", type=float, help="first camera's time (s) when the board lay on the floor")
     parser.add_argument("--board-thickness-mm", type=float, default=5.0, help="floor board: paper above the floor")
     args = parser.parse_args()
 
-    take_dir = os.path.abspath(os.path.expanduser(args.take))
-    session = load_session(take_dir)
     board_path = os.path.expanduser(args.board)
     sheets = load_board(board_path, args.square_mm)
+    if args.refloor:
+        refloor(args, sheets)
+        return
+    if not args.take:
+        raise SystemExit("the calibration take folder is missing")
+    take_dir = os.path.abspath(os.path.expanduser(args.take))
+    session = load_session(take_dir)
     names = [c["name"] for c in session["cameras"]]
     fps = session["fps"]
 
@@ -1057,13 +1258,18 @@ def main():
     step_s = args.step / fps
     observations, _ = pose_observations(session, detections, sheets, lenses, args.step, args.still_px)
     all_poses = instant_poses(observations, group_views(observations, sheets, offsets), poses)
-    floor = floor_from_board(all_poses, observations, sheets, offsets, times, step_s, poses, lenses,
-                             args.floor_time, args.board_thickness_mm / 1000.0)
+    if args.floor_take:
+        floor = floor_in_take(os.path.abspath(os.path.expanduser(args.floor_take)), sheets, offsets, poses, lenses,
+                              args)
+        if floor is None:
+            print(f"  WARNING: no board lying still and flat in {args.floor_take}", file=sys.stderr)
+    else:
+        floor = floor_from_board(all_poses, observations, sheets, offsets, times, step_s, poses, lenses,
+                                 args.floor_time, args.board_thickness_mm / 1000.0)
     floor_note, floor_rms, feet_share = "", None, None
     if floor is not None:
         normal, origin = floor[0], floor[1]
-        floor_note = (f"floor from the {floor[3]} board at {floor[4]:.1f} s ({floor[5]:.1f} s still, seen by "
-                      f"{', '.join(names[c] for c in floor[7])}, fit {floor[6]:.2f} px)")
+        floor_note = floor_text(floor, names)
     elif body is not None:
         from calibrate import plane_fit
         feet = body_points[body["floor"]]
@@ -1128,7 +1334,9 @@ def main():
                    "body_takes": [os.path.abspath(os.path.expanduser(t)) for t in args.body],
                    "height_m": args.height, "cameras": cameras, "report": report, "floor": floor_note,
                    "floor_rms_m": floor_rms,
-                   "sheet_offsets_mm": {str(s): (1000 * offsets[s][1]).round(1).tolist() for s in offsets}}
+                   "sheet_offsets_mm": {str(s): (1000 * offsets[s][1]).round(1).tolist() for s in offsets},
+                   "sheet_offsets": {str(s): {"rvec": cv2.Rodrigues(offsets[s][0])[0].ravel().tolist(),
+                                              "tvec": offsets[s][1].tolist()} for s in offsets}}
     with open(os.path.expanduser(args.out), "w") as f:
         json.dump(calibration, f, indent=1)
     print(f"wrote {args.out}")
