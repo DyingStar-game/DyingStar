@@ -151,7 +151,7 @@ func _ready() -> void:
 			base.macros["age"] = HumanMacros.age_of(float(cols[2]))
 			base.origins[int(cols[3])] = ORIGIN_WEIGHT
 			base.skin_tone = CharacterAppearance.ORIGIN_TONES[int(cols[3])]
-			base.wrinkles = CharacterAppearance.wrinkles_at(base.years(), base.is_female())
+			base.wrinkles = CharacterAppearance.wrinkles_at(base.years())
 			looks[cols[0]] = base
 	elif args.has("random"):
 		var span: PackedStringArray = String(args["random"]).split(":")

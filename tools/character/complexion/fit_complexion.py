@@ -17,7 +17,7 @@ import numpy as np
 import face_layout as fl
 
 sys.path.insert(0, os.path.join(fl.REPO, "tools/character/skin_detail"))
-from make_face_lines import zones  # noqa: E402
+from make_face_lines import told_zones  # noqa: E402
 
 S, T, G = fl.SIDE, fl.CELLS, fl.COARSE
 # How much of a change of the skin (ln r/g, ln b/g, ln lightness) a picture shows: the game's own tone curve and saturation.
@@ -168,7 +168,7 @@ def main():
              places=left_half(np.stack([photos["lips"], fl.mirrored(photos["under_eyes"]),
                                         fl.mirrored(photos["reference"].astype(np.float32))], -1)),
              painted=paint.astype("<f2").copy(order="C"),
-             line_zones=(np.clip(zones(64)[:, :32], 0, 1) * 255 + 0.5).astype(np.uint8).copy(order="C"))
+             line_zones=told_zones())
 
 
 if __name__ == "__main__":

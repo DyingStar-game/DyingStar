@@ -24,7 +24,7 @@ public partial class ComplexionNative : RefCounted
     /// <summary>Places the model tells apart: the lips, under the eyes, the cheeks and forehead (what colours are told over).</summary>
     private const int PlaceKinds = 3;
     /// <summary>Zones of the face's lines, and where their depths start in what a person is given as (Bake's who).</summary>
-    private const int LineZones = 9;
+    private const int LineZones = 10;
     private const int FirstLine = 9;
     /// <summary>ln(luminance) per unit of ln(r/g) and of ln(b/g): R2 0.65 to 0.8 over the photos' skins.</summary>
     private const float LinkRed = -1.24f;
@@ -216,6 +216,54 @@ public partial class ComplexionNative : RefCounted
         float x = MathF.Min(u, 1f - u) - BlushAcross, y = v - BlushDown;
         float along = (x * BlushCos + y * BlushSin) / BlushLong, across = (y * BlushCos - x * BlushSin) / BlushWide;
         return MathF.Exp(-0.5f * (along * along + across * across));
+    }
+
+    /// <summary>A number of 32 bits only [seed] and [key] tell (ComplexionMaps._mixed is its twin).</summary>
+    private static uint Mixed(long seed, long key)
+    {
+        uint h = (uint)(seed * 0x9E3779B1L + key * 0x85EBCA6BL + 1L);
+        h = (h ^ (h >> 15)) * 0x2C1B3C6D;
+        h = (h ^ (h >> 12)) * 0x297A2D39;
+        return h ^ (h >> 15);
+    }
+
+    /// <summary>How far from most people's one thing about somebody's skin is, in standard deviations (ComplexionMaps.luck is its twin).</summary>
+    private static float Luck(long seed, long key)
+    {
+        uint h = Mixed(seed, key);
+        return ((h & 255) + ((h >> 8) & 255) + ((h >> 16) & 255) + (h >> 24)) * (1.7320508f / 255f) - 3.4641016f;
+    }
+
+    /// <summary>Of the skins of seeds 0 to [seeds] - 1, the one whose lucks (keys 0, 1, 2...) are the nearest to [wanted], [weights] being what
+    /// a standard deviation of each counts; and, where [cleft] asks for one ([kind], its place among the shader's three, then [height] 0..1,
+    /// then the weight of each), whose chin's dimple is of that kind and at that height (human_skin_cleft.gdshaderinc).</summary>
+    public int Nearest(float[] wanted, float[] weights, float[] cleft, int seeds)
+    {
+        int best = 0;
+        float least = float.MaxValue;
+        for (int seed = 0; seed < seeds; seed++)
+        {
+            float off = 0f;
+            for (int key = 0; key < wanted.Length && off < least; key++)
+            {
+                float apart = Math.Clamp(Luck(seed, key), -2f, 2f) - wanted[key];
+                off += weights[key] * apart * apart;
+            }
+            if (cleft.Length == 4 && off < least)
+            {
+                float own = (float)seed / seeds;
+                float kind = own * 29.31f % 1f, high = own * 17.93f % 1f;
+                if ((kind < 0.45f ? 0 : kind < 0.75f ? 1 : 2) != (int)cleft[0])
+                    off += cleft[2];
+                off += cleft[3] * (high - cleft[1]) * (high - cleft[1]);
+            }
+            if (off < least)
+            {
+                least = off;
+                best = seed;
+            }
+        }
+        return best;
     }
 
     /// <summary>How much of the lines shows at each texel, 0..1, from how deep those of each zone are.</summary>

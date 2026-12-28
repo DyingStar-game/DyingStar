@@ -112,15 +112,13 @@ const LID_OPENING_ROOM: float = 0.234
 ## How unevenly faces move, from one person to the next (standard deviations of lopsided()).
 const LOPSIDED_MOUTH: float = 0.1
 const LOPSIDED_BROWS: float = 0.12
+## The slider of the chin's dimple.
+const CHIN_CLEFT: String = "Chin_ChinCleft"
 ## Expression lines with age: none before WRINKLES_FROM_YEARS, full at WRINKLES_FULL_AT_YEARS, straight between.
 ## Measured on 4 073 adult faces of FFHQ without make-up (forehead lines and crow's feet, face_survey
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
 const WRINKLES_FROM_YEARS: float = 22.0
 const WRINKLES_FULL_AT_YEARS: float = 70.0
-## A woman wears those of somebody older, from none at WOMAN_LINED's x to WOMAN_LINES years at its y: with a man's lines, those of FFHQ past
-## 45 were read as years younger than their photos (FairFace).
-const WOMAN_LINED := Vector2(30.0, 50.0)
-const WOMAN_LINES: float = 12.0
 const MAX_BYTES: int = HEADER_BYTES + 2 * MAX_MODIFIERS + 1 + 3 * MAX_GARMENTS
 const CATALOGUE_PATH: String = "res://assets/_universe/characters/human/human_catalogue.json"
 ## What real faces do with some sliders (tools/character/face_survey/stats.py, from FFHQ's adults): how far
@@ -615,6 +613,11 @@ func modifier_stack() -> Array:
 	for id: int in ids:
 		if id < sliders.size():
 			var key := String(sliders[id]["key"])
+## How deep the dimple of their chin is, 0 (none) .. 1 (human_skin_cleft.gdshaderinc: the head has too few points there to fold).
+func chin_cleft() -> float:
+	return clampf(float(modifiers.get(modifier_id(CHIN_CLEFT), 0.0)), 0.0, 1.0)
+
+
 			out.append([key, float(modifiers[id]) * slider_range(key)])
 			if key == HumanMacros.ASYMMETRY_KEY:
 				out.append_array(HumanMacros.asymmetry_stack(float(modifiers[id])))
@@ -831,14 +834,10 @@ static func pigment_colour(hair_eumelanin: float, hair_pheomelanin: float, hair_
 	return c.lerp(Color(0.72, 0.71, 0.69), hair_grey)
 
 
-## The expression lines of a typical face of [param age] years (0..1), a woman's or not.
-static func wrinkles_at(age: float, female: bool) -> float:
-	return clampf((lined_years(age, female) - WRINKLES_FROM_YEARS) / (WRINKLES_FULL_AT_YEARS - WRINKLES_FROM_YEARS), 0.0, 1.0)
-
-
-## The age whose lines a face of [param age] years wears (WOMAN_LINES).
-static func lined_years(age: float, female: bool) -> float:
-	return age + (smoothstep(WOMAN_LINED.x, WOMAN_LINED.y, age) * WOMAN_LINES if female else 0.0)
+## The expression lines of a typical face of [param age] years (0..1): where a woman's are deeper than a man's, or less so, and how fast
+## each comes, is ComplexionMaps' to say.
+static func wrinkles_at(age: float) -> float:
+	return clampf((age - WRINKLES_FROM_YEARS) / (WRINKLES_FULL_AT_YEARS - WRINKLES_FROM_YEARS), 0.0, 1.0)
 
 
 ## The shadows under the eyes of a typical face of [param age] years (0..1): they deepen from 30 to 70.
@@ -851,7 +850,7 @@ func skin_defaults() -> void:
 	var age: float = years()
 	freckles = 0.0
 	moles = 0.3
-	wrinkles = wrinkles_at(age, is_female())
+	wrinkles = wrinkles_at(age)
 	redness = 0.35 * (1.0 - skin_tone * 0.7)
 	eye_bags = eye_bags_at(age)
 	unevenness = 0.3

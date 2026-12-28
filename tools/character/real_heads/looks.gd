@@ -68,7 +68,7 @@ func _made(told: Dictionary) -> CharacterAppearance:
 	for i in CharacterAppearance.ORIGINS:
 		out.origins[i] = float(told["origins"][i])
 	out.skin_tone = out.origin_tone()
-	out.wrinkles = CharacterAppearance.wrinkles_at(out.years(), out.is_female())
+	out.wrinkles = CharacterAppearance.wrinkles_at(out.years())
 	for key: String in told.get("sliders", {}):
 		var stored: float = float(told["sliders"][key]) / CharacterAppearance.slider_range(key)
 		out.modifiers[CharacterAppearance.modifier_id(key)] = clampf(stored, -1.0, 1.0)

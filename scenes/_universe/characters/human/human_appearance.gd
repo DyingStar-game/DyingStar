@@ -842,9 +842,10 @@ func _paint(instance: MeshInstance3D) -> void:
 	instance.set_instance_shader_parameter(&"hair_look", Vector4(lerpf(MIN_HAIR_KEPT, 1.0, appearance.hair_length),
 			lerpf(MIN_HAIR_KEPT, 1.0, appearance.beard_length), appearance.hair_grey, male))
 	var a: CharacterAppearance = appearance
-	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.wrinkles, a.redness))
-	# (z: the seed that places this person's freckles, moles, lines and flaws.)
-	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness,
+	# (Their lines and the shadows under their eyes are in their complexion.)
+	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.chin_cleft(), a.redness))
+	# (z: the seed that places this person's freckles, moles, lines and flaws, and shapes their chin's dimple.)
+	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.foundation, a.unevenness,
 			float(a.skin_seed % ComplexionMaps.SEEDS) / ComplexionMaps.SEEDS, a.dimples))
 	# (Freckles, which the body has too, show through a foundation.)
 	var bare: float = 1.0 - ComplexionMaps.FOUNDATION_HIDES * a.foundation

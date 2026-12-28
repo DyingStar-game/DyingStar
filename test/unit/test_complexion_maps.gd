@@ -117,25 +117,59 @@ func test_people_seen_from_afar_leave_room_for_the_nearest() -> void:
 
 
 func test_lines_come_with_age_and_are_one_s_own() -> void:
+	const UNDER_EYES := 3
 	for sex: float in [-1.0, 1.0]:
-		for tone: float in [0.0, 0.5, 1.0]:
-			var young: PackedFloat32Array = ComplexionMaps.line_depths(0.0, sex, tone, -1)
-			var old: PackedFloat32Array = ComplexionMaps.line_depths(1.0, sex, tone, -1)
-			assert_eq(young.size(), ComplexionMaps.LINES_MAN.size())
-			for zone in young.size():
+		var young: PackedFloat32Array = ComplexionMaps.line_depths(0.0, sex, -1)
+		var old: PackedFloat32Array = ComplexionMaps.line_depths(1.0, sex, -1)
+		assert_eq(young.size(), ComplexionMaps.LINES_MAN.size())
+		assert_eq(young.size(), ComplexionMaps.LINES_SPREAD.size())
+		for zone in young.size():
+			if zone != UNDER_EYES:  # (that one is there at twenty)
 				assert_lt(young[zone], 0.2, "zone %d: a young face is smooth" % zone)
 				assert_gt(old[zone], young[zone] * 2.0, "zone %d: an old one is lined" % zone)
-	assert_eq(ComplexionMaps.line_depths(0.7, 0.0, 0.3, 12), ComplexionMaps.line_depths(0.7, 0.0, 0.3, 12), "whose they are does not change")
-	assert_ne(ComplexionMaps.line_depths(0.7, 0.0, 0.3, 12), ComplexionMaps.line_depths(0.7, 0.0, 0.3, 13), "nor are they everyone's")
+	assert_eq(ComplexionMaps.line_depths(0.7, 0.0, 12), ComplexionMaps.line_depths(0.7, 0.0, 12), "whose they are does not change")
+	assert_ne(ComplexionMaps.line_depths(0.7, 0.0, 12), ComplexionMaps.line_depths(0.7, 0.0, 13), "nor are they everyone's")
 
 
-# Was (2026-12-27): as deep on every skin, a woman of 46 with a dark one was read as 61, fair ones of her age as 35.
-func test_lines_are_deeper_on_a_fair_skin() -> void:
-	var fair: PackedFloat32Array = ComplexionMaps.line_depths(1.0, 1.0, 0.1, -1)
-	var dark: PackedFloat32Array = ComplexionMaps.line_depths(1.0, 1.0, 0.8, -1)
-	for zone in fair.size():
-		assert_between(fair[zone] / dark[zone], 1.2, 1.6, "zone %d" % zone)
-	assert_eq(ComplexionMaps.line_depths(0.0, 1.0, 0.1, -1), ComplexionMaps.line_depths(0.0, 1.0, 0.8, -1), "a young face: as smooth")
+# Was (2026-12-28): the lines of people of an age were all much alike, a third deeper or less so. On photos one of forty has none on the
+# forehead, another has as many as most have at seventy; and who has them there need not have them about the eyes.
+func test_each_zone_has_its_own_luck() -> void:
+	var sums: Dictionary = {}
+	for key in ComplexionMaps.LID_KEY + 1:
+		var values: Array[float] = []
+		for seed_value in 2000:
+			values.append(ComplexionMaps.luck(seed_value * 37 + 5, key))
+		sums[key] = values
+		var mean: float = values.reduce(func(a: float, b: float) -> float: return a + b) / values.size()
+		var square: float = values.reduce(func(a: float, b: float) -> float: return a + b * b, 0.0) / values.size()
+		assert_almost_eq(mean, 0.0, 0.08, "key %d: as often more as less" % key)
+		assert_almost_eq(sqrt(square - mean * mean), 1.0, 0.06, "key %d: by standard deviations" % key)
+	for key in ComplexionMaps.LID_KEY:
+		var both: float = 0.0
+		for i in 2000:
+			both += float(sums[key][i]) * float(sums[key + 1][i]) / 2000.0
+		assert_almost_eq(both, 0.0, 0.08, "keys %d and %d: each its own" % [key, key + 1])
+
+
+# The two languages give a seed the same skin: the one a photo's lines are looked for with, and the one they are drawn with.
+func test_the_nearest_skin_has_the_lines_asked_for() -> void:
+	ComplexionMaps.adopt_native()
+	if ComplexionMaps._native == null:
+		fail_test("ComplexionMaps needs its C# (rebuild the C#)")
+		return
+	var asked := PackedFloat32Array([1.2, -1.0, 0.5, 0.0, -0.6, 0.9, 0.0, 0.0, 1.0])
+	var skin: int = ComplexionMaps.nearest_skin(asked, PackedFloat32Array())
+	assert_between(skin, 0, ComplexionMaps.SEEDS - 1)
+	assert_eq(ComplexionMaps.nearest_skin(asked, PackedFloat32Array()), skin, "the same each time")
+	var off: float = 0.0
+	for zone in asked.size():
+		off += pow(log(ComplexionMaps.own_lines(zone, skin)) - asked[zone], 2.0) / asked.size()
+	assert_lt(sqrt(off), 0.3, "a fourth deeper or less so than asked, no more")
+	for kind: float in [0.0, 1.0, 2.0]:
+		var place: float = float(ComplexionMaps.nearest_skin(asked, PackedFloat32Array([kind, 0.8, 5.0, 2.0]))) / ComplexionMaps.SEEDS
+		var pick: float = fposmod(place * 29.31, 1.0)
+		assert_eq(0.0 if pick < 0.45 else 1.0 if pick < 0.75 else 2.0, kind, "the dimple's shape asked for")
+		assert_almost_eq(fposmod(place * 17.93, 1.0), 0.8, 0.35, "about at the height asked for")
 
 
 func test_the_shader_reads_lines_as_deep_as_they_are_told() -> void:
@@ -144,7 +178,7 @@ func test_the_shader_reads_lines_as_deep_as_they_are_told() -> void:
 	assert_not_null(found)
 	assert_eq(float(found.get_string(1)), ComplexionMaps.LINES_FULL)
 	for full: Array in [ComplexionMaps.LINES_MAN, ComplexionMaps.LINES_WOMAN]:
-		assert_lt(full.max() * ComplexionMaps.LINES_BY_TONE.x, ComplexionMaps.LINES_FULL, "the deepest fits, and some more than it")
+		assert_lt(full.max(), ComplexionMaps.LINES_FULL, "the deepest of most people's fits")
 
 
 # Every upper lid was a smooth ball, then every one had the same dark crescent.
@@ -251,12 +285,13 @@ func test_a_blusher_is_worn_on_the_cheekbones() -> void:
 
 func test_the_baked_map_carries_the_depth_of_the_lines() -> void:
 	var look: CharacterAppearance = _look(3)
+	look.skin_seed = ComplexionMaps.nearest_skin(PackedFloat32Array(), PackedFloat32Array())  # as lined as most people of an age
 	var depth: Array[int] = []
 	for lines: float in [0.0, 1.0]:
 		look.wrinkles = lines
 		var map: PackedByteArray = _map(look)
 		depth.append(map[(FOREHEAD.y * ComplexionMaps.SIDE + FOREHEAD.x) * 4 + 3])
-	assert_gt(depth[1], depth[0] + 40, "an old forehead's are deeper")
+	assert_gt(depth[1], depth[0] * 4 + 8, "an old forehead's are deeper")
 
 
 ## A look drawn from [param seed_value], of an adult; [param tone] of skin when given.

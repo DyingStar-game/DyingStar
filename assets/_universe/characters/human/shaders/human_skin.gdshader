@@ -6,13 +6,16 @@
 // relief of pores. Roughness from its map.
 //
 // The lighting is MatMADNESS's Human Shaders skin (MIT, see HUMAN_SHADERS_LICENSE.md;
-// https://github.com/matmadness/HumanShaders), adapted: light scatters under skin, further in red than in
-// green and blue, so each channel is lit by its own, more or less blurred, normal (the normal map read at
-// coarser mips) and wrapped past the terminator -- soft, reddish shadow edges without a screen-space pass
-// doing all the work -- and the highlight is two lobes, a sharp one over a broad one, as oily skin shows.
+// https://github.com/matmadness/HumanShaders), adapted: light scatters under skin, so it is lit by a blurred
+// normal (the normal map read at a coarser mip) and wrapped past the terminator, the red a little further --
+// soft, reddish shadow edges without a screen-space pass doing all the work -- and the highlight is two
+// lobes, a sharp one over a broad one, as oily skin shows.
 // Godot's own subsurface pass (skin mode) and transmittance through thin parts stay on top.
 //
-// Costs three more normal-map reads per light and pixel: human_skin_far.gdshader takes over at a distance.
+// What is fine on a skin -- its pores, its lines, its specks -- is DARK, hardly redder: its red falls with its green and blue
+// (mark_hue). Spared the red, as they once were here, they made a skin of red spots.
+//
+// Costs one more normal-map read per light and pixel: human_skin_far.gdshader takes over at a distance.
 // Opaque and depth-writing: an avatar must hide what is behind it from depth-reading effects (mine dust).
 shader_type spatial;
 render_mode sss_mode_skin, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
@@ -34,8 +37,9 @@ uniform sampler2D micro_detail_texture : filter_linear_mipmap_anisotropic, repea
 uniform float micro_scale = 60.0;
 // Micro relief strength, 0..1.
 uniform float micro_normal_strength : hint_range(0.0, 1.0) = 0.6;
-// Darkening in the pores, 0..1.
-uniform float micro_ao_strength : hint_range(0.0, 1.0) = 0.3;
+// Darkening in the pores, 0..1 (with grain_pores, pore_marks and GRAIN_DARKNESS the lightness of a forehead's grain: as uneven as on the
+// studio photos of 42 people, at each size from 0.7 to 2.5 mm: tools/character/face_survey/skin_patches.py).
+uniform float micro_ao_strength : hint_range(0.0, 1.0) = 0.15;
 // The skin's grain, tiling (tools/character/skin_detail/make_skin_grain.py): R = blood showing unevenly (0.5 = none),
 // G = pigment specks (0.5 = none), B = pores (1 = none), A = sheen (0.5 = the roughness map's).
 uniform sampler2D grain_texture : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -48,10 +52,10 @@ uniform float grain_pigment : hint_range(0.0, 3.0) = 1.0;
 // The face's own pores and fine lines, as dark marks in its colour (tools/character/skin_detail/bake_face_pores.py): red,
 // 0.5 = the skin's own lightness. The face's only (smile_map = 1 there).
 uniform sampler2D pore_texture : filter_linear_mipmap_anisotropic, repeat_disable;
-// How much of them shows, 0..2 (at 1.5 skins of every age were redder by 0.6 to 1.3 mm than on photos: 1.7 to 2 times).
-uniform float pore_marks : hint_range(0.0, 2.0) = 1.2;
+// How much of them shows, 0..2.
+uniform float pore_marks : hint_range(0.0, 2.0) = 0.45;
 // How dark the pores' pits are, 0..1.
-uniform float grain_pores : hint_range(0.0, 1.0) = 0.5;
+uniform float grain_pores : hint_range(0.0, 1.0) = 0.2;
 // How far the sheen varies from place to place (roughness, +-), 0..0.5.
 uniform float grain_sheen : hint_range(0.0, 0.5) = 0.12;
 // How uneven a face's shine is over patches of 3 to 10 mm (roughness, either way): skin is oilier here than there, and an even
@@ -59,7 +63,7 @@ uniform float grain_sheen : hint_range(0.0, 0.5) = 0.12;
 uniform float sheen_patches : hint_range(0.0, 1.0) = 0.18;
 // How far a face's skin swells and dips over 3 to 10 mm (m, from the grain's blotches): under a light from the side a real
 // cheek is not a sphere's. 0 = smooth between its pores.
-uniform float swell_height = 0.0003;
+uniform float swell_height = 0.00025;
 // The zone's own shade (tools/character/skin_detail/bake_face_ao.py): 1 = open to the sky, 0 = shut in a fold. The
 // face's only; white elsewhere.
 uniform sampler2D occlusion_texture : hint_default_white, filter_linear_mipmap, repeat_disable;
@@ -79,9 +83,8 @@ uniform float normal_strength : hint_range(0.0, 2.0) = 1.5;
 // of a man's (skin_look.w): hers is finer, and with a man's relief her cheek sparkled under a lamp. The cheeks'
 // lightness high-passed at 3 % of the distance between the eyes, on European faces of FFHQ remade from their
 // photo: 0.87 on the photos of 28 women and 1.16 on those of 14 men, 1.47 and 1.38 on their renders with one relief
-// for all, 1.01 and 1.29 with these (1.15 for the women at 0.75 and 0.4).
+// for all, 1.01 and 1.29 with these (1.15 for the women at 0.75 and 0.4). (female_pores: human_skin_detail.)
 uniform float female_relief : hint_range(0.0, 1.0) = 0.6;
-uniform float female_pores : hint_range(0.0, 1.0) = 0.3;
 // How uneven her shine is, and how much her skin swells, 0..1 of a man's, and how much duller it is (its roughness, over the map's). With
 // a man's shine a cheek of twenty was crackled in patches, like wet leather, and looked ten years older: 1.15 to 1.27 times the contrast
 // photos of women of that age have from 0.6 to 5 mm, and 1.4 to 1.5 beside the nose; a man's is right (skin_texture_measure.py, 2026-12-26).
@@ -93,30 +96,24 @@ uniform float roughness_scale : hint_range(0.0, 2.0) = 1.0;
 uniform float roughness_floor : hint_range(0.0, 1.0) = 0.1;
 // Specular level, 0..1 (0.5 = 4 % reflectance; skin is about 0.35).
 uniform float specular_level : hint_range(0.0, 1.0) = 0.4;
-// How blurred the normal that lights the red channel is (mip levels): higher = softer, waxier skin. Half of it where the
-// engine's own scattering is on, which blurs the light once more (CharacterMaterials).
-uniform float skin_smoothness : hint_range(0.0, 10.0) = 4.0;
+// How blurred the normal that lights the skin is (mip levels): higher = softer, waxier skin. Half of it where the engine's
+// own scattering is on, which blurs the light once more (CharacterMaterials).
+uniform float skin_smoothness : hint_range(0.0, 10.0) = 3.2;
 // Width of the light's fall-off past the terminator: higher = softer shadow edges.
 uniform float falloff_softness : hint_range(0.7, 2.0) = 1.0;
 // Subsurface scattering strength of the engine's skin pass, 0..1.
 uniform float sss_strength : hint_range(0.0, 1.0) = 0.3;
-// How much more or less a fine dark mark (a line, a pore) takes of each colour than it does of green: scattered, the light
-// round it fills it in, the red furthest, and it shows redder and yellower than it is. Set on 259 FFHQ faces over 45, whose
-// lines are 0.55 redder (ln red/green) and 0.2 yellower per unit of darkness: where one shade was taken off all three, ours
-// were 0.85 and 0.43. (With no scattering a line has to be drawn as red as it shows: CharacterMaterials.)
-uniform vec3 mark_hue = vec3(1.6, 1.0, 0.8);
+// How much more or less a fine dark mark (a pore, a speck, a line) takes of each colour than it does of green: scattered, the light
+// round it fills it in, the red furthest, and it shows redder and yellower than it is. In a studio a mark reddens (ln red/green) by a
+// quarter to a third of what it darkens on a forehead, by 0.4 to 0.5 on a cheek; so do ours with this. Where the red was left alone, by
+// as much as it darkened: spots. (With no scattering a mark has to be drawn as red as it shows: CharacterMaterials.)
+uniform vec3 mark_hue = vec3(2.2, 1.0, 0.8);
 // The same of the lids' folds. On FFHQ's women under 35 a fold is a brown line, a quarter darker than the lid about it (ln) and 0.07 redder;
 // ours, with the red spared (0.9), was an orange one, as light as the lid.
 uniform vec3 lid_hue = vec3(1.35, 1.0, 0.85);
 // The same of a smile's folds beside the mouth, too wide for the scattered light to fill in: on 240 smiles of people of 18 to 27 they take
 // two thirds as much of the red as of the green, and a fifth more of the blue (tools/character/face_survey/fold_measure.py).
 uniform vec3 fold_hue = vec3(1.1, 1.0, 1.05);
-// The engine scatters light along the picture's rows, then along its columns: a dot as fine as a pore becomes a plus sign, and
-// a skin full of them a cloth. The red, scattered the furthest, is given to it already soft: so many levels of the maps
-// further down, and so little of the finest grain. (Not in a hollow, where nothing scatters: half as dark in red as in the other two, the
-// corners of a mouth glowed orange.)
-uniform float red_blur : hint_range(0.0, 4.0) = 2.5;
-uniform float red_grain : hint_range(0.0, 1.0) = 0.0;
 // How open to the sky (occlusion_texture) the skin must be to scatter fully: under it, in a hollow, less and less.
 uniform float sss_open : hint_range(0.0, 1.0) = 0.5;
 // Colour of light that passes through thin parts (ears, fingers) when backlit.
@@ -142,12 +139,11 @@ uniform float fuzz : hint_range(0.0, 1.0) = 0.12;
 // How much the old-age wrinkles' relief is deepened over its map (which is shy), 1 = as painted.
 uniform float age_relief : hint_range(0.0, 6.0) = 1.4;
 // How much of the wrinkles', the expression lines' and a smile's folds' relief the light scattered in the skin
-// follows, 0..1 (red three quarters of it: it spreads the furthest). At 0 they are in the lights' shine alone,
-// thin bright lines, and an old face is smooth under any lamp.
+// follows, 0..1. At 0 they are in the lights' shine alone, thin bright lines, and an old face is smooth under any lamp.
 uniform float line_scatter : hint_range(0.0, 1.0) = 0.5;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
-// x = skin tone (0 lightest .. 1 darkest), y = warmth (0.5 neutral), z = age wrinkles (0 none .. 1 full),
+// x = skin tone (0 lightest .. 1 darkest), y = nothing yet, z = age wrinkles (0 none .. 1 full),
 // w = how much of a man the body is (0 a woman .. 1 a man).
 // instance_index is explicit (Godot allows 0..15): the instance uniform buffer is shared by every
 // material of an instance, and indexless uniforms collide (see terrain_blend.gdshader, which holds
@@ -159,17 +155,21 @@ uniform float beard_dullness : hint_range(0.0, 1.0) = 0.9;
 
 #include "human_skin_detail.gdshaderinc"
 #include "human_skin_flaws.gdshaderinc"
+#include "human_skin_cleft.gdshaderinc"
 #include "human_lamp.gdshaderinc"
 #include "human_skin_light.gdshaderinc"
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
 const float TONE_CURVE = 0.6;
-// What the grain's pigment (0.5 = none) and the pores' marks darken the skin by, in ln(lightness). The same in every colour:
-// on 184 photos ln r/g falls by 0.7 where ln of the lightness rises by one, whatever the size of what shows, and so does it
-// here, the light scattered in the skin and the picture's tone curve reddening what is darker by themselves. The specks are
-// a third of that contrast: at all of it they are a sponge's, a photo's is its pores and fine lines.
-const float GRAIN_DARKNESS = 0.15;
+// What the grain's pigment (0.5 = none) and the pores' marks darken the skin by, in ln(lightness).
+const float GRAIN_DARKNESS = 0.063;
 const float PORE_SPAN = 0.6;
+// The means of the grain's pits and of the micro relief's shade: they are uneven round the skin's own colour, not a shade over it.
+const float PITS_MEAN = 0.938;
+const float MICRO_MEAN = 0.5456;
+// How much of the skin's fine marks (its pores, their pits, its specks) a whole foundation covers. On FFHQ's women under 35 a forehead
+// is a quarter less uneven at 1.3 to 2.5 mm, in lightness as in red, where the eyes are made up; most of those wear less than a whole one.
+const float FOUNDATION_COVERS = 0.45;
 // How much stronger the marks are on a dark skin (twice a light one's on photos) and on the oldest (half as much again, some
 // of it their wrinkles'), and how strong on a woman's.
 const float MARKS_DARK_SKIN = 0.8;
@@ -179,14 +179,12 @@ const float MARKS_FEMALE = 0.87;
 varying mat3 tangent_frame;
 varying vec2 micro_slope;
 varying vec2 line_slope;
+varying vec2 cleft_slope;
 varying float melanin;
 varying float spec_variance;
 varying float spec_occlusion;
 varying vec3 surface_normal;
 varying float sculpt_relief;
-
-// How far a facet's green and blue may pass its red, whose light spreads wider under the skin: a pore's edge, no more.
-const float MOST_OVER_RED = 1.25;
 
 // A tangent-space slope (xy of a normal map, -1..1) as a view-space normal.
 vec3 to_view(vec2 slope) {
@@ -211,10 +209,7 @@ void fragment() {
 	float dark = pow(melanin, TONE_CURVE);
 	vec3 albedo = mix(texture(albedo_light, UV).rgb, texture(albedo_dark, UV).rgb, dark);
 	float open_to_sky = texture(occlusion_texture, UV).r;
-	float red_soft = red_blur * smoothstep(0.05, sss_open, open_to_sky);
-	albedo.r = mix(texture(albedo_light, UV, red_soft).r, texture(albedo_dark, UV, red_soft).r, dark);
-	float warmth = skin_look.y - 0.5;
-	albedo *= skin_hue * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
+	albedo *= skin_hue;
 	float lips;
 	float bearded;
 	float lined;
@@ -225,6 +220,7 @@ void fragment() {
 	albedo *= flaws.tint;
 	vec3 lines = skin_details_lines(UV, lined);
 	vec3 smile = skin_details_smile(UV);
+	vec3 cleft = skin_cleft(UV);
 	// How much light reaches the skin: an expression line, a smile's folds and dimples are a little in shadow.
 	float reached = 1.0 - mix(line_occlusion, lid_occlusion, lids.x) * min(lines.z, 1.0);
 	// The grain, read twice, as it is and wider (turned, so the two never line up and neither's repeat shows): specks, on a
@@ -239,23 +235,21 @@ void fragment() {
 		albedo *= 1.0 - blood * vec3(0.022, 0.15, 0.13);
 	}
 	float specks = grain.g - 0.5 + (grain_wide.g - 0.5) * mix(0.5, 0.8, smile_map);
-	float marks = 1.0 + MARKS_DARK_SKIN * melanin;
-	albedo *= exp(-specks * GRAIN_DARKNESS * marks * grain_pigment * uneven_gain);
+	float bare = 1.0 - FOUNDATION_COVERS * skin_marks.x * smile_map * (1.0 - lips);
+	float marks = (1.0 + MARKS_DARK_SKIN * melanin) * bare;
+	float dark_marks = -specks * GRAIN_DARKNESS * marks * grain_pigment * uneven_gain;
 	if (smile_map > 0.5) {
 		marks *= mix(MARKS_FEMALE, 1.0, skin_look.w) * (1.0 + MARKS_AGED * skin_look.z) * pore_marks * flaws.pores;
-		marks *= 1.0 - flaws.smooth_skin;
-		vec2 marked = vec2(texture(pore_texture, UV, red_blur).r, texture(pore_texture, UV).r) - 0.50196;
-		albedo *= exp(marked.xyy * PORE_SPAN * marks * mark_hue);
+		dark_marks += (texture(pore_texture, UV).r - 0.50196) * PORE_SPAN * marks * (1.0 - flaws.smooth_skin);
 	}
 	sculpt_relief = mix(female_relief, 1.0, skin_look.w);
 	float uneven_shine = mix(female_sheen, 1.0, skin_look.w);
-	// Lips have no pores.
-	float pores = mix(female_pores, 1.0, skin_look.w) * (1.0 - 0.85 * lips) * (1.0 - flaws.smooth_skin);
-	albedo *= mix(vec3(1.0), vec3(grain.b), grain_pores * pores * vec3(red_grain, 1.0, 1.0));
+	float pores = skin_details_pores(lips) * (1.0 - flaws.smooth_skin);
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
-	albedo *= mix(vec3(1.0), vec3(micro.b * 1.25), micro_ao_strength * pores * vec3(red_grain, 1.0, 1.0));
-	albedo *= pow(vec3(reached), mix(mark_hue, lid_hue, lids.x)) * pow(vec3(1.0 - smile.z), fold_hue);
-	reached *= 1.0 - smile.z;
+	float pits = mix(1.0, grain.b / PITS_MEAN, grain_pores * pores * bare) * mix(1.0, micro.b / MICRO_MEAN, micro_ao_strength * pores * bare);
+	albedo *= pow(vec3(exp(dark_marks) * pits), mark_hue);
+	albedo *= pow(vec3(reached), mix(mark_hue, lid_hue, lids.x)) * pow(vec3((1.0 - smile.z) * (1.0 - cleft.z)), fold_hue);
+	reached *= (1.0 - smile.z) * (1.0 - cleft.z);
 	float baked_shade = mix(1.0, open_to_sky, occlusion_strength);
 	float open_sky = baked_shade * reached;
 	ALBEDO = albedo * SHADE_TINT;
@@ -269,6 +263,7 @@ void fragment() {
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
 	line_slope = lines.xy + smile.xy + flaws.slope;
+	cleft_slope = cleft.xy / normal_strength;
 	if (smile_map > 0.5) {
 		// (None on the lips: its slope, not its height, which dropped at their edge and drew a dark line round them.)
 		line_slope += skin_swell(textureLod(grain_texture, grain_uv.yx * 0.33, 4.0).r * swell_height * uneven_gain * uneven_shine,
@@ -277,7 +272,7 @@ void fragment() {
 	if (smile_map < 0.5) {
 		line_slope += (texture(age_normal_texture, UV).rg * 2.0 - 1.0) * skin_look.z * age_relief;
 	}
-	vec3 n = normalize(vec3(base.xy * sculpt_relief + line_slope + micro_slope, base.z));
+	vec3 n = normalize(vec3(base.xy * sculpt_relief + line_slope + micro_slope + cleft_slope, base.z));
 	vec3 n_dx = dFdx(n);
 	vec3 n_dy = dFdy(n);
 	spec_variance = min(spec_antialias * normal_strength * normal_strength * (dot(n_dx, n_dx) + dot(n_dy, n_dy)), 0.25);
@@ -306,16 +301,10 @@ void light() {
 	// light behind the head drew white scratches along every wrinkle of the cheek) nor its folds (one from above, a bright
 	// line over each eye).
 	float facing = dot(surface_normal, LIGHT);
-	// Diffuse: one normal per channel, red the most blurred (it scatters the furthest), each wrapped
-	// past the terminator. The pores stay on green and blue.
+	// Diffuse: by a blurred normal, with the pores', the lines' and the chin's own relief over it, wrapped past the terminator.
 	vec2 lines = line_slope * line_scatter * smoothstep(-0.05, 0.12, facing);
-	vec2 slope_r = (textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0) * sculpt_relief + lines * 0.75;
-	vec2 slope_g = (textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
-	vec2 slope_b = (textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
-	vec3 wrapped = skin_scattered(vec3(dot(to_view(slope_r * normal_strength), LIGHT), dot(to_view(slope_g * normal_strength), LIGHT),
-			dot(to_view(slope_b * normal_strength), LIGHT)), melanin, falloff_softness);
-	// (Never much more green or blue than red: the facet of a deep line, lit through them alone, came out blue-green.)
-	wrapped.gb = min(wrapped.gb, vec2(wrapped.r * MOST_OVER_RED));
+	vec2 slope = (textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines + cleft_slope;
+	vec3 wrapped = skin_scattered(vec3(dot(to_view(slope * normal_strength), LIGHT)), melanin, falloff_softness);
 	// A sun's shadow edge, red a little further in.
 	vec3 reach = vec3(ATTENUATION);
 	if (LIGHT_IS_DIRECTIONAL) {

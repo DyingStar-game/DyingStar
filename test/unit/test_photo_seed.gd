@@ -4,21 +4,21 @@ extends GutTest
 
 
 # A woman of 32 made from her photo had the crow's feet of one of 50: drawn by chance, twice as deep as most people's.
-func test_the_lines_of_a_photo_s_character_are_most_people_s() -> void:
-	var most: PackedFloat32Array = ComplexionMaps.line_depths(1.0, 1.0, 0.5, -1)
+func test_the_lines_of_a_photo_s_character_are_the_photo_s_or_most_people_s() -> void:
+	var told := PackedFloat32Array([1.0, 0.0, -0.8, 0.3, 0.0, 0.7, 0.0, 0.0, -0.5])
+	for lines: PackedFloat32Array in [PackedFloat32Array(), told]:
+		for from: int in [0, 700, 4294967290]:
+			for smile: float in [0.0, 0.6]:
+				var seed_value: int = PhotoSeed.of(from, smile, 0.0, lines)
+				assert_eq(seed_value, PhotoSeed.of(from, smile, 0.0, lines), "the same each time")
+				assert_between(seed_value, 0, 0xFFFFFFFF, "a seed a look can keep")
+				for zone: int in told.size():
+					var asked: float = lines[zone] if zone < lines.size() else 0.0
+					assert_almost_eq(log(ComplexionMaps.own_lines(zone, seed_value % ComplexionMaps.SEEDS)), asked, 0.55, "zone %d" % zone)
 	var by_chance: float = 0.0
-	for from: int in [0, 700, 4294967290]:
-		for smile: float in [0.0, 0.6]:
-			var seed_value: int = PhotoSeed.of(from, smile)
-			assert_eq(seed_value, PhotoSeed.of(from, smile), "the same each time")
-			assert_between(seed_value, 0, 0xFFFFFFFF, "a seed a look can keep")
-			var own: PackedFloat32Array = ComplexionMaps.line_depths(1.0, 1.0, 0.5, seed_value % ComplexionMaps.SEEDS)
-			for zone: int in most.size():
-				assert_between(own[zone] / most[zone], 0.65, 1.5, "zone %d" % zone)
-		var drawn: PackedFloat32Array = ComplexionMaps.line_depths(1.0, 1.0, 0.5, from % ComplexionMaps.SEEDS)
-		for zone: int in most.size():
-			by_chance = maxf(by_chance, absf(log(drawn[zone] / most[zone])))
-	assert_gt(by_chance, log(1.5), "where chance alone goes further")
+	for zone: int in told.size():
+		by_chance = maxf(by_chance, absf(log(ComplexionMaps.own_lines(zone, 700))))
+	assert_gt(by_chance, 0.7, "where chance alone goes further")
 
 
 # One face in seven is given a sad temper, one in eight a stern one: a woman who smiled on her photo could be either.

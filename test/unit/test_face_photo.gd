@@ -381,7 +381,7 @@ func test_what_the_player_says_of_themselves_goes_over_the_photo() -> void:
 	var made: CharacterAppearance = FaceFromPhoto.make(photos, null, {"female": false, "years": 62.0})["look"]
 	assert_false(made.is_female(), "a man, says the player")
 	assert_almost_eq(made.years(), 62.0, 0.6, "of 62")
-	assert_almost_eq(made.wrinkles, CharacterAppearance.wrinkles_at(62.0, false), 0.02, "with the lines of that age")
+	assert_almost_eq(made.wrinkles, CharacterAppearance.wrinkles_at(62.0), 0.02, "with the lines of that age")
 	var groups := PackedFloat32Array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.05])
 	var plain: CharacterAppearance = PhotoTraits.blank({"male": 0.1, "years": 30.0, "groups": groups})
 	assert_true(plain.is_female(), "a woman")
@@ -395,15 +395,15 @@ func test_what_the_player_says_of_themselves_goes_over_the_photo() -> void:
 func test_years_mark_the_skin() -> void:
 	var fair := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 	var young: CharacterAppearance = PhotoTraits.blank({"male": 0.0, "years": 28.0, "groups": fair})
-	assert_almost_eq(young.wrinkles, CharacterAppearance.wrinkles_at(28.0, true), 0.01, "at 28, the lines of 28")
+	assert_almost_eq(young.wrinkles, CharacterAppearance.wrinkles_at(28.0), 0.01, "at 28, the lines of 28")
 	assert_eq([young.pores, young.vessels], [0.0, 0.0], "and a plain skin")
 	var old: CharacterAppearance = PhotoTraits.blank({"male": 0.0, "years": 55.0, "groups": fair})
-	assert_almost_eq(old.wrinkles, CharacterAppearance.wrinkles_at(55.0 + CharacterAppearance.WOMAN_LINES, false), 0.01, "at 55, a woman's")
-	assert_gt(old.eye_bags, CharacterAppearance.eye_bags_at(old.years()) + 0.05, "and shadows under the eyes")
+	assert_almost_eq(old.wrinkles, CharacterAppearance.wrinkles_at(55.0), 0.01, "at 55, the lines of 55")
+	assert_almost_eq(old.eye_bags, CharacterAppearance.eye_bags_at(55.0), 0.01, "and the shadows under the eyes")
 	assert_almost_eq(old.years(), 55.0, 0.6, "still of 55 to the creator")
 	assert_eq([old.pores, old.vessels, old.unevenness], [0.0, 0.0, young.unevenness], "her skin no rougher than her photo's")
 	var man: CharacterAppearance = PhotoTraits.blank({"male": 1.0, "years": 55.0, "groups": fair})
-	assert_almost_eq(man.wrinkles, CharacterAppearance.wrinkles_at(55.0, false), 0.01, "at 55, the lines of 55")
+	assert_almost_eq(man.wrinkles, CharacterAppearance.wrinkles_at(55.0), 0.01, "at 55, the lines of 55")
 	assert_almost_eq(man.pores, PhotoTraits.MAN_PORES, 0.01, "pores")
 	assert_gt(man.vessels, 0.1, "the vessels of a fair skin")
 	man.skin_tone = 0.6

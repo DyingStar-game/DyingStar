@@ -63,18 +63,18 @@ func test_a_version_2_look_gets_details_that_suit_it() -> void:
 	assert_lt(young.wrinkles, 0.2, "a 28-year-old only faint ones")
 
 
-# Was (2026-12-27): with the lines of a man of their age, women past 45 were read as years younger than they were.
-func test_a_woman_is_lined_as_one_of_her_age() -> void:
-	assert_eq(CharacterAppearance.wrinkles_at(28.0, true), CharacterAppearance.wrinkles_at(28.0, false), "at 28, as a man")
-	assert_almost_eq(CharacterAppearance.wrinkles_at(55.0, true) - CharacterAppearance.wrinkles_at(55.0, false),
-			CharacterAppearance.WOMAN_LINES / 48.0, 0.001, "at 55, those of some years more")
-	var lines: Array[float] = [0.0, 0.0]
-	for i in 2:
-		var look: CharacterAppearance = CharacterAppearance.preset("default_female" if i == 0 else "default_male")
-		look.macros["age"] = HumanMacros.age_of(55.0)
-		for seed_value in 24:
-			lines[i] += LookFields.draw(look, LookFields.menu_keys(&"skin", &""), {}, seed_value).wrinkles / 24.0
-	assert_between(lines[0] - lines[1], 0.15, 0.35, "and so are those drawn at random")
+# Was (2026-12-28): a woman past thirty had the lines of a man up to twelve years older, the forehead's too, which women have fewer of.
+func test_a_woman_and_a_man_are_not_lined_alike() -> void:
+	var old: float = CharacterAppearance.wrinkles_at(60.0)
+	var depths: Array[PackedFloat32Array] = [ComplexionMaps.line_depths(old, 1.0, -1), ComplexionMaps.line_depths(old, -1.0, -1)]
+	assert_gt(depths[1][0], depths[0][0] * 1.4, "a man's forehead is more lined")
+	assert_gt(depths[0][8], depths[1][8] * 1.5, "a woman's mouth, under its corners")
+	# At the same age, lines come later on black, East Asian and South Asian skins.
+	var usual: PackedFloat32Array = depths[0]
+	for kin: Vector3 in [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)]:
+		var theirs: PackedFloat32Array = ComplexionMaps.line_depths(old, 1.0, -1, kin)
+		assert_lt(theirs[2], usual[2] * 0.75, "fewer at the eyes' corners (%s)" % kin)
+		assert_almost_eq(theirs[7], usual[7], 1e-6, "the neck says nothing of it")
 
 
 func test_random_freckles_go_with_fair_skin() -> void:
@@ -128,14 +128,16 @@ func test_the_shaders_get_them() -> void:
 	var looks: HumanAppearance = puppet.get_node("HumanAppearance")
 	var a: CharacterAppearance = CharacterAppearance.preset("default_male")
 	a.freckles = 0.6
-	a.eye_bags = 0.4
+	a.foundation = 0.4
 	a.scars = 0.8
+	a.modifiers[CharacterAppearance.modifier_id(CharacterAppearance.CHIN_CLEFT)] = 0.7
 	looks.set_appearance_now(a)
 	for mesh: MeshInstance3D in [looks.body_mesh(), looks.head_mesh()]:
 		var detail: Vector4 = mesh.get_instance_shader_parameter(&"skin_detail")
 		assert_almost_eq(detail.x, 0.6, 0.01, "freckles")
+		assert_almost_eq(detail.z, 0.7, 0.01, "the dimple of their chin")
 		var marks: Vector4 = mesh.get_instance_shader_parameter(&"skin_marks")
-		assert_almost_eq(marks.x, 0.4, 0.01, "shadows under the eyes")
+		assert_almost_eq(marks.x, 0.4, 0.01, "the foundation over their pores")
 		assert_between(marks.z, 0.0, 1.0, "the person's seed")
 		var flaws: Vector4 = mesh.get_instance_shader_parameter(&"skin_flaws")
 		assert_almost_eq(flaws.z, 0.8, 0.01, "scars")

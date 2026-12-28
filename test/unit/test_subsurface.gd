@@ -25,6 +25,8 @@ func test_a_stripped_shader_asks_for_nothing_and_keeps_the_rest() -> void:
 		assert_false(stripped.contains("SSS_STRENGTH"), "%s asks for no scattering" % path.get_file())
 		assert_eq(stripped.split("\n").size(), code.split("\n").size(), "%s: that line only" % path.get_file())
 		assert_eq(stripped.count("SSS_TRANSMITTANCE"), code.count("SSS_TRANSMITTANCE"), "thin parts still let light through")
+		# (A shader that does not compile has no parameters: a statement written over two lines once lost its first only.)
+		assert_eq(_parameters(stripped, path), _parameters(code, path), "%s still compiles" % path.get_file())
 
 
 func test_no_material_asks_on_its_own() -> void:
@@ -49,6 +51,13 @@ func test_the_materials_follow_the_session() -> void:
 		var tooth: StandardMaterial3D = CharacterMaterials._mouth_material(CharacterMaterials.Role.TEETH, null)
 		assert_eq(tooth.subsurf_scatter_enabled, on, "teeth scatter only with the option on")
 	Subsurface.on = was
+
+
+## How many parameters the shader [param code] has, as the file [param path] would.
+func _parameters(code: String, path: String) -> int:
+	var shader := Shader.new()
+	shader.code = code.replace("#include \"human_", "#include \"%s/human_" % path.get_base_dir())
+	return shader.get_shader_uniform_list().size()
 
 
 func _files(endings: Array[String]) -> Array[String]:

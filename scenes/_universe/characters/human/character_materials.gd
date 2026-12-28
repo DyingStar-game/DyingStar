@@ -43,14 +43,14 @@ const ROLE_BY_NAME: Array = [
 ]
 
 const SKIN_DIR := "res://assets/_universe/characters/human/skin/"
-## The skin shader's mark_hue and lid_hue where the engine does not scatter light in skin. Scattering spreads red further than green and
-## blue, so a line drawn neutral comes out bluish and the shader's own hue makes up for it; unscattered, that same hue is a red
-## scratch. This one was set for lines to look, option off, as they do with it on.
-const MARK_HUE_UNSCATTERED := Vector3(0.95, 1.0, 1.0)
-## The skin shader's skin_smoothness where the engine scatters light in skin too (Subsurface.on): 4, the shader's own, was
-## set without it. A cheek's finest detail (0.6 to 1.3 mm) gains a quarter, on renders of 184 people measured beside their
-## photos.
-const SMOOTHNESS_SCATTERED: float = 2.0
+## The skin shader's mark_hue and lid_hue where the engine does not scatter light in skin. Scattering fills a fine mark in, its red the
+## most, and the shader's own hues make up for it: unscattered, a mark drawn with them would lose its red and come out green. With this one
+## a mark looks, option off, as it does with it on.
+const MARK_HUE_UNSCATTERED := Vector3(1.6, 1.0, 0.85)
+const LID_HUE_UNSCATTERED := Vector3(1.1, 1.0, 0.9)
+## The skin shader's skin_smoothness where the engine scatters light in skin too (Subsurface.on): the shader's own was set without
+## it. A cheek's finest detail (0.6 to 1.3 mm) gains a quarter with half of it, on renders of 184 people measured beside their photos.
+const SMOOTHNESS_SCATTERED: float = 1.6
 ## How much darker than the hair the strands of each kind are (human_hair.gdshader darken).
 const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.95}
 ## The same for one style of a kind (its catalogue id): a mascara is as black on anyone.
@@ -475,7 +475,7 @@ static func _zone_material(zone: String, near: bool) -> Material:
 				mat.set_shader_parameter(&"grain_scale", 6.0 if zone == "Face" else 15.0)
 				if not Subsurface.on:
 					mat.set_shader_parameter(&"mark_hue", MARK_HUE_UNSCATTERED)
-					mat.set_shader_parameter(&"lid_hue", MARK_HUE_UNSCATTERED)
+					mat.set_shader_parameter(&"lid_hue", LID_HUE_UNSCATTERED)
 				else:  # the engine's pass blurs the skin's light already: with both, a face was of wax
 					mat.set_shader_parameter(&"skin_smoothness", SMOOTHNESS_SCATTERED)
 			made = mat

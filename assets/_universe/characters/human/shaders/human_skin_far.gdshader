@@ -44,7 +44,7 @@ uniform float transmittance_depth = 0.08;
 uniform float transmittance_boost : hint_range(0.0, 1.0) = 0.15;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
-// x = skin tone (0 lightest .. 1 darkest), y = warmth (0.5 neutral), z = age wrinkles (0 none .. 1 full),
+// x = skin tone (0 lightest .. 1 darkest), y = nothing yet, z = age wrinkles (0 none .. 1 full),
 // w = how much of a man the body is (0 a woman .. 1 a man).
 // instance_index is explicit (Godot allows 0..15): the instance uniform buffer is shared by every
 // material of an instance, and indexless uniforms collide (see terrain_blend.gdshader, which holds
@@ -62,14 +62,12 @@ void fragment() {
 	vec3 light = texture(albedo_light, UV).rgb;
 	vec3 dark = texture(albedo_dark, UV).rgb;
 	vec3 albedo = mix(light, dark, pow(skin_look.x, TONE_CURVE));
-	float warmth = skin_look.y - 0.5;
 	float lips;
 	float bearded;
 	float lined;
 	vec2 lids;
 	float painted;
-	ALBEDO = SHADE_TINT * skin_details_colour(albedo * skin_hue * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV,
-			skin_look.x, false, lips, bearded, lined, lids, painted);
+	ALBEDO = SHADE_TINT * skin_details_colour(albedo * skin_hue, UV, skin_look.x, false, lips, bearded, lined, lids, painted);
 	// The two reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;

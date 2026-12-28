@@ -159,9 +159,8 @@ static func blank(traits: Dictionary) -> CharacterAppearance:
 	return out
 
 
-## Marks the skin of [param look] with its years, as most people's are (AGED).
+## Marks the skin of [param look] with its years, as most men's are (AGED).
 static func _show_years(look: CharacterAppearance) -> void:
-	look.eye_bags = CharacterAppearance.eye_bags_at(CharacterAppearance.lined_years(look.years(), look.is_female()))
 	if look.is_female():
 		return
 	var aged: float = smoothstep(AGED.x, AGED.y, look.years())
