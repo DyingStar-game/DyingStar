@@ -332,3 +332,82 @@ func test_a_cab_rings_a_little_for_those_who_sit_in_it() -> void:
 	assert_between(heard.wet, 0.05, 0.2)
 	assert_eq(heard.muffle, 0.0, "nothing between them")
 	assert_true(heard.carried)
+
+
+## A machine running at [param at], heard from the origin.
+func _machine(at: Vector3, db: float = 0.0) -> AudioStreamPlayer3D:
+	var body := StaticBody3D.new()
+	body.position = at
+	_world.add_child(body)
+	var player := AudioStreamPlayer3D.new()
+	Sfx3D.configure(player, AudioStreamGenerator.new(), db, 2.0, 50.0, Sfx3D.Attenuation.REALISTIC)
+	body.add_child(player)
+	player.play()
+	WorldSounds.stay(player)
+	return player
+
+
+func _wait_for_a_share() -> void:
+	for _i in int(WorldSounds.PLACES_INTERVAL_S * 60.0) + WorldSounds.PLACES + 4:
+		await get_tree().physics_frame
+
+
+func _through_the_world(player: AudioStreamPlayer3D) -> bool:
+	return String(player.bus).begins_with(WorldSounds.BUS_PREFIX)
+
+
+func test_the_loudest_machines_are_heard_through_the_world() -> void:
+	await _step(Vector3(3, 0, 0))  # makes the camera
+	var machines: Array[AudioStreamPlayer3D] = []
+	for i in WorldSounds.PLACES + 2:
+		machines.append(_machine(Vector3(0, 0, 4.0 * (i + 1))))
+	var far: AudioStreamPlayer3D = _machine(Vector3(80, 0, 0))
+	await _wait_for_a_share()
+	for i in machines.size():
+		assert_eq(_through_the_world(machines[i]), i < WorldSounds.PLACES, "machine %d" % i)
+	assert_false(_through_the_world(far), "out of its reach")
+	far.get_parent().position = Vector3(2, 0, 0)
+	await _wait_for_a_share()
+	assert_true(_through_the_world(far), "it runs still, and we are by it now")
+	assert_false(_through_the_world(machines[WorldSounds.PLACES - 1]), "which leaves the faintest without")
+	var step: AudioStreamPlayer3D = await _step(Vector3(5, 0, 0))
+	assert_true(_through_the_world(step), "the machines took nothing from the steps")
+
+
+func test_a_machine_stopped_and_started_again_is_still_followed() -> void:
+	await _step(Vector3(3, 0, 0))
+	var machine: AudioStreamPlayer3D = _machine(Vector3(0, 0, 4))
+	await _wait_for_a_share()
+	machine.stop()
+	machine.bus = Sfx3D.SFX_BUS
+	await _wait_for_a_share()
+	machine.play()
+	await _wait_for_a_share()
+	assert_true(_through_the_world(machine))
+
+
+func test_the_engine_of_our_own_truck_stays_as_recorded() -> void:
+	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
+	truck.freeze = true
+	_world.add_child(truck)
+	var driver := StaticBody3D.new()
+	truck.add_child(driver)
+	var camera := Camera3D.new()
+	driver.add_child(camera)
+	camera.make_current()
+	var engine := AudioStreamPlayer3D.new()
+	Sfx3D.configure(engine, AudioStreamGenerator.new(), 0.0, 2.0, 50.0, Sfx3D.Attenuation.REALISTIC)
+	truck.add_child(engine)
+	engine.play()
+	WorldSounds.stay(engine)
+	await _wait_for_a_share()
+	assert_eq(engine.bus, Sfx3D.SFX_BUS)
+	driver.reparent(_world)
+	camera.make_current()
+	await _wait_for_a_share()
+	assert_true(_through_the_world(engine), "once out of it")
+
+
+func test_a_machine_keeps_its_bus_against_one_about_as_loud() -> void:
+	assert_eq_deep(WorldSounds.loudest({"a": -10.0, "b": -9.0}, {"a": true}, 1), {"a": true})
+	assert_eq_deep(WorldSounds.loudest({"a": -10.0, "b": -5.0}, {"a": true}, 1), {"b": true})

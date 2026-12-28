@@ -3454,6 +3454,7 @@ func _start_or_stop_engine_sound(on: bool) -> void:
 	_idle_rise = 0.0  # and from silence (sfx_engine_idle_fade_in_s)
 	_idle_player.pitch_scale = 1.0
 	_idle_player.play()
+	WorldSounds.stay(_idle_player)
 
 ## SERVER: the driver presses / releases a horn key. The two horns behave differently on purpose:
 ##   - normal (H): HELD — a replicated bool, so everyone around hears it for as long as it is held.
@@ -3511,6 +3512,7 @@ func _apply_horn(on: bool) -> void:
 	_horn_held_secs = 0.0
 	_horn_fade_left = 0.0
 	_horn_player.play()
+	WorldSounds.follow(_horn_player)
 
 ## The tail of the held horn, every frame. A real horn is a continuous tone: a quick tap must not be
 ## chopped mid-sample (hence the minimum honk), and letting go must not cut it dead (hence the fade —
@@ -3953,6 +3955,7 @@ func _start_slow_scrub() -> void:
 	_scrub_slow_player.pitch_scale = sfx_wheel_scrub.random_pitch()
 	_scrub_slow_player.volume_db = sfx_wheel_scrub_db + linear_to_db(TYRE_SILENT)
 	_scrub_slow_player.play()
+	WorldSounds.stay(_scrub_slow_player)
 
 
 ## Begin the rolling noise: always the same loop, so no pick and no pitch jitter -- a constant noise
@@ -3966,6 +3969,7 @@ func _start_wheel_roll() -> void:
 			sfx_wheel_scrub_falloff, sfx_wheel_scrub_distance, sfx_wheel_scrub_attenuation)
 	_roll_player.volume_db = sfx_wheel_roll_db + linear_to_db(TYRE_SILENT)
 	_roll_player.play()
+	WorldSounds.stay(_roll_player)
 
 ## Speed shown on the HUD: real physics speed on the server/bench; on a client replica (frozen,
 ## linear_velocity is 0) use the speed replicated by the server — deriving it from the

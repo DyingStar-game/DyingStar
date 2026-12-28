@@ -2,16 +2,23 @@ class_name WorldSounds
 extends Node
 ## The sounds of the world heard through it: steps, doors, tools, crates. Each body that makes some gets a
 ## mixer bus of its own while they last (AcousticBus), and how they reach us is asked again as they go on
-## (AcousticProbe). CLIENT. Callers go through Sfx3D (in_world), or follow() for a loop they hold.
+## (AcousticProbe). CLIENT. Callers go through Sfx3D (in_world), or follow() for a loop they hold, or stay()
+## for a machine that runs on and on.
 ##
 ## A few buses are made once and lent: with all of them taken a sound is heard as recorded, no more. One bus
 ## per body, not per sound: what a body does, it does in one place. The one who listens has a bus that is
-## never lent: their own steps ring whatever the noise around.
+## never lent: their own steps ring whatever the noise around. The machines have a few of their own, which go
+## to the loudest where we stand: a generator that never stops takes nothing from the steps.
 
 const SLOTS: int = 8
 ## Before the players: one told to play begins in its own physics step, its bus chosen by then.
 const PRIORITY: int = -100
 const BUS_PREFIX: String = "World"
+## Buses of the machines, and how often (s) they are shared out again and the way of a machine asked.
+const PLACES: int = 4
+const PLACES_INTERVAL_S: float = 0.4
+## A machine that has a bus keeps it against one that is louder by less than this (dB).
+const KEEP_DB: float = 3.0
 ## How often (s) the way of a body's sounds is asked again.
 const INTERVAL_S: float = 0.2
 ## A bus stays with its body this long (s) after its last sound: the place goes on ringing.
@@ -34,12 +41,16 @@ class Slot extends RefCounted:
 	var idle_s: float = INF
 	var age_s: float = INF
 	var carried: bool = true
+	var interval_s: float = INTERVAL_S
 
 
 static var _instance: WorldSounds = null
 
 var _own: Slot = null  # the listener's
 var _slots: Array[Slot] = []  # the others', lent
+var _places: Array[Slot] = []  # the machines'
+var _machines: Array[AudioStreamPlayer3D] = []  # all those that stay, running or not
+var _share_in: float = 0.0
 var _looked: bool = false  # one body asked for again per physics step, no more: a look is a dozen rays
 var _waiting: Array[AudioStreamPlayer3D] = []  # taken at the next physics step
 
@@ -49,6 +60,16 @@ var _waiting: Array[AudioStreamPlayer3D] = []  # taken at the next physics step
 ## nothing is heard before we know how.
 static func follow(player: AudioStreamPlayer3D) -> void:
 	_of(player)._take(player)
+
+
+## Have [param player], in the tree, heard through the world for as long as it lives: a motor, a generator, a
+## belt. Its owner starts, stops and tunes it as it likes. Those too faint to be given a bus, and those of the
+## vehicle we ride in, are heard as recorded.
+static func stay(player: AudioStreamPlayer3D) -> void:
+	var sounds: WorldSounds = _of(player)
+	if not sounds._machines.has(player):
+		sounds._machines.append(player)
+	sounds._share_in = 0.0
 
 
 static func _of(node: Node) -> WorldSounds:
@@ -69,7 +90,10 @@ func _init() -> void:
 
 
 func _all() -> Array[Slot]:
-	return _slots if _own == null else _slots + [_own] as Array[Slot]
+	var out: Array[Slot] = _slots + _places
+	if _own != null:
+		out.append(_own)
+	return out
 
 
 func _take(player: AudioStreamPlayer3D) -> void:
@@ -88,6 +112,10 @@ func _physics_process(delta: float) -> void:
 			_begin(player, listener, camera)
 	_waiting.clear()
 	_looked = false
+	_share_in -= delta
+	if _share_in <= 0.0 and camera != null:
+		_share_in = PLACES_INTERVAL_S
+		_share_places(listener, camera)
 	for slot: Slot in _all():
 		_keep(slot, delta, listener, camera)
 
@@ -106,7 +134,8 @@ func _begin(player: AudioStreamPlayer3D, listener: Node3D, camera: Camera3D) -> 
 			or camera.global_position.distance_to(player.global_position) <= player.max_distance)
 	var slot: Slot = _slot_for(body_of(player, player.get_parent_node_3d()), listener) if near else null
 	if slot != null:
-		slot.players.append(player)
+		if not slot.players.has(player):
+			slot.players.append(player)
 		if slot.age_s >= INTERVAL_S:
 			_ask(slot, player, listener, camera, slot.idle_s >= TAIL_S)
 		slot.idle_s = 0.0
@@ -121,6 +150,9 @@ func _slot_for(body: Node3D, listener: Node3D) -> Slot:
 		if _own.body != body:
 			_lend(_own, body)
 		return _own
+	for slot: Slot in _places:
+		if slot.body == body and not slot.players.is_empty():
+			return slot  # a truck's horn, on its engine's
 	var best: Slot = null
 	for slot: Slot in _slots:
 		if slot.body == body and slot.idle_s < TAIL_S:
@@ -133,6 +165,91 @@ func _slot_for(body: Node3D, listener: Node3D) -> Slot:
 	if best != null:
 		_lend(best, body)
 	return best
+
+
+## Give the machines' buses to the loudest bodies here. One body new to its bus per step, the next at the next:
+## its way has to be known before it is heard through it.
+func _share_places(listener: Node3D, camera: Camera3D) -> void:
+	var running: Dictionary = {}  # body -> its players
+	var loudness: Dictionary = {}  # body -> dB
+	var ride: Node3D = AcousticProbe.vehicle_of(listener)
+	for i in range(_machines.size() - 1, -1, -1):
+		var player: Variant = _machines[i]
+		if not is_instance_valid(player):
+			_machines.remove_at(i)
+			continue
+		if not player.is_inside_tree() or not player.playing:
+			continue
+		var db: float = loudness_db(player, camera.global_position)
+		var body: Node3D = body_of(player, player.get_parent_node_3d()) if db > -INF else null
+		if body == null or body == ride or body == listener:
+			player.bus = Sfx3D.SFX_BUS
+			continue
+		if not running.has(body):
+			running[body] = []
+		running[body].append(player)
+		loudness[body] = maxf(db, loudness.get(body, -INF))
+	var held: Dictionary = {}  # body -> its slot
+	for slot: Slot in _places:
+		if is_instance_valid(slot.body) and running.has(slot.body) and not slot.players.is_empty():
+			held[slot.body] = slot
+	var chosen: Dictionary = loudest(loudness, held, PLACES)
+	for body: Node3D in running:
+		if not chosen.has(body):
+			for player: AudioStreamPlayer3D in running[body]:
+				player.bus = Sfx3D.SFX_BUS
+			if held.has(body):
+				held[body].players.clear()
+	for body: Node3D in chosen:
+		var slot: Slot = held.get(body)
+		if slot == null:
+			if _looked:
+				_share_in = 0.0
+				continue
+			slot = _free_place()
+			_lend(slot, body)
+			_looked = true
+			_ask(slot, running[body].back(), listener, camera, true)
+		slot.idle_s = 0.0
+		for player: AudioStreamPlayer3D in running[body]:
+			if not slot.players.has(player):
+				slot.players.append(player)
+			player.bus = slot.acoustics.name
+
+
+## One of the machines' buses that none has now; the longest silent first, its place may still ring.
+func _free_place() -> Slot:
+	var best: Slot = null
+	for slot: Slot in _places:
+		if slot.players.is_empty() and (best == null or slot.idle_s > best.idle_s):
+			best = slot
+	if best == null or (best.idle_s < TAIL_S and _places.size() < PLACES):
+		best = _new_slot("Place%d" % _places.size())
+		best.interval_s = PLACES_INTERVAL_S
+		_places.append(best)
+	return best
+
+
+## How loud (dB, about) [param player] is at [param ear], walls apart; -INF out of its reach.
+static func loudness_db(player: AudioStreamPlayer3D, ear: Vector3) -> float:
+	var distance_m: float = ear.distance_to(player.global_position)
+	if player.max_distance > 0.0 and distance_m > player.max_distance:
+		return -INF
+	return player.volume_db - linear_to_db(maxf(distance_m / maxf(player.unit_size, 0.1), 1.0))
+
+
+## The [param most] loudest of [param loudness] (body -> dB), as a set; those in [param held] first when about
+## as loud.
+static func loudest(loudness: Dictionary, held: Dictionary, most: int) -> Dictionary:
+	var bodies: Array = loudness.keys()
+	if bodies.size() > most:
+		var rank := func(body: Variant) -> float: return loudness[body] + (KEEP_DB if held.has(body) else 0.0)
+		bodies.sort_custom(func(a: Variant, b: Variant) -> bool: return rank.call(a) > rank.call(b))
+		bodies.resize(most)
+	var out: Dictionary = {}
+	for body: Variant in bodies:
+		out[body] = true
+	return out
 
 
 static func _new_slot(called: String) -> Slot:
@@ -162,7 +279,7 @@ func _keep(slot: Slot, delta: float, listener: Node3D, camera: Camera3D) -> void
 	if slot.idle_s >= TAIL_S:
 		slot.acoustics.snap(SoundPath.new())  # nothing left to ring: its effects go off
 		_level(slot)
-	elif not slot.players.is_empty() and slot.age_s >= INTERVAL_S and camera != null and not _looked:
+	elif not slot.players.is_empty() and slot.age_s >= slot.interval_s and camera != null and not _looked:
 		_looked = true
 		_ask(slot, slot.players.back(), listener, camera, false)
 
