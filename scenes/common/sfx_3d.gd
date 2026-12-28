@@ -41,13 +41,16 @@ static func play(host: Node3D, stream: AudioStream, db: float, falloff: float, d
 
 ## Same as play(), with a playback speed: 1.0 = as recorded, 1.1 = slightly higher/faster. Used to
 ## give repeated samples (footsteps) a bit of natural variation. [param offset] places the sound in
-## the host's own frame (a vehicle's wheel), so it rides with the host from there.
+## the host's own frame (a vehicle's wheel), so it rides with the host from there. [param bus]: another than
+## SFX_BUS, one of those that send to it (PlaceBus).
 static func play_pitched(host: Node3D, stream: AudioStream, db: float, falloff: float, distance: float,
-		attenuation: Attenuation, pitch: float, offset: Vector3 = Vector3.ZERO) -> void:
+		attenuation: Attenuation, pitch: float, offset: Vector3 = Vector3.ZERO,
+		bus: StringName = SFX_BUS) -> void:
 	if stream == null or host == null or not host.is_inside_tree():
 		return
 	var player := AudioStreamPlayer3D.new()
 	configure(player, stream, db, falloff, distance, attenuation)
+	player.bus = bus
 	player.pitch_scale = maxf(pitch, 0.01)
 	player.position = offset
 	player.finished.connect(player.queue_free)

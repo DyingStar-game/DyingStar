@@ -122,3 +122,51 @@ func test_a_street_of_a_dead_moon_holds_no_air() -> void:
 		_wall(Vector3(side * 90.0, 0, 0), Vector3(0.2, 80, 20))
 	heard = await _hear(3.0)
 	assert_true(heard.carried, "a hall closed at both ends, 90 m away: a station")
+
+
+func test_materials_count() -> void:
+	assert_lt(AcousticRules.wall_of(&"metal"), AcousticRules.wall_of(&"concrete"), "a sheet lets more through")
+	assert_lt(AcousticRules.wall_of(&"fabric"), AcousticRules.wall_of(&"glass"))
+	assert_eq(AcousticRules.wall_of(&""), 1.0, "unknown: a wall as before")
+	assert_eq(AcousticRules.cab_of(&""), AcousticRules.CAB_MUFFLE)
+	assert_lt(AcousticRules.cab_of(&"glass"), AcousticRules.cab_of(&"metal"))
+	assert_gt(AcousticRules.colour_of([&"metal", &"metal", &"metal", &"concrete"]).z, 0.7, "a hangar rings")
+	assert_eq(AcousticRules.colour_of([&"concrete"]).z, 0.0)
+	assert_lt(AcousticRules.colour_of([&"vegetation"]).y, 0.0, "wood is dull")
+	assert_eq(AcousticRules.colour_of([&"", &"nonsense"]), AcousticRules.PLAIN_ROOM, "unknown: as before")
+	assert_gt(AcousticBus.damping_of(-1.0), AcousticBus.damping_of(0.0))
+	assert_almost_eq(AcousticBus.damping_of(0.8), 0.2, 0.001, "rock as before")
+
+
+func test_a_wall_says_what_it_is_made_of() -> void:
+	for family: String in ["metal", "concrete"]:
+		_wall(Vector3(5, 0, 0), Vector3(0.2, 60, 60))
+		var body: Node = _world.get_child(-1)
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = BoxMesh.new()
+		(mesh.mesh as BoxMesh).size = Vector3(0.2, 60, 60)
+		mesh.material_override = StandardMaterial3D.new()
+		mesh.material_override.resource_name = "mat_%s_test" % family
+		body.add_child(mesh)
+		for _i in 3:
+			await get_tree().physics_frame
+		assert_almost_eq(AcousticProbe.obstacle(_world.get_world_3d().direct_space_state, Vector3.UP * 1.6,
+				Vector3(10, 1.6, 0), Vector3.UP, []), AcousticRules.wall_of(StringName(family)), 0.001, family)
+		body.free()
+
+
+func test_steps_ring_in_the_place_they_are_made_in() -> void:
+	for side: Vector3 in [Vector3.UP, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		_wall(side * 12.0, Vector3(0.3, 0.3, 0.3) + (Vector3.ONE - side.abs()) * 30.0)
+	var before: int = AudioServer.bus_count
+	var body := CharacterBody3D.new()
+	_world.add_child(body)
+	var place := PlaceBus.new()
+	body.add_child(place)
+	var at: int = AudioServer.get_bus_index(place.take())
+	assert_eq(AudioServer.get_bus_send(at), Sfx3D.SFX_BUS, "the slider still holds them")
+	for _i in 40:
+		await get_tree().physics_frame
+	assert_true(AudioServer.is_bus_effect_enabled(at, AcousticBus.REVERB), "a hall")
+	place.free()
+	assert_eq(AudioServer.bus_count, before)

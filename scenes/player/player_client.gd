@@ -143,6 +143,7 @@ var _puppet_meshes: Array[MeshInstance3D] = []  # the puppet's meshes, whose cas
 ## False until the first replicated update has been digested: the state a REMOTE player arrives with
 ## (torch already on…) is a snapshot, not something that just happened, and must stay silent.
 var _sfx_live: bool = false
+var _place: PlaceBus = null  # our own steps ring in the place we walk in
 var _step_distance: float = 0.0    # metres walked since the last footstep
 var _loco_last_position: Vector3 = Vector3.ZERO  # previous body position, to derive per-frame movement
 var _smooth_speed: float = 0.0    # low-passed planar speed (m/s), fed to the animator AND the footsteps
@@ -3428,10 +3429,19 @@ func _play_footstep() -> void:
 	_step_last_sample = sample
 	Sfx3D.play_pitched(player, sample, player.sfx_footstep_db, player.sfx_footstep_falloff,
 			player.sfx_footstep_distance, player.sfx_footstep_attenuation,
-			player.sfx_footsteps.random_pitch())
+			player.sfx_footsteps.random_pitch(), Vector3.ZERO, _step_bus())
 	# The foot scuffs harder at a run: from a light puff at a walk to a full one at sprint speed.
 	var pace: float = float(player.locomotion_sample.get("planar_speed", 0.0)) / maxf(player.sprint_speed, 0.1)
 	_kick_dust(lerpf(0.35, 1.0, clampf(pace, 0.0, 1.0)), STEP_DUST_GRAINS)
+
+## Our own steps ring in the place we stand in; the others' are left dry (PlaceBus).
+func _step_bus() -> StringName:
+	if player.remote_player:
+		return Sfx3D.SFX_BUS
+	if _place == null:
+		_place = PlaceBus.new()
+		player.add_child(_place)
+	return _place.take()
 
 ## A puff of the ground under the feet (see DustEmitter): the step's and the landing's, on the surface
 ## the footsteps already sampled. Nothing while floating: there is no ground to stir.
