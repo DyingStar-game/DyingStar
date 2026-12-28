@@ -1606,7 +1606,7 @@ func _look_from(event: InputEvent) -> void:
 func _next_voice_reach() -> void:
 	player.voice_reach = VoiceReach.next(player.voice_reach)
 	player.client_send_action_to_server({"action": "update_property", "voice_reach": player.voice_reach})
-	player.get_node("UserInterface").show_voice_reach(player.voice_reach)
+	player.get_node("UserInterface").show_voice_reach(player.voice_reach, VoiceReach.range_of(player))
 
 
 ## Silence whoever we look at, for us alone, or hear them again. No name is said: we may not know them.
@@ -3238,7 +3238,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 	if data.has("voice_reach") and (player.remote_player or not _sfx_live):  # ours: as we left it, then our key's
 		player.voice_reach = VoiceReach.valid(data["voice_reach"])
 		if not player.remote_player:
-			player.get_node("UserInterface").show_voice_reach(player.voice_reach)
+			player.get_node("UserInterface").show_voice_reach(player.voice_reach, VoiceReach.range_of(player))
 	if data.has("floating"):
 		player.floating = bool(data["floating"])  # weightless: no footsteps (see _update_footsteps)
 	if data.has("thrusting"):
