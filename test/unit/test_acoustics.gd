@@ -246,6 +246,17 @@ func test_our_own_steps_ring_whatever_the_noise_around() -> void:
 	assert_eq(one_more.bus, Sfx3D.SFX_BUS, "not even when all the others are taken")
 
 
+func test_one_look_a_step() -> void:
+	for i in 4:
+		await _step(Vector3(2.0 + i, 0, 0))
+	var sounds: WorldSounds = get_tree().root.get_node("WorldSounds")
+	for slot: WorldSounds.Slot in sounds._slots:
+		slot.age_s = 1.0
+	sounds._physics_process(0.0)
+	var asked: Array = sounds._slots.filter(func(slot: WorldSounds.Slot) -> bool: return slot.age_s == 0.0)
+	assert_eq(asked.size(), 1, "the others wait their turn")
+
+
 func test_our_own_steps_lose_nothing() -> void:
 	var me: CharacterBody3D = await _listener_in_a_hall()
 	var foot := Node3D.new()

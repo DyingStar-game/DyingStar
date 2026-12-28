@@ -95,7 +95,7 @@ static func _ring(out: SoundPath, space: PhysicsDirectSpaceState3D, from: Vector
 		rock: float) -> void:
 	var room := Vector2.ZERO
 	var families: Array[StringName] = []
-	if space != null:
+	if space != null and rock < 1.0:  # deep in the rock no ray meets a thing, and each costs (55 us in a village's world)
 		var walls: Vector2 = _walls(space, from, up, skip, ROOM_REACH_M, families)
 		room = AcousticRules.room_of(int(walls.x), 9, walls.y)
 	var colour: Vector3 = AcousticRules.colour_of(families)

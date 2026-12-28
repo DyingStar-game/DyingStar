@@ -40,6 +40,7 @@ static var _instance: WorldSounds = null
 
 var _own: Slot = null  # the listener's
 var _slots: Array[Slot] = []  # the others', lent
+var _looked: bool = false  # one body asked for again per physics step, no more: a look is a dozen rays
 var _waiting: Array[AudioStreamPlayer3D] = []  # to be started, or picked up, at the next physics step
 
 
@@ -91,6 +92,7 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(player) and player.is_inside_tree():
 			_begin(player, listener, camera)
 	_waiting.clear()
+	_looked = false
 	for slot: Slot in _all():
 		_keep(slot, delta, listener, camera)
 
@@ -169,7 +171,8 @@ func _keep(slot: Slot, delta: float, listener: Node3D, camera: Camera3D) -> void
 	if slot.idle_s >= TAIL_S:
 		slot.acoustics.snap(SoundPath.new())  # nothing left to ring: its effects go off
 		_level(slot)
-	elif not slot.players.is_empty() and slot.age_s >= INTERVAL_S and camera != null:
+	elif not slot.players.is_empty() and slot.age_s >= INTERVAL_S and camera != null and not _looked:
+		_looked = true
 		_ask(slot, slot.players.back(), listener, camera, false)
 
 
