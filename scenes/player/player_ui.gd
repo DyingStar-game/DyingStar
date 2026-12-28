@@ -8,12 +8,16 @@ const ICON_MICROPHONE_OFF = preload("res://ui/player_interface/microphone-slash-
 
 const TINT_ON : Color = Color(1, 1, 1, 1)
 const TINT_MUTED : Color = Color(1, 0, 0, 1)
+## The microphone while our voice leaves the machine, and how long (s) it stays so between two words.
+const TINT_TALKING : Color = Color(0.35, 1, 0.45, 1)
+const TALKING_HOLD_S : float = 0.3
 
 # Speaker button state. It mutes MASTER on purpose: this is the game-wide "mute everything"
 # button, not a voice-chat one (per-bus levels live in Settings > Audio). Session-only, so a muted
 # game never carries over to the next launch.
 var speaker_status := true
 var bus_master_index := 0
+var _talking_s := 0.0
 
 # Reticle manager: draws the permanent small dot (base) AND the on-demand
 # aim/overlay crosshairs. Single place responsible for all crosshair drawing.
@@ -39,6 +43,16 @@ func _ready() -> void:
 	# between sessions. The HUD only displays it and asks for the change.
 	SettingsManager.microphone_muted_changed.connect(_refresh_microphone_button)
 	_refresh_microphone_button(SettingsManager.is_microphone_muted())
+
+## The microphone button is green while the others hear us: the one sign that the key was taken, or that an
+## open microphone is picking up the room.
+func _process(delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
+	var was: bool = _talking_s > 0.0
+	_talking_s = TALKING_HOLD_S if VoiceMeter.own_level > 0.02 else _talking_s - delta
+	if was != (_talking_s > 0.0):
+		_refresh_microphone_button(SettingsManager.is_microphone_muted())
 
 # ── Aim crosshairs: delegated to CrosshairManager (reusable helper) ──────────
 # The manager is placed in the same centered container as the small dot
@@ -92,6 +106,8 @@ func _apply_audio_button_state(
 
 func _refresh_microphone_button(muted: bool) -> void:
 	_apply_audio_button_state(button_microphone, muted, ICON_MICROPHONE_ON, ICON_MICROPHONE_OFF)
+	if _talking_s > 0.0 and not muted:
+		button_microphone.add_theme_color_override("icon_normal_color", TINT_TALKING)
 
 
 func _refresh_speaker_button(muted: bool) -> void:

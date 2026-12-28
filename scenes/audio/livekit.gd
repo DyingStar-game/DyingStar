@@ -16,23 +16,20 @@ const MIC_QUEUE_SIZE := 0
 ## How often who we hear is brought in line with who is near (s).
 const HEARING_INTERVAL_S: float = 0.25
 ## A voice is asked for under the first distance (m) and let go past the second: the gap keeps a player
-## walking along the edge from being subscribed and dropped over and over. The first is the range the
-## speaker fades to silence at (SPEAKER_RANGE_M).
-const HEAR_WITHIN_M: float = 150.0
-const HEAR_UNTIL_M: float = 165.0
-const SPEAKER_RANGE_M: float = 150.0
-## Height of the mouth above a player's origin, its feet (m).
-const MOUTH_HEIGHT_M: float = 1.6
-## Longest voice kept waiting in a speaker (s): a stall of the game shorter than this loses nothing.
-const SPEAKER_BUFFER_S: float = 0.3
-## Silence a speaker starts with (s): the delay every voice is heard with, and the longest frame that
-## leaves no hole in it.
-const SPEAKER_LEAD_S: float = 0.1
-## A speaker with more than its lead waiting plays a little faster until it has caught up, or each stall
-## would leave the voice later than before: the most it speeds up (4 % is not heard as a change of voice),
-## and the voice waiting beyond the lead (s) that calls for it.
-const CATCH_UP_MAX: float = 0.04
-const CATCH_UP_OVER_S: float = 0.1
+## walking along the edge from being subscribed and dropped over and over. The first is the range a speaker
+## fades to silence at.
+const HEAR_WITHIN_M: float = VoiceSpeaker.RANGE_M
+const HEAR_UNTIL_M: float = HEAR_WITHIN_M + 15.0
+## Voices received at once: in a crowd, the nearest ones. One already heard counts as HEARD_BONUS_M nearer,
+## so two players at the same distance do not take each other's place over and over.
+const MAX_VOICES: int = 16
+const HEARD_BONUS_M: float = 3.0
+## Each voice's way through the world is looked at again this often (s), one voice per physics step.
+const ACOUSTICS_INTERVAL_S: float = 0.2
+## Kept sending after the push-to-talk key is let go (s): the finger is quicker than the last word.
+const RELEASE_TAIL_S: float = 0.25
+## Microphones' rumble, breath and desk knocks are under this (Hz).
+const MIC_HIGH_PASS_HZ: float = 90.0
 ## Wait before joining the room again after losing it (s): doubled at each failure, up to the maximum.
 const REJOIN_FIRST_S: float = 2.0
 const REJOIN_MAX_S: float = 30.0
@@ -100,12 +97,14 @@ static func missing_system_libraries(names: Array[String] = SYSTEM_LIBRARIES) ->
 var mapping_participant_player: Dictionary = {}
 
 # Voices received: track sid -> { "participant_id", "lk_stream": LiveKitAudioStream, "mix_rate",
-# "player": its AudioStreamPlayer3D or null while its body is not there, "playback" }
+# "player": its VoiceSpeaker or null while its body is not there, "probed_ms" }
 var _audio_bridges: Dictionary = {}
 # Participants whose tracks we asked the room for: identity -> true.
 var _subscribed: Dictionary = {}
 var _hearing_in: float = 0.0
 var _rejoin_after: float = REJOIN_FIRST_S
+var _mic: VoiceMic = null
+var _talk_tail_s: float = 0.0
 
 # Mic publishing state
 var _mic_capture: AudioEffectCapture = null
@@ -137,7 +136,25 @@ func _ready():
 	# (back to menu -> new game): a player who muted stays muted, with no restore code here.
 	_mic_enabled = not SettingsManager.is_microphone_muted()
 	SettingsManager.microphone_muted_changed.connect(_on_microphone_muted_changed)
+	_duck_music()
 	_join_room()
+
+
+## The music steps back while someone speaks (a compressor on its bus, driven by the voices).
+static func _duck_music() -> void:
+	var at: int = AudioServer.get_bus_index(&"Music")
+	if at == -1:
+		return
+	for i in AudioServer.get_bus_effect_count(at):
+		if AudioServer.get_bus_effect(at, i) is AudioEffectCompressor:
+			return
+	var duck := AudioEffectCompressor.new()
+	duck.sidechain = &"VoIP"
+	duck.threshold = -34.0
+	duck.ratio = 1.3
+	duck.attack_us = 2000.0
+	duck.release_ms = 900.0
+	AudioServer.add_bus_effect(at, duck)
 
 
 ## Join the room: at start, and again each time it is lost.
@@ -169,13 +186,14 @@ func _on_connection_failed(reason: String) -> void:
 	push_warning("[livekit] Connection failed: " + reason)
 	_rejoin_later()
 
-func _on_disconnected(reason: String) -> void:
+## The extension declares a reason and emits none.
+func _on_disconnected(reason: String = "") -> void:
 	_set_link_state(LinkState.DISCONNECTED, reason)
 	push_warning("[livekit] Disconnected: " + reason)
 	_rejoin_later()
 
 
-## Seen from the room's own state: the extension does not emit `disconnected` when the server puts us out.
+## Seen from the room's own state too: `disconnected` is not emitted each time the server puts us out.
 func _check_room_lost() -> void:
 	if room != null and link_state == LinkState.CONNECTED \
 			and room.get_connection_state() == LiveKitRoom.STATE_DISCONNECTED:
@@ -281,18 +299,34 @@ func _update_hearing() -> void:
 	if room == null or link_state != LinkState.CONNECTED:
 		return
 	var camera: Camera3D = get_viewport().get_camera_3d()
+	var distances: Dictionary = {}  # those in range: participant -> metres
 	for participant_id: String in mapping_participant_player:
 		var body: Node3D = _find_player_node(participant_id)
-		var heard: bool = _subscribed.has(participant_id)
-		var wanted: bool = body != null and camera != null \
-				and wants_voice(camera.global_position.distance_to(body.global_position), heard)
-		if wanted != heard:
-			_set_subscribed(participant_id, wanted)
+		if body != null and camera != null:
+			var distance_m: float = camera.global_position.distance_to(body.global_position)
+			if wants_voice(distance_m, _subscribed.has(participant_id)):
+				distances[participant_id] = distance_m
+	var wanted: Dictionary = nearest(distances, _subscribed, MAX_VOICES)
+	for participant_id: String in _subscribed.keys():
+		if not wanted.has(participant_id):
+			_set_subscribed(participant_id, false)
+	for participant_id: String in wanted:
+		if not _subscribed.has(participant_id):
+			_set_subscribed(participant_id, true)
 
 
-## The speed a speaker with [param waiting_s] seconds of voice waiting plays at.
-static func catch_up(waiting_s: float) -> float:
-	return 1.0 + CATCH_UP_MAX * clampf((waiting_s - SPEAKER_LEAD_S) / CATCH_UP_OVER_S, 0.0, 1.0)
+## The [param most] nearest of [param distances] (id -> metres), as a set; those in [param heard] first at
+## about the same distance.
+static func nearest(distances: Dictionary, heard: Dictionary, most: int) -> Dictionary:
+	var ids: Array = distances.keys()
+	if ids.size() > most:
+		var rank := func(id: Variant) -> float: return distances[id] - (HEARD_BONUS_M if heard.has(id) else 0.0)
+		ids.sort_custom(func(a: Variant, b: Variant) -> bool: return rank.call(a) < rank.call(b))
+		ids.resize(most)
+	var out: Dictionary = {}
+	for id: Variant in ids:
+		out[id] = true
+	return out
 
 
 func _set_subscribed(participant_id: String, on: bool) -> void:
@@ -374,8 +408,7 @@ func _on_track_subscribed(track, _publication, participant):
 		"lk_stream": lk_stream,
 		"mix_rate": sample_rate if sample_rate > 0.0 else 48000.0,
 		"player": null,
-		"playback": null,
-		"capacity": 0,
+		"probed_ms": 0,
 	}
 	_attach_speaker(key)
 
@@ -387,33 +420,29 @@ func _attach_speaker(key: String) -> bool:
 	var body: Node3D = _find_player_node(bridge["participant_id"])
 	if body == null:
 		return false
-	var generator := AudioStreamGenerator.new()
-	generator.mix_rate = bridge["mix_rate"]
-	generator.buffer_length = SPEAKER_BUFFER_S
-	var speaker := AudioStreamPlayer3D.new()
+	var speaker := VoiceSpeaker.new(bridge["mix_rate"])
 	speaker.name = "LKAudio_" + key  # FaceLife finds it by this prefix
-	speaker.stream = generator
-	speaker.bus = "VoIP"  # so the Audio settings VoIP slider controls voice-chat volume
-	# Inverse-distance model: volume = unit_size / max(distance, unit_size)
-	# Full volume within ~2 m, half at 4 m, barely audible at ~80 m, silent at SPEAKER_RANGE_M.
-	speaker.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-	speaker.unit_size = 2.0
-	speaker.max_distance = SPEAKER_RANGE_M
-	speaker.max_db = 0.0
-	speaker.position = Vector3(0.0, MOUTH_HEIGHT_M, 0.0)
 	body.add_child(speaker)
-	speaker.play()
-	var playback: AudioStreamGeneratorPlayback = speaker.get_stream_playback()
-	if playback == null:
-		speaker.queue_free()
-		return false
-	bridge["capacity"] = playback.get_frames_available()
-	var silence := PackedVector2Array()
-	silence.resize(mini(int(generator.mix_rate * SPEAKER_LEAD_S), playback.get_frames_available()))
-	playback.push_buffer(silence)
 	bridge["player"] = speaker
-	bridge["playback"] = playback
+	bridge["probed_ms"] = 0  # before the others: it starts as a voice in the open
 	return true
+
+
+## The voice looked at the longest ago is asked its way through the world again (VoiceAcoustics: rays, so
+## from the physics step), one per step.
+func _physics_process(_delta: float) -> void:
+	var due: Dictionary = {}
+	for bridge: Dictionary in _audio_bridges.values():
+		if is_instance_valid(bridge["player"]) and (due.is_empty() or bridge["probed_ms"] < due["probed_ms"]):
+			due = bridge
+	var now: int = Time.get_ticks_msec()
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if due.is_empty() or camera == null or now - int(due["probed_ms"]) < ACOUSTICS_INTERVAL_S * 1000.0:
+		return
+	due["probed_ms"] = now
+	var speaker: VoiceSpeaker = due["player"]
+	speaker.hear_as(VoiceAcoustics.probe(speaker.get_parent(), speaker.global_position, Player.of(camera),
+			camera.global_position))
 
 
 ## The body of the player behind [param participant_id], or null while it is not in our world.
@@ -438,10 +467,7 @@ func _process(delta: float) -> void:
 		# Its speaker goes with the body it hangs on; the voice goes on from the next body.
 		if not is_instance_valid(bridge["player"]) and not _attach_speaker(key):
 			continue
-		var playback: AudioStreamGeneratorPlayback = bridge["playback"]
-		bridge["lk_stream"].poll(playback)
-		var waiting_s: float = (bridge["capacity"] - playback.get_frames_available()) / float(bridge["mix_rate"])
-		bridge["player"].pitch_scale = catch_up(waiting_s)
+		bridge["player"].receive(bridge["lk_stream"])
 	ClientPerf.scope_end("livekit_poll", _poll_token)
 
 	# Pump local mic frames from the Record bus → LiveKit.
@@ -453,25 +479,19 @@ func _process(delta: float) -> void:
 	# ALWAYS drain the capture ring, even while muted: the audio thread fills it no matter what, and
 	# a full buffer would replay ~100 ms of what was said during the mute as soon as we unmute.
 	var available := _mic_capture.get_frames_available()
-	var mic_peak: float = 0.0  # of this frame, while sending: what moves our own face's mouth (FaceLife)
+	var frames := PackedVector2Array()
 	if available > 0:
-		var frames: PackedVector2Array = _mic_capture.get_buffer(available)
-		if _sending():
-			# Mix down stereo to mono float32 PCM and accumulate.
-			var base := _mic_pending.size()
-			_mic_pending.resize(base + frames.size())
-			for i in frames.size():
-				var f := frames[i]
-				var mono: float = (f.x + f.y) * 0.5
-				_mic_pending[base + i] = mono
-				mic_peak = maxf(mic_peak, absf(mono))
-		VoiceMeter.own_level = mic_peak
-
-	if not _sending():
+		frames = _mic_capture.get_buffer(available)
+	if not _sending(delta):
 		VoiceMeter.own_level = 0.0
 		_mic_pending.clear()  # let go of the key: what was not sent yet goes with it
+		_mic.reset()
 		ClientPerf.scope_end("livekit_mic", _mic_token)
 		return  # nothing accumulated, and above all no capture_frame() -> we emit nothing at all
+	if available > 0:
+		# Someone holding the key wants to be heard whatever the noise; an open microphone does not.
+		_mic_pending.append_array(_mic.feed(frames, SettingsManager.voice_mode() == SettingsManager.VOICE_OPEN_MIC))
+		VoiceMeter.own_level = _mic.peak  # what moves our own face's mouth (FaceLife) and lights the HUD
 
 	# Drain in fixed 10ms chunks (LiveKit/WebRTC requirement).
 	while _mic_pending.size() >= _mic_chunk_samples:
@@ -572,11 +592,15 @@ func _start_microphone_publish() -> void:
 			break
 	if _mic_capture == null:
 		_mic_capture = AudioEffectCapture.new()
-		AudioServer.add_bus_effect(bus_idx, _mic_capture)
+		var high_pass := AudioEffectHighPassFilter.new()
+		high_pass.cutoff_hz = MIC_HIGH_PASS_HZ
+		AudioServer.add_bus_effect(bus_idx, high_pass)
+		AudioServer.add_bus_effect(bus_idx, _mic_capture)  # last: it hears what the others change
 
 	# Use Godot's actual mix rate as our LiveKit source rate so we don't need to resample.
 	_mic_sample_rate = int(AudioServer.get_mix_rate())
 	_mic_chunk_samples = int(_mic_sample_rate / 100)  # 10ms
+	_mic = VoiceMic.new(_mic_sample_rate)
 
 	_mic_source = LiveKitAudioSource.create(_mic_sample_rate, MIC_CHANNELS, MIC_QUEUE_SIZE)
 	if _mic_source == null:
@@ -602,17 +626,23 @@ func is_microphone_enabled() -> bool:
 	return _mic_enabled
 
 
-## Whether the microphone sends now: not muted, and in push-to-talk only while its key is held -- never
-## while a text field has the keyboard (typing a V in the chat is no talking).
-func _sending() -> bool:
+## Whether the microphone sends now: not muted, and in push-to-talk while its key is held, and
+## RELEASE_TAIL_S more -- never while a text field has the keyboard (typing a V in the chat is no talking).
+func _sending(delta: float) -> bool:
 	if not _mic_enabled:
+		_talk_tail_s = 0.0
 		return false
 	if SettingsManager.voice_mode() == SettingsManager.VOICE_OPEN_MIC:
 		return true
 	var focus: Control = get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit:
+		_talk_tail_s = 0.0
 		return false
-	return InputMap.has_action(PUSH_TO_TALK_ACTION) and Input.is_action_pressed(PUSH_TO_TALK_ACTION)
+	if InputMap.has_action(PUSH_TO_TALK_ACTION) and Input.is_action_pressed(PUSH_TO_TALK_ACTION):
+		_talk_tail_s = RELEASE_TAIL_S
+		return true
+	_talk_tail_s -= delta
+	return _talk_tail_s > 0.0
 
 func _on_microphone_muted_changed(muted: bool) -> void:
 	set_microphone_enabled(not muted)

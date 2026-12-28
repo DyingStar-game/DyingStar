@@ -69,6 +69,13 @@ func test_a_forbidden_voice_has_no_body() -> void:
 
 
 func test_a_late_speaker_catches_up_a_little() -> void:
-	assert_eq(LIVEKIT_AUDIO.catch_up(LIVEKIT_AUDIO.SPEAKER_LEAD_S), 1.0, "on time: the voice as it is")
-	assert_eq(LIVEKIT_AUDIO.catch_up(0.0), 1.0, "short of voice: never slowed")
-	assert_almost_eq(LIVEKIT_AUDIO.catch_up(1.0), 1.0 + LIVEKIT_AUDIO.CATCH_UP_MAX, 0.0001)
+	assert_eq(VoiceSpeaker.catch_up(VoiceSpeaker.LEAD_S), 1.0, "on time: the voice as it is")
+	assert_eq(VoiceSpeaker.catch_up(0.0), 1.0, "short of voice: never slowed")
+	assert_almost_eq(VoiceSpeaker.catch_up(1.0), 1.0 + VoiceSpeaker.CATCH_UP_MAX, 0.0001)
+
+
+func test_in_a_crowd_the_nearest_are_heard() -> void:
+	var kept: Dictionary = LIVEKIT_AUDIO.nearest({"a": 30.0, "b": 5.0, "c": 10.0}, {}, 2)
+	assert_eq_deep(kept, {"b": true, "c": true})
+	kept = LIVEKIT_AUDIO.nearest({"a": 10.0, "b": 11.0}, {"b": true}, 1)
+	assert_eq_deep(kept, {"b": true})  # heard already, and about as near: not swapped
