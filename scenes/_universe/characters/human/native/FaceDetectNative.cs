@@ -13,7 +13,8 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 /// (tools/character/face_survey/export_onnx.py); the pre- and post-processing follow MediaPipe's graphs and OpenCV's
 /// pixel conventions, so the landmarks land within ~0.5 px of MediaPipe's (tools: scratchpad parity check). A fourth one,
 /// ours (tools/character/face_survey/look_train.py), tells who the face is -- sex, age, origins (PhotoTraits) -- and what settings of
-/// ours would draw their hair, their beard and their colours (PhotoLook); a fifth (shape_train.py) what shape it has (PhotoShape).
+/// ours would draw their hair, their beard and their colours (PhotoLook); a fifth (shape_train.py) what shape it has (PhotoShape); a sixth
+/// (lines_read.py) how deep its lines are, and its chin's dimple (PhotoLines).
 /// Client only: the dedicated server never loads it. Runs on the CPU (ONNX Runtime), well under a second a photo.
 /// </summary>
 public partial class FaceDetectNative : RefCounted
@@ -23,6 +24,15 @@ public partial class FaceDetectNative : RefCounted
     private const int SegmenterSize = 256;
     private const int TraitsSize = 176;
     private const int ShapeSize = 192;
+    /// <summary>The upright pictures lines_read.py's network takes: the face, then the chin (width and height, pixels a millimetre, how far down
+    /// what each is laid by is: the eyes' middle, the chin's).</summary>
+    private const int FaceWide = 480, FaceHigh = 608, ChinWide = 160, ChinHigh = 144;
+    private const double FacePerMm = 3.2, ChinPerMm = 4.0, EyesDown = 0.37, ChinDown = 0.45;
+    // The pair of eyes its make-up is read on (tools/character/face_survey/makeup_read.py: 192 pixels between the pupils, 27 mm over them).
+    private const int EyesWide = 384, EyesHigh = 132;
+    private const double EyesPerMm = 192.0 / PupilsMm, EyesAt = 27.0 / 44.0;
+    /// <summary>How far apart people's pupils are, mm: what a photo's millimetres are told by.</summary>
+    private const double PupilsMm = 63.0;
     private const float MinScore = 0.5f;
     private const float NmsOverlap = 0.3f;
     private const float RoiScale = 1.5f;
@@ -34,6 +44,7 @@ public partial class FaceDetectNative : RefCounted
     private InferenceSession _segmenter;
     private InferenceSession _traits;
     private InferenceSession _shape;
+    private InferenceSession _lines;
     private float[] _anchors = Array.Empty<float>();
 
     /// <summary>Loads the five models from a res:// folder (read as bytes: works from a packed export too).</summary>
@@ -47,6 +58,7 @@ public partial class FaceDetectNative : RefCounted
             _segmenter = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/selfie_multiclass.onnx"), options);
             _traits = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_traits.onnx"), options);
             _shape = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_shape.onnx"), options);
+            _lines = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_lines.onnx"), options);
             _anchors = Anchors();
             return true;
         }
@@ -57,7 +69,7 @@ public partial class FaceDetectNative : RefCounted
         }
     }
 
-    public bool IsLoaded() => _detector != null && _mesh != null && _segmenter != null && _traits != null && _shape != null;
+    public bool IsLoaded() => _detector != null && _mesh != null && _segmenter != null && _traits != null && _shape != null && _lines != null;
 
     // --- images as float RGB ---------------------------------------------------------------------------
 
@@ -405,6 +417,8 @@ public partial class FaceDetectNative : RefCounted
 
     // The landmarks the face is framed by: the irises' centres and the mouth's corners.
     private const int IrisL = 468, IrisR = 473, MouthL = 61, MouthR = 291;
+    // Those of the chin, whose middle its dimple is looked for about (tools/character/face_survey/cleft_measure.py).
+    private static readonly int[] ChinMarks = { 199, 200, 175 };
 
     /// <summary>
     /// What the traits' network gives for the face of landmarks [points] (Detect's) on [image], as it comes (PhotoTraits and PhotoLook have
@@ -429,6 +443,77 @@ public partial class FaceDetectNative : RefCounted
             return new Godot.Collections.Dictionary();
         float[][] read = Read(_shape, faces, ShapeSize);
         return new Godot.Collections.Dictionary { ["ways"] = read[0], ["sure"] = read[1] };
+    }
+
+    /// <summary>
+    /// What the lines' network gives for the same face (PhotoLines has its order): "lines", how deep those of each zone are and how surely
+    /// it tells, then its mirror image's, end to end; "chin_told", of the chin's dimple, both ways too; "eyes_told", of the eyes' make-up
+    /// (PhotoMakeup has the order of these). Empty without a face.
+    /// </summary>
+    public Godot.Collections.Dictionary Lines(Image image, Vector3[] points)
+    {
+        if (_lines == null || image == null || image.IsEmpty() || points == null || points.Length <= IrisR)
+            return new Godot.Collections.Dictionary();
+        Rgb rgb = Rgb.From(image);
+        Vector3 eyes = (points[IrisL] + points[IrisR]) / 2f, chin = (points[ChinMarks[0]] + points[ChinMarks[1]] + points[ChinMarks[2]]) / 3f;
+        float[] face = Upright(rgb, points, eyes, FaceWide, FaceHigh, EyesDown, FacePerMm);
+        float[] under = Upright(rgb, points, chin, ChinWide, ChinHigh, ChinDown, ChinPerMm);
+        float[] pair = Upright(rgb, points, eyes, EyesWide, EyesHigh, EyesAt, EyesPerMm);
+        if (face.Length == 0)
+            return new Godot.Collections.Dictionary();
+        using var results = _lines.Run(new[]
+        {
+            NamedOnnxValue.CreateFromTensor("face", new DenseTensor<float>(face, new[] { 2, 3, FaceHigh, FaceWide })),
+            NamedOnnxValue.CreateFromTensor("chin", new DenseTensor<float>(under, new[] { 2, 3, ChinHigh, ChinWide })),
+            NamedOnnxValue.CreateFromTensor("eyes", new DenseTensor<float>(pair, new[] { 2, 3, EyesHigh, EyesWide })),
+        });
+        var told = new Godot.Collections.Dictionary();
+        foreach (DisposableNamedOnnxValue one in results)
+            told[one.Name] = one.AsEnumerable<float>().ToArray();
+        return told;
+    }
+
+    /// <summary>
+    /// A part of the face of landmarks [points], as big as life and level with its eyes, and its mirror image: 2 x 3 x [high] x [wide], 0..1, at
+    /// [perMm] pixels a millimetre, [middle] in the middle across and [down] of the way down; empty when its eyes are one. Past the photo's
+    /// edge, that edge (cv2.warpAffine's BORDER_REPLICATE, on which the network was taught).
+    /// </summary>
+    private static float[] Upright(Rgb rgb, Vector3[] points, Vector3 middle, int wide, int high, double down, double perMm)
+    {
+        double ax = points[IrisR].X - points[IrisL].X, ay = points[IrisR].Y - points[IrisL].Y;
+        double apart = Math.Sqrt(ax * ax + ay * ay);
+        if (apart < 1e-6)
+            return Array.Empty<float>();
+        double step = apart / (perMm * PupilsMm);  // the photo's pixels in one of this picture's
+        ax *= step / apart;
+        ay *= step / apart;
+        int n = Math.Max(1, (int)Math.Ceiling(step));
+        var input = new float[2 * 3 * high * wide];
+        int plane = high * wide;
+        Parallel.For(0, high, y =>
+        {
+            var sample = new float[3];
+            var sum = new double[3];
+            for (int x = 0; x < wide; x++)
+            {
+                Array.Clear(sum);
+                for (int j = 0; j < n; j++)
+                    for (int i = 0; i < n; i++)
+                    {
+                        double u = x + (i + 0.5) / n - 0.5 - 0.5 * wide, v = y + (j + 0.5) / n - 0.5 - down * high;
+                        rgb.SampleClamped(middle.X + u * ax - v * ay, middle.Y + u * ay + v * ax, sample, 0);
+                        for (int c = 0; c < 3; c++)
+                            sum[c] += sample[c];
+                    }
+                for (int c = 0; c < 3; c++)
+                {
+                    float value = (float)(sum[c] / (n * n * 255.0));
+                    input[c * plane + y * wide + x] = value;
+                    input[(3 + c) * plane + y * wide + (wide - 1 - x)] = value;
+                }
+            }
+        });
+        return input;
     }
 
     /// <summary>What [network] gives for two pictures of [size] px a side (Framed's), each of its outputs as it comes.</summary>

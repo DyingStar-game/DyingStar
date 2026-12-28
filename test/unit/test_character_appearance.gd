@@ -86,9 +86,12 @@ func test_a_version_5_look_still_reads() -> void:
 	assert_eq(back.modifiers, a.modifiers, "its sliders")
 
 
-## [param a]'s bytes as version 7 wrote them (its version byte to set): no seed nor flaws after the beard's settings.
+## [param a]'s bytes as version 7 wrote them (its version byte to set): no seed nor flaws after the beard's settings, and the lengths of its
+## hair and of its beard, whole, where their greys are now.
 func _before_the_skins_seed(a: CharacterAppearance) -> PackedByteArray:
 	var b: PackedByteArray = a.to_bytes()
+	b[24] = 255
+	b[28] = 255
 	return b.slice(0, CharacterAppearance.SKIN_SEED_AT) + b.slice(CharacterAppearance.HEADER_BYTES - 1)
 
 
@@ -210,7 +213,10 @@ func test_colours_do_not_change_the_shape() -> void:
 	b.skin_tone = 0.9
 	b.hair_eumelanin = 0.0
 	b.hair_grey = 1.0
+	b.beard_grey = 1.0
+	b.brow_grey = 1.0
 	b.eye_colour = 3
+	b.eye_under = 2
 	b.lip_colour = 4
 	b.brow_shade = 9
 	assert_eq(a.shape_hash(), b.shape_hash(), "colours never rebuild a mesh")
@@ -261,15 +267,49 @@ func test_lips_and_brows_wear_colours_of_their_own() -> void:
 	assert_eq(b.brow_shade, CharacterAppearance.BROW_SHADES)
 
 
+# Was (2026-12-28): one grey for the hair, the beard and the brows. A beard turns some eight years before its hair, and brows long after: a
+# man with a white beard under grey hair was given a brown one, or white brows.
+func test_hair_beard_and_brows_each_have_their_own_grey() -> void:
+	var a: CharacterAppearance = CharacterAppearance.random(9)
+	a.hair_grey = 0.2
+	a.beard_grey = 0.8
+	a.brow_grey = 3.0 / CharacterAppearance.BROW_GREYS
+	a.eye_under = 2
+	a.canonicalise()
+	var back: CharacterAppearance = CharacterAppearance.decode(a.encode())
+	assert_almost_eq(back.hair_grey, 0.2, 0.5 / 255.0)
+	assert_almost_eq(back.beard_grey, 0.8, 0.5 / 255.0)
+	assert_almost_eq(back.brow_grey, 3.0 / CharacterAppearance.BROW_GREYS, 1e-6)
+	assert_eq(back.eye_under, 2, "the line under the eyes shares the brows' byte")
+	assert_gt(back.beard_colour().get_luminance(), back.hair_colour().get_luminance(), "a beard whiter than the hair")
+	assert_almost_eq(back.brow_colour(0.0).get_luminance(), CharacterAppearance.pigment_colour(back.hair_eumelanin, back.hair_pheomelanin,
+			0.0).get_luminance(), 1e-6, "the pigment of brows is told without their white hairs")
+	assert_gt(back.brow_colour().get_luminance(), back.brow_colour(0.0).get_luminance(), "which make them lighter")
+
+
+func test_a_version_7_look_keeps_the_greys_it_was_drawn_with() -> void:
+	var a: CharacterAppearance = CreatorLimits.limit(CharacterAppearance.random(9), 1.0, true)
+	a.hair_grey = 0.6
+	a.canonicalise()
+	var v7: PackedByteArray = _before_the_skins_seed(a)
+	v7[0] = 7
+	var back: CharacterAppearance = CharacterAppearance.from_bytes(v7)
+	assert_almost_eq(back.beard_grey, back.hair_grey, 0.5 / 255.0, "its beard as grey as its hair")
+	assert_almost_eq(back.brow_grey, CharacterAppearance.BROWS_GREY_BEFORE * back.hair_grey, 0.5 / CharacterAppearance.BROW_GREYS + 1e-3,
+			"its brows about half as much")
+	assert_eq(back.eye_under, 0, "and no line under its eyes")
+
+
 # Was (2026-12-26): a lipstick was all the make-up there was, where nine young women in ten of FFHQ's have their eyes made up: made from her
 # photo, one looked bare and tired beside it.
 func test_eyes_wear_a_make_up_of_their_own() -> void:
 	assert_eq(CharacterAppearance.SHADOW_NAMES.size(), CharacterAppearance.SHADOW_TINTS.size(), "a name per shadow")
 	assert_lte(CharacterAppearance.SHADOW_TINTS.size(), 8, "a shadow's colour travels on three bits")
 	assert_lte(CharacterAppearance.EYE_SHADOW_MOST, 7, "how much of it on three more")
-	assert_lte(CharacterAppearance.LINER_NAMES.size(), 4, "and the line on two")
+	assert_lte(CharacterAppearance.LINER_NAMES.size(), 4, "the line on two")
+	assert_lte(CharacterAppearance.UNDER_NAMES.size(), 4, "and that under the eyes on two more")
 	var bare: CharacterAppearance = CharacterAppearance.random(9)
-	assert_eq([bare.eye_shadow, bare.eye_liner, bare.eyelashes], [0, 0, 0], "a random look's eyes are bare")
+	assert_eq([bare.eye_shadow, bare.eye_liner, bare.eye_under, bare.eyelashes], [0, 0, 0, 0], "a random look's eyes are bare")
 	assert_eq(bare.eye_paint(), 0.0, "and the skin is told of nothing to paint there")
 	for shadow: int in [0, 3, CharacterAppearance.EYE_SHADOW_MOST]:
 		for colour in CharacterAppearance.SHADOW_TINTS.size():
@@ -278,17 +318,20 @@ func test_eyes_wear_a_make_up_of_their_own() -> void:
 				worn.eye_shadow = shadow
 				worn.shadow_colour = colour
 				worn.eye_liner = liner
+				worn.eye_under = (liner + colour) % CharacterAppearance.UNDER_NAMES.size()
+				var under: int = worn.eye_under
 				var back: CharacterAppearance = CharacterAppearance.decode(worn.encode())
-				if [back.eye_shadow, back.shadow_colour, back.eye_liner] != [shadow, colour, liner]:
-					fail_test("shadow %d of colour %d, line %d: another one arrives" % [shadow, colour, liner])
+				if [back.eye_shadow, back.shadow_colour, back.eye_liner, back.eye_under] != [shadow, colour, liner, under]:
+					fail_test("shadow %d of colour %d, lines %d and %d: another one arrives" % [shadow, colour, liner, under])
 				var paint: float = back.eye_paint()
 				if paint != floorf(paint) or paint >= 16777216.0:
 					fail_test("%f is no whole number the shader gets as it is" % paint)
-				if ((int(paint) >> 15) & 7) != shadow or (int(paint) >> 18) != liner:
-					fail_test("shadow %d, line %d: the shader is told of another one" % [shadow, liner])
+				if ((int(paint) >> 15) & 7) != shadow or ((int(paint) >> 18) & 3) != liner or (int(paint) >> 20) != under:
+					fail_test("shadow %d, lines %d and %d: the shader is told of another one" % [shadow, liner, under])
 	var made_up: CharacterAppearance = bare.duplicate_appearance()
 	made_up.eye_shadow = 3
 	made_up.eye_liner = 1
+	made_up.eye_under = 2
 	assert_eq(made_up.shape_hash(), bare.shape_hash(), "a shadow and a line never rebuild a mesh")
 	assert_ne(made_up.look_hash(), bare.look_hash(), "and are another look")
 	assert_eq(made_up.encode().length(), bare.encode().length(), "on the byte that was reserved")
@@ -298,9 +341,11 @@ func test_eyes_wear_a_make_up_of_their_own() -> void:
 	made_up.eye_shadow = 99
 	made_up.shadow_colour = 99
 	made_up.eye_liner = 99
+	made_up.eye_under = 99
 	made_up.canonicalise()
-	assert_eq([made_up.eye_shadow, made_up.shadow_colour, made_up.eye_liner], [CharacterAppearance.EYE_SHADOW_MOST,
-			CharacterAppearance.SHADOW_TINTS.size() - 1, CharacterAppearance.LINER_NAMES.size() - 1], "unknown ones are brought back to known ones")
+	assert_eq([made_up.eye_shadow, made_up.shadow_colour, made_up.eye_liner, made_up.eye_under], [CharacterAppearance.EYE_SHADOW_MOST,
+			CharacterAppearance.SHADOW_TINTS.size() - 1, CharacterAppearance.LINER_NAMES.size() - 1, CharacterAppearance.UNDER_NAMES.size() - 1],
+			"unknown ones are brought back to known ones")
 
 
 func test_a_foundation_and_a_blusher_travel_in_the_look() -> void:

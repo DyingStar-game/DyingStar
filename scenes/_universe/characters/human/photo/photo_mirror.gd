@@ -157,8 +157,8 @@ func settle(picture: Image, from: Dictionary) -> CharacterAppearance:
 		_made["look"] = look().duplicate_appearance()
 		if not _hair.is_empty():
 			look().cut = _hair[_combed_nearest(0.0)]["cut"]
-		FaceFromPhoto.wear_brows(look(), FaceFromPhoto.brows_of(_photo, {"brows": _brows_asked(), "line": _line_lacks(), "shade": _shade}))
 		FaceFromPhoto.wear_colours(look(), _photo, _shade)
+		FaceFromPhoto.wear_brows(look(), FaceFromPhoto.brows_of(_photo, {"brows": _brows_asked(), "line": _line_lacks(), "shade": _shade}))
 		look().canonicalise()
 	return look()
 
@@ -243,7 +243,8 @@ func _judge_brows(seen: Dictionary, picture: Image) -> void:
 	var shown: Dictionary = PhotoBrows.measure(picture, seen)
 	if shown.is_empty() or (_photo["brows"] as Dictionary).is_empty():
 		return
-	var brows: Dictionary = {"style": worn.eyebrows, "shade": worn.brow_shade, "density": worn.brow_density, "thickness": worn.brow_thickness}
+	var brows: Dictionary = {"style": worn.eyebrows, "shade": PhotoBrows.shade_shown(worn), "density": worn.brow_density,
+			"thickness": worn.brow_thickness}
 	var told: Dictionary = PhotoBrows.expected(brows, worn.is_female(), FaceFromPhoto.brows_hair(worn))
 	for key: String in told:
 		if float(shown.get(key, -1.0)) >= 0.0:
@@ -276,11 +277,13 @@ func _judge_shade(seen: Dictionary, picture: Image) -> void:
 	var ours: float = PhotoAppearance.hair_over_skin(PhotoAppearance.measure(picture, seen))
 	if is_nan(theirs) or is_nan(ours):
 		return
+	var traits: Dictionary = _photo["traits"]
+	var told: float = PhotoLook.light_told(PhotoLook.colours_of(traits["look"], float(traits["hair"][&"grey"]), PackedFloat32Array(),
+			float(traits["years"])))
 	if is_nan(_shade_wanted):
-		var traits: Dictionary = _photo["traits"]
-		var share: float = SHADE_SHARE * PhotoLook.light_told(PhotoLook.colours_of(traits["look"], float(traits["hair"][&"grey"])))
-		_shade_wanted = ours + clampf(share * (theirs - ours), -SHADE_MOST, SHADE_MOST)
-	_shade += _shade_wanted - ours
+		_shade_wanted = ours + clampf(SHADE_SHARE * told * (theirs - ours), -SHADE_MOST, SHADE_MOST)
+	# (Nor is dark hair kept as light as it first showed: that moved with its cut, and brown hair went black for it.)
+	_shade += told * (_shade_wanted - ours)
 
 
 ## [param share] of the way from the lean [param a] to [param b].

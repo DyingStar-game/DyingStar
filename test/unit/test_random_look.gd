@@ -274,7 +274,11 @@ func test_lips_worn_go_by_sex_and_age() -> void:
 
 
 func test_eyes_made_up_go_by_sex_age_and_lips() -> void:
-	assert_eq(PhotoMakeup.OFTEN.size(), CharacterAppearance.SHADOW_TINTS.size(), "one share per shadow")
+	assert_eq(RandomLook.SHADOWS_WORN.size(), CharacterAppearance.SHADOW_TINTS.size(), "one share per shadow")
+	for table: Array in [RandomLook.LINED[0], RandomLook.LINED[1], RandomLook.UNDER_LINED, RandomLook.SHADED]:
+		assert_eq(table.size(), CharacterAppearance.LINER_NAMES.size(), "and per line")
+	for table: Array in RandomLook.LINED + RandomLook.UNDER_LINED + RandomLook.SHADED:
+		assert_almost_eq(float(table.reduce(func(sum: float, share: float) -> float: return sum + share, 0.0)), 1.0, 0.001)
 	var worn := func(a: CharacterAppearance) -> bool: return a.eyelashes > 0
 	var painted := func(a: CharacterAppearance) -> bool: return a.eye_paint() > 0.0
 	var men: Array = _people().filter(func(a: CharacterAppearance) -> bool: return not a.is_female())
@@ -290,9 +294,10 @@ func test_eyes_made_up_go_by_sex_age_and_lips() -> void:
 	var made_up: Array = women.filter(worn)
 	var unlined := func(a: CharacterAppearance) -> bool: return a.eye_liner == 0
 	var winged := func(a: CharacterAppearance) -> bool: return a.eye_liner == 3
-	assert_between(_share(made_up, unlined), 0.08, 0.32, "a mascara alone now and then")
+	assert_between(_share(made_up, unlined), 0.15, 0.42, "a mascara alone now and then")
 	assert_between(_share(made_up, winged), 0.03, 0.2, "and some lines go on past the eye")
-	assert_gt(_share(made_up, func(a: CharacterAppearance) -> bool: return a.eye_shadow > 0), 0.5)
+	assert_between(_share(made_up, func(a: CharacterAppearance) -> bool: return a.eye_shadow > 0), 0.15, 0.45, "one in three with a shadow")
+	assert_between(_share(made_up, func(a: CharacterAppearance) -> bool: return a.eye_under > 0), 0.12, 0.42, "or a line under the eyes")
 
 
 # FFHQ's women whose eyes and lips are both made up have the more even skin, and pinker cheekbones; with one alone, less so.
@@ -309,6 +314,23 @@ func test_the_skin_s_make_up_goes_with_the_rest_of_it() -> void:
 		assert_gt(usual.call(both), 1.4 * usual.call(one), "with both, more %s" % product)
 		var amounts: Array = worn.call(both)
 		assert_gt(float(amounts.max()), float(amounts.min()) + 0.3, "more or less of it")
+
+
+# A dimple in the chin was the creator's alone to give: nobody drawn at random had one.
+func test_a_few_chins_have_a_dimple() -> void:
+	var share := Vector2.ZERO
+	var deep: float = 0.0
+	const MANY: int = 6000
+	for seed_value in MANY:
+		var look := CharacterAppearance.new()
+		look.macros["gender"] = 0.03 if seed_value % 2 == 0 else 0.97
+		RandomLook._draw_chin(look, RandomLook.Numbers.new(seed_value, "chin"))
+		if look.chin_cleft() > 0.0:
+			share[seed_value % 2] += 2.0 / MANY
+			deep += look.chin_cleft()
+	assert_almost_eq(share.x, 0.025, 0.01, "one woman in forty")
+	assert_almost_eq(share.y, 0.07, 0.015, "one man in fourteen")
+	assert_between(deep / (0.5 * MANY * (share.x + share.y)), 0.4, 0.6, "most of them faint")
 
 
 func test_ears_differ_from_head_to_head() -> void:

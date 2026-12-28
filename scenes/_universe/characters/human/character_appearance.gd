@@ -13,10 +13,11 @@ extends RefCounted
 ##   16..18  skin: tone (0 = lightest .. 1 = darkest), warmth (0.5 = neutral), dimples (0 = none: the byte
 ##           was reserved and 0 before, so older looks have none)
 ##   19      eye colour (human_catalogue.json eye_colours)
-##   20..24  hair (0 = none, else the style it started from: assets.hair), eumelanin, pheomelanin, grey,
-##           length (cut off its tips: 1 since version 4, whose length is the cut's)
+##   20..23  hair (0 = none, else the style it started from: assets.hair), eumelanin, pheomelanin, grey
+##   24      how grey the eyebrows are (low 3 bits: brow_grey, 0 .. BROW_GREYS) and the line under the eyes (the next 2: UNDER_NAMES);
+##           the other three are 0. (Until version 7, the hair's length: always whole from version 4 on, whose length is the cut's.)
 ##   25..26  eyebrows, eyelashes
-##   27..28  beard (0 = none, else the style it started from: assets.beard), length (cut: 1 since v4)
+##   27..28  beard (0 = none, else the style it started from: assets.beard), how grey it is (until version 7, its length, as the hair's)
 ##   29      the lips' colour (low 4 bits: 0 = bare, else LIP_TINTS) and the eyebrows' shade (high 4 bits: 0 = the
 ##           hair's, else BROW_SHADES from the lightest); 0 on every look made before them, the byte being reserved
 ##           (and the outfit until version 6: a suit and its shoes, now garments)
@@ -149,16 +150,13 @@ var hair: int = 0
 var hair_eumelanin: float = 0.6
 var hair_pheomelanin: float = 0.1
 var hair_grey: float = 0.0
-## Share of the style's length kept, cutting its tips (0.4 at 0 .. all at 1): 1 since version 4, whose
-## hair length is the cut's own (cut.length).
-var hair_length: float = 1.0
 ## The head of hair's settings (HairGroom grows it), worn when [member hair] is not 0.
 var cut: HairCut = HairCut.new()
 var eyebrows: int = 0
 var eyelashes: int = 0
 var beard: int = 0
-## Share of the beard's length kept (0.4 at 0 .. all at 1): 1 since version 4 (beard_cut.length).
-var beard_length: float = 1.0
+## The share of the beard's hairs that are white, 0..1: a man's turn some years before his head's (RandomLook.BEARD_GREYS).
+var beard_grey: float = 0.0
 ## The beard's settings (BeardGroom grows it), worn when [member beard] is not 0.
 var beard_cut: BeardCut = BeardCut.new()
 ## The garments worn: [position in the catalogue's "garments", tint 0..255 (0 = its own colours)] each. Kept
@@ -195,9 +193,13 @@ var lip_colour: int = 0
 var eye_shadow: int = 0
 var shadow_colour: int = 0
 var eye_liner: int = 0
+## The line drawn along the lower lashes (its position in UNDER_NAMES, 0 = none).
+var eye_under: int = 0
 ## The eyebrows' shade: 0 = the hair's; else their own, 1 (the lightest blond) .. BROW_SHADES (black). Dyed or bleached
 ## hair leaves the brows their colour, and many brows are darker than the head's hair.
 var brow_shade: int = 0
+## The share of the eyebrows' hairs that are white, 0..1 (in BROW_GREYS steps): long after the head's, and on many people never.
+var brow_grey: float = 0.0
 ## How many of their style's hairs the eyebrows have, 0 (none) .. 1 (all): thin brows, plucked ones, those age empties.
 ## BROWS_BEFORE in a look made before it.
 var brow_density: float = 1.0
@@ -321,11 +323,11 @@ func to_bytes() -> PackedByteArray:
 	out[21] = _u8(hair_eumelanin)
 	out[22] = _u8(hair_pheomelanin)
 	out[23] = _u8(hair_grey)
-	out[24] = _u8(hair_length)
+	out[24] = roundi(brow_grey * BROW_GREYS) | (eye_under << 3)
 	out[25] = eyebrows
 	out[26] = eyelashes
 	out[27] = beard
-	out[28] = _u8(beard_length)
+	out[28] = _u8(beard_grey)
 	out[29] = lip_colour | (brow_shade << 4)
 	for i in SKIN_DETAILS.size():
 		out[30 + i] = _u8(get(SKIN_DETAILS[i]))
@@ -392,11 +394,9 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 	a.hair_eumelanin = data[21] / 255.0
 	a.hair_pheomelanin = data[22] / 255.0
 	a.hair_grey = data[23] / 255.0
-	a.hair_length = data[24] / 255.0
 	a.eyebrows = data[25]
 	a.eyelashes = data[26]
 	a.beard = data[27]
-	a.beard_length = data[28] / 255.0
 	if data[0] >= 7:
 		a.lip_colour = data[29] & 0x0F
 		a.brow_shade = data[29] >> 4
@@ -417,14 +417,15 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		a.cut = HairCut.from_bytes(data.slice(HAIR_CUT_AT, HAIR_CUT_AT + cut_bytes))
 		a.beard_cut = BeardCut.from_bytes(data.slice(beard_at, beard_at + BeardCut.BYTES))
 	else:  # the styles it wore, as long as they were cut
-		a.cut = a.style_cut(a.hair, a.hair_length)
-		a.hair_length = 1.0
-		a.beard_cut = a.beard_style_cut(a.beard, a.beard_length)
-		a.beard_length = 1.0
+		a.cut = a.style_cut(a.hair, data[24] / 255.0)
+		a.beard_cut = a.beard_style_cut(a.beard, data[28] / 255.0)
 	for k in n:
 		var raw: int = data[header + 2 * k + 1]
 		a.modifiers[int(data[header + 2 * k])] = (raw - 256 if raw > 127 else raw) / 127.0
 	if data[0] >= 8:
+		a.brow_grey = (data[24] & 0x07) / float(BROW_GREYS)
+		a.eye_under = (data[24] >> 3) & 0x03
+		a.beard_grey = data[28] / 255.0
 		a.skin_seed = data.decode_u32(SKIN_SEED_AT)
 		for i in SKIN_FLAWS.size():
 			a.set(SKIN_FLAWS[i], data[SKIN_FLAWS_AT + i] / 255.0)
@@ -438,6 +439,7 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		a.skin_rose = data[SKIN_ROSE_AT] / 255.0
 	else:
 		a.brow_density = BROWS_BEFORE
+		a.wear_grey_before()
 		a.wear_warmth_before(a.skin_warmth)
 	a.canonicalise()
 	if data[0] < 8:
@@ -479,7 +481,9 @@ func canonicalise() -> void:
 	eye_shadow = clampi(eye_shadow, 0, EYE_SHADOW_MOST)
 	shadow_colour = clampi(shadow_colour, 0, SHADOW_TINTS.size() - 1)
 	eye_liner = clampi(eye_liner, 0, LINER_NAMES.size() - 1)
+	eye_under = clampi(eye_under, 0, UNDER_NAMES.size() - 1)
 	brow_shade = clampi(brow_shade, 0, BROW_SHADES)
+	brow_grey = roundf(clampf(brow_grey, 0.0, 1.0) * BROW_GREYS) / BROW_GREYS
 	brow_density = _q(brow_density)
 	brow_thickness = _q(brow_thickness)
 	eye_colour = _slot(eye_colour, (cat["eye_colours"] as Array).size())
@@ -487,13 +491,12 @@ func canonicalise() -> void:
 	hair_eumelanin = _q(hair_eumelanin)
 	hair_pheomelanin = _q(hair_pheomelanin)
 	hair_grey = _q(hair_grey)
-	hair_length = _q(hair_length)
 	cut = HairCut.from_bytes(cut.to_bytes()) if cut != null else HairCut.new()
 	beard_cut = BeardCut.from_bytes(beard_cut.to_bytes()) if beard_cut != null else BeardCut.new()
 	eyebrows = _slot(eyebrows, choice_count("eyebrows"))
 	eyelashes = _slot(eyelashes, choice_count("eyelashes"))
 	beard = _slot(beard, choice_count("beard"))
-	beard_length = _q(beard_length)
+	beard_grey = _q(beard_grey)
 	garments = dressed(garments, "female" if is_female() else "male")
 	for detail in SKIN_DETAILS + SKIN_FLAWS:
 		set(detail, _q(float(get(detail))))
@@ -563,8 +566,9 @@ func _shape_bytes() -> PackedByteArray:
 	var shape := PackedByteArray()
 	shape.append_array(b.slice(1, 16))
 	shape.append(b[20])
-	shape.append_array(b.slice(24, 29))
-	shape.append(0)  # byte 29, reserved when the hash was made: the lips' and the brows' colours since, no shape
+	# (Bytes 24, 28 and 29 as they were when the hash was made, always: the lengths of the hair and of the beard, whole, and one kept free.
+	# They are colours since: the brows' and the beard's grey, the line under the eyes, the lips' and the brows' shades.)
+	shape.append_array([255, b[25], b[26], b[27], 255, 0])
 	shape.append_array(b.slice(HAIR_CUT_AT, BEARD_CUT_AT + BeardCut.BYTES))
 	# the sliders (the skin details are colours: no new mesh), then the garments without their tints
 	var g_at: int = HEADER_BYTES + 2 * b[HEADER_BYTES - 1]
@@ -661,6 +665,15 @@ func wear_warmth_before(warmth: float) -> void:
 	var green: float = 1.0 + w * 0.02
 	skin_rose = clampf(0.5 + 0.5 * log((1.0 + w * 0.1) / green) / SKIN_OWN.x, 0.0, 1.0)
 	skin_warmth = clampf(0.5 + 0.5 * log(green / (1.0 - w * 0.3)) / SKIN_OWN.y, 0.0, 1.0)
+
+
+## Sets the beard's grey and the eyebrows' to what they were while the hair's was the only one (up to version 7, and the documents of that
+## time).
+func wear_grey_before() -> void:
+	beard_grey = hair_grey
+	brow_grey = BROWS_GREY_BEFORE * hair_grey
+
+
 ## How much redder than the two painted skins, mixed by the tone, people's skin is (ln of red over green): for anyone, by tone (0.56 of it,
 ## from 0.2 on, up to SKIN_RED_TONE) and by its square. The foreheads of 256 people photographed under one set of lamps (Ava-256), from fair
 ## to dark, against ours in the creator's light. A black man's skin was a fifth too red, a brick, when the painted skins alone told it.
@@ -722,21 +735,26 @@ const LIP_COVER: float = 0.85
 const LIP_ON_DARK: float = 0.55
 const LIP_DARK_SKIN := Vector2(0.3, 0.8)
 ## How much shadow the lids may wear (eye_shadow), and its colours (sRGB albedos), shadow_colour their position: append only, eight at
-## most. The first is what the made-up lids of FFHQ's young women are over their bare ones, on average: greyer than the skin, and half as
-## light where they wear the most of it. SHADOW_NAMES and LINER_NAMES name them, and the lines, in a character's document.
+## most. Over bare lids they are as those of FFHQ's women who wear one of that colour (told by eye: PhotoMakeup.SHADOW_HUES), drawn in the
+## creator's light. SHADOW_NAMES and LINER_NAMES name them, and the lines, in a character's document.
 const EYE_SHADOW_MOST: int = 7
 const SHADOW_TINTS: Array[Color] = [
-	Color(0.37, 0.31, 0.29), Color(0.33, 0.22, 0.17), Color(0.14, 0.135, 0.145), Color(0.30, 0.17, 0.25),
-	Color(0.52, 0.30, 0.19), Color(0.55, 0.34, 0.36), Color(0.20, 0.27, 0.40), Color(0.22, 0.28, 0.20),
+	Color(0.335, 0.315, 0.315), Color(0.31, 0.222, 0.205), Color(0.11, 0.14, 0.175), Color(0.22, 0.17, 0.27),
+	Color(0.47, 0.31, 0.25), Color(0.55, 0.34, 0.36), Color(0.215, 0.275, 0.365), Color(0.16, 0.285, 0.215),
 ]
 ## What a channel of a tint is in the skin's shader when it is 1 (linear): lighter tints would not fit.
 const SHADOW_WHITEST: float = 0.3
 const SHADOW_NAMES: Array[String] = ["taupe", "brown", "charcoal", "plum", "copper", "rose", "blue", "green"]
 const LINER_NAMES: Array[String] = ["none", "thin", "full", "winged"]
+## The lines along the lower lashes (eye_under): under the outer half of the eye, or all along it.
+const UNDER_NAMES: Array[String] = ["none", "thin", "full"]
 ## The catalogue's eyelashes under a mascara.
 const MASCARA: String = "mascara"
 ## How many shades eyebrows may have of their own (brow_shade 1..BROW_SHADES: eumelanin 0 .. 1).
 const BROW_SHADES: int = 15
+## In how many steps they may be grey (brow_grey), and how much of the hair's grey they took before they had their own (version 7).
+const BROW_GREYS: int = 7
+const BROWS_GREY_BEFORE: float = 0.55
 
 ## The iris colour of each catalogue eye colour (sRGB), in "eye_colours" order: an albedo, as dark as an iris
 ## is. From 2 582 FFHQ eyes (face_survey/eye_measure.py): irises gather in a few families -- dark brown, amber,
@@ -782,7 +800,7 @@ func beard_grown() -> BeardCut:
 
 
 ## The settings of beard style [param slot] (assets.beard: BeardCut.PRESETS) with [param kept] of its
-## length kept (beard_length: 0.4 at 0 .. all at 1).
+## length kept (0.4 at 0 .. all at 1: as looks told it before version 4).
 func beard_style_cut(slot: int, kept: float = 1.0) -> BeardCut:
 	var styles: Array = catalogue()["assets"].get("beard", [])
 	if slot <= 0 or slot >= styles.size():
@@ -794,7 +812,7 @@ func beard_style_cut(slot: int, kept: float = 1.0) -> BeardCut:
 
 
 ## The settings of hair style [param slot] (assets.hair: HairCut.PRESETS) with [param kept] of its length
-## kept (hair_length: 0.4 at 0 .. all at 1).
+## kept (0.4 at 0 .. all at 1: as looks told it before version 4).
 func style_cut(slot: int, kept: float = 1.0) -> HairCut:
 	var styles: Array = catalogue()["assets"].get("hair", [])
 	if slot <= 0 or slot >= styles.size():
@@ -809,19 +827,18 @@ func hair_colour() -> Color:
 	return pigment_colour(hair_eumelanin, hair_pheomelanin, hair_grey)
 
 
-## The eyebrows' colour (sRGB) before their own darkening (CharacterMaterials): the hair's, or their own shade's
-## (brow_shade: its eumelanin, with the hair's red and grey).
-func brow_colour() -> Color:
-	if brow_shade == 0:
-		return hair_colour()
-	return pigment_colour(float(brow_shade - 1) / float(BROW_SHADES - 1), hair_pheomelanin, hair_grey)
+## The beard's: the hair's pigments, and a grey of its own.
+func beard_colour() -> Color:
+	return pigment_colour(hair_eumelanin, hair_pheomelanin, beard_grey)
 
 
-## The eyebrows' pigment alone (sRGB): brow_colour with none of the grey, whose white hairs are drawn among it
-## (human_hair_strands.gdshaderinc). Taken back out of the mixed colour, a white head's was lost: its brows were slate.
-func brow_pigment() -> Color:
+## The eyebrows' colour (sRGB) before their own darkening (CharacterMaterials): the hair's pigments, or their own shade's
+## (brow_shade: its eumelanin, with the hair's red), and a grey of their own. With a [param grey] of 0, their pigment alone, among
+## which the white hairs are drawn (human_hair_strands.gdshaderinc): taken back out of the mixed colour, a white head's was lost, and its
+## brows were slate.
+func brow_colour(grey: float = brow_grey) -> Color:
 	var own: float = hair_eumelanin if brow_shade == 0 else float(brow_shade - 1) / float(BROW_SHADES - 1)
-	return pigment_colour(own, hair_pheomelanin, 0.0)
+	return pigment_colour(own, hair_pheomelanin, grey)
 
 
 ## The lips' colour worn (sRGB, an albedo) and how much of the lips it covers (alpha); alpha 0 for bare lips.
@@ -839,12 +856,13 @@ func _worn_on_skin() -> float:
 
 ## The eyes' make-up in one number, as the skin's shader takes it (human_skin_detail, face_motion.w): 0 for none; else five bits for
 ## each of its colour's three channels (the square root of what it reflects, over SHADOW_WHITEST), three for how much shadow, two for the
-## line. A whole number a 32-bit float holds.
+## line, two for that under the eye. A whole number a 32-bit float holds.
 func eye_paint() -> float:
-	if eye_shadow == 0 and eye_liner == 0:
+	if eye_shadow == 0 and eye_liner == 0 and eye_under == 0:
 		return 0.0
 	var tint: Color = SHADOW_TINTS[shadow_colour].srgb_to_linear() * _worn_on_skin() / SHADOW_WHITEST
-	return float(_five_bits(tint.r) | (_five_bits(tint.g) << 5) | (_five_bits(tint.b) << 10) | (eye_shadow << 15) | (eye_liner << 18))
+	return float(_five_bits(tint.r) | (_five_bits(tint.g) << 5) | (_five_bits(tint.b) << 10) | (eye_shadow << 15) | (eye_liner << 18)
+			| (eye_under << 20))
 
 
 static func _five_bits(channel: float) -> int:
@@ -926,7 +944,7 @@ static func random(seed_value: int, age: float = -1.0) -> CharacterAppearance:
 
 ## [param list] ([[position, tint]...]) made canonical: garments the catalogue has, each once, tints on 0..255,
 ## each left out when it cannot be worn with one kept before it (GarmentRules), at most MAX_GARMENTS, sorted.
-static func canonical_garments(list: Array) -> Array:
+static func _canonical_garments(list: Array) -> Array:
 	var entries: Array = garment_entries()
 	var kept: Array = []
 	var seen: Dictionary = {}
@@ -949,11 +967,11 @@ static func canonical_garments(list: Array) -> Array:
 	return kept
 
 
-## [param list] made canonical (canonical_garments), then never naked: for each of the COVERED_ZONES it leaves
+## [param list] made canonical (_canonical_garments), then never naked: for each of the COVERED_ZONES it leaves
 ## bare, the garment covering that zone that goes with what is worn -- of the lowest layer, suiting
 ## [param gender] ("male" / "female") when one does, the first in the catalogue -- put on.
 static func dressed(list: Array, gender: String) -> Array:
-	var out: Array = canonical_garments(list)
+	var out: Array = _canonical_garments(list)
 	var added: bool = false
 	for zone: String in COVERED_ZONES:
 		if not bare_zones(out).has(zone):  # worn, or covered by what the zone before got (a suit)
@@ -962,9 +980,9 @@ static func dressed(list: Array, gender: String) -> Array:
 		if pick < 0:
 			pick = _cover_for(out, zone, "")
 		if pick >= 0:
-			out.push_front([pick, 0])  # first: kept by canonical_garments even with MAX_GARMENTS worn
+			out.push_front([pick, 0])  # first: kept by _canonical_garments even with MAX_GARMENTS worn
 			added = true
-	return canonical_garments(out) if added else out
+	return _canonical_garments(out) if added else out
 
 
 ## The COVERED_ZONES nothing in [param list] ([[position, tint]...]) covers.
@@ -1034,7 +1052,6 @@ static func preset(preset_name: String) -> CharacterAppearance:
 	a.macros["gender"] = 0.0 if female else 1.0
 	a.macros["age"] = HumanMacros.age_of(28.0)
 	a.macros["height"] = 0.4 if female else 0.55
-	a.hair_length = 1.0  # the style as it is cut
 	a.hair = slot_of("hair", "bob" if female else "swept_back")
 	a.cut = a.style_cut(a.hair)
 	a.eyebrows = slot_of("eyebrows", "eyebrows007" if female else "eyebrows002")

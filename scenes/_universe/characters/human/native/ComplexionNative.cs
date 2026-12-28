@@ -253,7 +253,7 @@ public partial class ComplexionNative : RefCounted
             {
                 float own = (float)seed / seeds;
                 float kind = own * 29.31f % 1f, high = own * 17.93f % 1f;
-                if ((kind < 0.45f ? 0 : kind < 0.75f ? 1 : 2) != (int)cleft[0])
+                if ((kind < 0.3f ? 0 : kind < 0.72f ? 1 : 2) != (int)cleft[0])
                     off += cleft[2];
                 off += cleft[3] * (high - cleft[1]) * (high - cleft[1]);
             }

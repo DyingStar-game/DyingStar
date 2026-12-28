@@ -157,6 +157,29 @@ func test_the_eyes_make_up_is_kept_by_name() -> void:
 	assert_eq((back["warnings"] as Array).size(), 1, "an unknown colour: the first one and a warning")
 
 
+func test_the_greys_of_the_beard_and_of_the_brows_are_kept() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(11)
+	look.hair_grey = 0.4
+	look.beard_grey = 0.9
+	look.brow_grey = 1.0 / CharacterAppearance.BROW_GREYS
+	look.eye_under = CharacterAppearance.UNDER_NAMES.find("thin")
+	look.canonicalise()
+	var doc: Dictionary = CharacterDocument.to_document(look)
+	assert_almost_eq(float(doc["beard"]["grey"]), 0.9, 0.003)
+	assert_eq(doc["eyes"]["under"], "thin")
+	var back: Dictionary = CharacterDocument.parse(CharacterDocument.stringify(doc))
+	assert_eq(back["warnings"], [])
+	assert_eq((back["look"] as CharacterAppearance).encode(), look.encode(), "and back the same")
+	# A document written before them (no new version): one grey for all.
+	(doc["beard"] as Dictionary).erase("grey")
+	doc.erase("eyebrow_grey")
+	(doc["eyes"] as Dictionary).erase("under")
+	var before: CharacterAppearance = CharacterDocument.from_document(doc)["look"]
+	assert_almost_eq(before.beard_grey, before.hair_grey, 0.003, "its beard as grey as its hair")
+	assert_almost_eq(before.brow_grey, CharacterAppearance.BROWS_GREY_BEFORE * before.hair_grey, 0.5 / CharacterAppearance.BROW_GREYS + 1e-3)
+	assert_eq(before.eye_under, 0)
+
+
 func test_the_skin_s_make_up_is_kept_with_it() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(11)
 	look.foundation = 0.6

@@ -101,8 +101,8 @@ instance uniform vec4 skin_detail : instance_index(12) = vec4(0.0, 0.3, 0.0, 0.3
 instance uniform vec4 skin_marks : instance_index(13) = vec4(0.0, 0.3, 0.0, 0.0);
 // x = how deep a smile folds the cheeks now, 0..1 (HumanAppearance.folds_of), y = how dark this person's shaven
 // beard shows under the skin, 0..1 (HumanAppearance.stubble_of: none on a woman), w = the make-up of their eyes, a whole number:
-// five bits for each channel of the shadow's colour (its square root), three for how much of it, two for the line
-// (CharacterAppearance.eye_paint). Index 14.
+// five bits for each channel of the shadow's colour (its square root), three for how much of it, two for the line along
+// the upper lashes and two for that under the eye (CharacterAppearance.eye_paint). Index 14.
 instance uniform vec4 face_motion : instance_index(14) = vec4(0.0);
 // How much deeper than at rest the lines of the forehead, of the frown, round the eyes and beside the mouth are now, by what
 // the face expresses (FaceLife), 1 = as deep as drawn. Index 4.
@@ -126,44 +126,78 @@ uniform vec3 corner_flesh_tint = vec3(0.50, 0.53, 0.55);
 uniform vec3 corner_white = vec3(0.225, 0.176, 0.155);
 const vec2 CORNER_FLESH_AT = vec2(0.4123, 0.4022);
 const vec4 CORNER_BETWEEN = vec4(0.3655, 0.3675, 0.3775, 0.3800);
+// What people's bare lips are over the painted skins', at four skin tones: redder (ln of red over green), more golden (green over blue),
+// lighter (ln). Over the cheeks beside them (FFHQ, 891 adults of seven origins), fair people's were 0.2 too red, a boy's
+// looked made up, and South Asian people's 0.25 not red enough and a third too light.
+const vec4 LIP_TONES = vec4(0.12, 0.32, 0.65, 0.85);
+const vec3 LIP_OWN[4] = { vec3(-0.17, 0.07, 0.0), vec3(0.0, 0.0, 0.0), vec3(0.28, 0.0, -0.16), vec3(0.12, 0.0, 0.0) };
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
 
-// Where a shadow goes on the lids, on one half of the face's square (the other is its mirror): two soft spots over the lid and its fold --
-// how much, where; one over their width and height, how they lean -- that darken ours, place by place, by what the lids of FFHQ's women
-// are darker by where more of it is worn (900 photos, face_survey/eye_field.py), a line along the lashes being told apart: with the
-// line's, the shadow was put at the outer corner, three times too dark there.
-const vec3 SHADOW_SPOTS[2] = vec3[2](vec3(0.235, 0.3869, 0.3392), vec3(0.205, 0.3535, 0.3418));
-const vec3 SHADOW_SHAPES[2] = vec3[2](vec3(33.0, 66.0, 0.26), vec3(32.0, 62.0, 0.44));
-// How much of the skin the most shadow covers where a spot is 1: 1 - exp(-this). Fewer steps of it cover less than their share: as little
-// at three, the usual, as on most photos, and yet a colour at seven.
-uniform float shadow_cover : hint_range(0.0, 12.0) = 8.0;
+// Where a shadow goes on the lids, on one half of the face's square (the other is its mirror), of the least of it (x, y) to the most
+// (z, w). Up, from the roots of the upper lashes (LASHES: across its middle, how far down it is there, how it leans, how it bends) to
+// the brow's lower edge (BROW_EDGE: how far down at its highest, where that is, how it bends): whole up to the first of SHADOW_FADE of
+// the way, gone from the second on. Across, from the inner corner: none before the first of SHADOW_ACROSS, whole from the second on, and
+// gone little by little past the outer corner (SHADOW_ENDS: where it is gone, where it is whole still), towards which it rises
+// (SHADOW_RISES: from where, how fast). Down, it goes round the outer corner, not under the rest of the eye (SHADOW_BELOW: from where on
+// it is less, and none): SHADOW_FLOOR is how far down it goes beside the eye and how that leans, how softly it ends, and how far down it
+// goes under the eye.
+// Fitted to how much darker the lids of FFHQ's women who wear some are than bare ones, place by place (384 women told by eye, 2026-12-28):
+// 0.1 off (ln). Half as much halfway to the brow, next to none under it, gone 12 mm out of the eye, the more of it the higher and the
+// nearer the nose. It was two spots over the lid, whole up to their edge: a grey disc.
+const vec4 LASHES = vec4(0.375, 0.36127, -0.00207, 0.92);
+const vec3 BROW_EDGE = vec3(0.2955, 0.2905, 1.76);
+const vec4 SHADOW_FADE = vec4(0.288, 0.751, 0.443, 1.143);
+const vec4 SHADOW_ACROSS = vec4(0.390, 0.337, 0.450, 0.350);
+const vec2 SHADOW_ENDS = vec2(0.259, 0.335);
+const vec2 SHADOW_RISES = vec2(0.337, 2.44);
+const vec4 SHADOW_FLOOR = vec4(0.3783, 1.368, 0.0117, 0.3872);
+const vec2 SHADOW_BELOW = vec2(0.345, 0.390);
+// How much of the skin the most shadow covers where it is whole: 1 - exp(-this). Fewer steps of it cover less than their share.
+uniform float shadow_cover : hint_range(0.0, 12.0) = 2.54;
 // The albedo of a shadow whose tint is 1: CharacterAppearance.eye_paint gives a pigment's colour over SHADOW_WHITEST, and the skins it
 // lies on are as dark here as 0.4 of real ones.
 const float SHADOW_WHITE = 0.12;
 // How many millimetres of our face its square's sides are, about the eyes.
 const vec2 EYE_MM = vec2(278.0, 167.0);
-// The line along the upper lashes: its colour (linear), how much of the skin it covers, how far under the lashes' roots it starts (mm),
-// and by kind (none, thin, full, winged) how high it is at the outer corner, of which a third at the inner one (mm), and what share of
-// liner_cover it has: as solid as a full one, a thin one was darker at the lashes than photos' by a third (ln).
+// The line along the upper lashes: its colour (linear), how much of the skin it covers, how far under the lashes' roots it starts (mm of
+// EYE_MM), and by kind (none, thin, full, winged) how high it is at the outer corner (these mm: 1 of them is seen as 1.9 over the lashes'
+// line, 3 as 3.5, a lid being seen from below), what share of that it is at the inner one, how much of the lid it takes to come up to it,
+// and what share of liner_cover it has. As high as on the lids of FFHQ's women who wear one.
 uniform vec3 liner_colour = vec3(0.018, 0.015, 0.0145);
-uniform float liner_cover : hint_range(0.0, 1.0) = 0.9;
+uniform float liner_cover : hint_range(0.0, 1.0) = 1.0;
 const float LINER_UNDER = 0.5;
-const vec4 LINER_HEIGHTS = vec4(0.0, 1.0, 2.1, 2.3);
-const vec4 LINER_COVERS = vec4(0.0, 0.7, 0.9, 0.85);
+const vec4 LINER_HEIGHTS = vec4(0.0, 1.2, 2.6, 2.2);
+const vec4 LINER_INNER = vec4(0.0, 0.3, 0.45, 0.35);
+const vec4 LINER_RISES = vec4(1.0, 0.2, 0.3, 0.3);
+const vec4 LINER_COVERS = vec4(0.0, 0.68, 0.92, 0.97);
 // From the inner corner it comes in little by little, whole at this share of the lid: along FFHQ's made-up lids the lashes' line is darker
 // than along bare ones by 0.3 (ln) at a fifth of the way, 0.65 at the middle, 0.8 beyond. Whole from the corner on, it was a doll's.
-const float LINER_FADE = 0.5;
-// What goes with it, smudged, whoever draws it: past the outer corner, along the outer half of the lower lashes, over the upper ones and
-// towards the brow's tail. Spots as the shadow's, that make our lined eyes as dark, place by place, as FFHQ's; and by kind how much of it.
-const vec3 SMUDGE_SPOTS[4] = vec3[4](vec3(0.68, 0.3222, 0.3707), vec3(0.48, 0.3384, 0.3785), vec3(0.75, 0.3539, 0.3584),
-		vec3(0.12, 0.3190, 0.3451));
-const vec3 SMUDGE_SHAPES[4] = vec3[4](vec3(84.7, 115.0, 0.53), vec3(36.4, 180.0, 0.10), vec3(34.5, 81.3, 0.12), vec3(73.0, 44.6, 0.43));
-const vec4 SMUDGE_BY = vec4(0.0, 1.0, 1.5, 1.5);
-// A winged line's wing: 8 mm out and 3.4 up, straight when seen from the front, it is bent on the face's square, where the skin folds. Its
-// middle line there, and half how thick it is at each point (mm of the square).
-const vec3 LINER_WING[3] = vec3[3](vec3(0.3352, 0.3632, 1.40), vec3(0.3292, 0.3350, 0.55), vec3(0.3180, 0.3225, 0.04));
+const vec4 LINER_FADE = vec4(0.5, 0.5, 0.4, 0.3);
+// What goes with it, smudged, whoever draws it: past the outer corner and over the upper lashes. Soft spots (how much, where; one over
+// their width and height, how they lean) that make our lined eyes as dark, place by place, as FFHQ's; and by kind how much of it.
+const vec3 SMUDGE_SPOTS[2] = vec3[2](vec3(0.68, 0.3222, 0.3707), vec3(0.75, 0.3539, 0.3530));
+const vec3 SMUDGE_SHAPES[2] = vec3[2](vec3(84.7, 115.0, 0.53), vec3(28.0, 60.0, 0.12));
+const vec4 SMUDGE_BY = vec4(0.0, 0.35, 1.0, 0.1);
+// The line under the eye, along the roots of the lower lashes (LOWER_LASHES: how far down at the lowest, where that is, how it bends): by
+// how it is worn (none, along the outer half, all along), how much of the skin it covers, how far down half of it is gone (mm as they are
+// seen, UNDER_MM of them the square's side), and across where it begins and where it is whole. Then a soft spot past the outer corner, where
+// it meets what the upper lid wears (as SMUDGE_SPOTS). Fitted on FFHQ's women who wear one over those of as much shadow who do not.
+const vec3 LOWER_LASHES = vec3(0.3819, 0.3723, 6.68);
+const float UNDER_MM = 560.0;
+const vec3 UNDER_COVERS = vec3(0.0, 0.58, 0.80);
+const vec3 UNDER_DOWN = vec3(1.0, 4.4, 4.8);
+const vec3 UNDER_FROM = vec3(0.40, 0.418, 0.470);
+const vec3 UNDER_WHOLE = vec3(0.34, 0.354, 0.400);
+const vec3 UNDER_CORNER = vec3(0.95, 0.3200, 0.3620);
+const vec3 UNDER_CORNER_SHAPE = vec3(62.0, 40.0, -1.0);
+// A winged line's wing, as it is seen, mm out and up of the eye's outer corner: over a straight edge (from the end of the lower lashes to
+// the tip) and under a curve that goes on from the upper lid's line (how high it is at its lowest, where that is, how it bends). And how
+// many millimetres seen there the square's side is.
+const vec4 LINER_WING = vec4(3.0, -0.5, 8.0, 3.0);
+const vec3 LINER_WING_TOP = vec3(2.55, 4.0, 0.030);
+const float LINER_WING_MM = 115.0;
 // Two random numbers 0..1 per point, without sin(): a GPU's sin() loses its precision on the hundreds of
 // cells a zone has, and the dots then cluster or vanish ("hash without sine", Dave Hoskins, MIT).
 vec2 detail_hash(vec2 p) {
@@ -238,6 +272,15 @@ float paint_band(float at, float from, float to, float wide) {
 	return clamp((to - at) / wide + 0.5, 0.0, 1.0) - clamp((from - at) / wide + 0.5, 0.0, 1.0);
 }
 
+// How far out (x) and up (y) of the eye's outer corner the skin at [param at] of the face's square is seen, mm: from 4 in to 9 out, up to
+// 7 up. The square is folded there, a millimetre seen is one of it or five; told by our own heads drawn as where on it each pixel is.
+vec2 beside_eye(vec2 at) {
+	float x = (at.x - 0.333) * 100.0;
+	float y = (at.y - 0.345) * 100.0;
+	return vec2(1.723 - y * (0.902 - y * (0.060 - 0.050 * y)) - x * (2.359 - y * (0.024 - 0.028 * y) + x * (0.243 + 0.049 * y + 0.041 * x)),
+			3.680 - y * (0.692 - y * (0.014 - 0.127 * y)) + x * (2.504 - y * (0.359 + 0.199 * y) - x * (0.020 + 0.121 * y + 0.064 * x)));
+}
+
 // How much of a soft spot is at [param at]: how much and where (spot), one over its width and its height and how it leans (shape).
 float soft_spot(vec2 at, vec3 spot, vec3 shape) {
 	vec2 off = at - spot.yz;
@@ -250,44 +293,55 @@ float soft_spot(vec2 at, vec3 spot, vec3 shape) {
 vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted) {
 	painted = 0.0;
 	vec2 at = vec2(min(uv.x, 1.0 - uv.x), uv.y);
-	if (at.x < 0.25 || abs(at.y - 0.345) > 0.075) {
+	if (at.x < 0.25 || abs(at.y - 0.35) > 0.075) {
 		return albedo;  // (nowhere near an eye)
 	}
 	uint paint = uint(face_motion.w + 0.5);
 	vec3 tint = vec3(float(paint & 31u), float((paint >> 5u) & 31u), float((paint >> 10u) & 31u)) / 31.0;
-	float shade = 0.0;
-	for (int i = 0; i < 2; i++) {
-		shade += soft_spot(at, SHADOW_SPOTS[i], SHADOW_SHAPES[i]);
-	}
+	// The roots of the upper lashes, from the inner corner to the outer one, and how far up from there to the brow.
+	float x = at.x - LASHES.x;
+	float roots = LASHES.y + x * (LASHES.w * x + LASHES.z);
+	float brow = BROW_EDGE.x + BROW_EDGE.z * (at.x - BROW_EDGE.y) * (at.x - BROW_EDGE.y);
+	float up = (roots - at.y) / (roots - brow) - SHADOW_RISES.y * max(SHADOW_RISES.x - at.x, 0.0);
 	float much = float((paint >> 15u) & 7u) / 7.0;
-	painted = 1.0 - exp(-shadow_cover * much * sqrt(much) * shade);
+	vec2 across = mix(SHADOW_ACROSS.xy, SHADOW_ACROSS.zw, much);
+	vec2 fade = mix(SHADOW_FADE.xy, SHADOW_FADE.zw, much);
+	float ground = min(SHADOW_FLOOR.w, SHADOW_FLOOR.x + SHADOW_FLOOR.y * (at.x - 0.315));
+	painted = (1.0 - exp(-shadow_cover * much)) * (1.0 - smoothstep(fade.x, fade.y, up))
+			* clamp((across.x - at.x) / (across.x - across.y), 0.0, 1.0)
+			* smoothstep(SHADOW_ENDS.x, SHADOW_ENDS.y, at.x)
+			* smoothstep(-SHADOW_FLOOR.z, SHADOW_FLOOR.z, ground - at.y)
+			* (1.0 - smoothstep(0.0, 0.012, at.y - roots) * smoothstep(SHADOW_BELOW.x, SHADOW_BELOW.y, at.x));
 	albedo = mix(albedo, tint * tint * SHADOW_WHITE, painted);
 	int kind = int((paint >> 18u) & 3u);
-	if (kind == 0) {
-		return albedo;
-	}
-	// The roots of the upper lashes, from the inner corner to the outer one.
-	float x = at.x - 0.375;
-	float roots = 0.36127 + x * (0.92 * x - 0.00207);
-	float outwards = clamp((0.413 - at.x) / 0.082, 0.0, 1.0);
+	int under = min(int((paint >> 20u) & 3u), 2);
 	float wide = max(pixel * EYE_MM.y, 0.3);
-	float high = LINER_HEIGHTS[kind] * mix(0.33, 1.0, outwards * outwards) * smoothstep(0.0, 0.2, outwards) * smoothstep(0.321, 0.333, at.x);
-	float line = paint_band((roots - at.y) * EYE_MM.y, -LINER_UNDER, high, wide) * smoothstep(0.0, LINER_FADE, outwards)
-			* smoothstep(0.321, 0.329, at.x);
-	if (kind == 3) {
-		for (int i = 0; i < 2; i++) {
-			vec2 part = (LINER_WING[i + 1].xy - LINER_WING[i].xy) * EYE_MM;
-			vec2 off = (at - LINER_WING[i].xy) * EYE_MM;
-			float along = clamp(dot(off, part) / dot(part, part), 0.0, 1.0);
-			float half_high = mix(LINER_WING[i].z, LINER_WING[i + 1].z, along);
-			line = max(line, paint_band(length(off - part * along), -half_high, half_high, wide));
+	float line = 0.0;
+	if (kind > 0) {
+		float outwards = clamp((0.413 - at.x) / 0.082, 0.0, 1.0);
+		float high = LINER_HEIGHTS[kind] * mix(LINER_INNER[kind], 1.0, kind == 1 ? outwards * outwards : outwards)
+				* smoothstep(0.0, LINER_RISES[kind], outwards) * smoothstep(0.321, 0.333, at.x);
+		line = paint_band((roots - at.y) * EYE_MM.y, -LINER_UNDER, high, wide) * smoothstep(0.0, LINER_FADE[kind], outwards)
+				* smoothstep(0.321, 0.329, at.x);
+		if (kind == 3 && abs(at.x - 0.327) < 0.025 && abs(at.y - 0.341) < 0.025) {
+			vec2 seen = beside_eye(at);
+			vec2 edge = normalize(LINER_WING.zw - LINER_WING.xy);
+			float over = dot(seen - LINER_WING.xy, vec2(-edge.y, edge.x));
+			float bend = seen.x - LINER_WING_TOP.y;
+			float beneath = LINER_WING_TOP.x + LINER_WING_TOP.z * bend * bend - seen.y;
+			line = max(line, clamp(min(min(over, beneath), LINER_WING.z - seen.x) / max(pixel * LINER_WING_MM, 0.3) + 0.5, 0.0, 1.0));
 		}
+		float smudge = soft_spot(at, SMUDGE_SPOTS[0], SMUDGE_SHAPES[0]) + soft_spot(at, SMUDGE_SPOTS[1], SMUDGE_SHAPES[1]);
+		line = 1.0 - (1.0 - line * liner_cover * LINER_COVERS[kind]) * exp(-SMUDGE_BY[kind] * smudge);
 	}
-	float smudge = 0.0;
-	for (int i = 0; i < 4; i++) {
-		smudge += soft_spot(at, SMUDGE_SPOTS[i], SMUDGE_SHAPES[i]);
+	if (under > 0) {
+		float side = LOWER_LASHES.z * (at.x - LOWER_LASHES.y);
+		float down = (at.y - LOWER_LASHES.x + side * side * side * side) * UNDER_MM;
+		float gone = max(down, 0.0) / UNDER_DOWN[under];
+		float ends = clamp((UNDER_FROM[under] - at.x) / (UNDER_FROM[under] - UNDER_WHOLE[under]), 0.0, 1.0);
+		float smudge = UNDER_COVERS[under] * ends * exp(-0.69 * gone * gone) * smoothstep(-1.0, 0.0, down) * smoothstep(0.366, 0.372, at.y);
+		line = 1.0 - (1.0 - line) * (1.0 - smudge) * exp(-soft_spot(at, UNDER_CORNER, UNDER_CORNER_SHAPE));
 	}
-	line = 1.0 - (1.0 - line * liner_cover * LINER_COVERS[kind]) * exp(-SMUDGE_BY[kind] * smudge);
 	painted = max(painted, line);
 	return mix(albedo, liner_colour, line);
 }
@@ -332,6 +386,9 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 	lips = clamp(1.0 - region.a * 2.0, 0.0, 1.0);
 	albedo *= mix(vec3(1.0), PORES_TINT, skin_details_pores(lips));
 	if (lips > 0.0) {
+		vec3 tone = clamp((vec3(melanin) - LIP_TONES.xyz) / (LIP_TONES.yzw - LIP_TONES.xyz), 0.0, 1.0);
+		vec3 own_lips = mix(mix(mix(LIP_OWN[0], LIP_OWN[1], tone.x), LIP_OWN[2], tone.y), LIP_OWN[3], tone.z);
+		albedo *= exp(lips * (own_lips.x * vec3(0.73, -0.27, -0.27) - own_lips.y * vec3(0.0, 0.0, 1.0) + own_lips.z));
 		// A colour worn over them, whoever wears it.
 		albedo = mix(albedo, lip_paint.rgb, lips * lip_paint.a);
 		// Their lines, a little darker in the hollow of each.

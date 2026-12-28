@@ -46,11 +46,21 @@ const TONE_OVER: float = 0.08
 const EUMELANIN_WORN: Array[Vector2] = [Vector2(0.0, 0.12), Vector2(0.1, 0.2), Vector2(0.2, 0.33), Vector2(0.3, 0.46), Vector2(0.4, 0.55),
 	Vector2(0.5, 0.67), Vector2(0.6, 0.75), Vector2(0.7, 0.85), Vector2(0.8, 0.93), Vector2(0.85, 0.98), Vector2(0.9, 1.0), Vector2(1.0, 1.0)]
 const PHEOMELANIN_WORN: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(0.12, 0.0), Vector2(0.25, 0.2), Vector2(0.5, 0.45), Vector2(1.0, 1.0)]
-## The same of the grey: hair read half grey is, on the photos, as light over the skin as ours at 0.3 of it. And the odds of grey hair the
-## network's other reading gives (PhotoTraits', learnt on photos), from none is drawn to all that is read: of nine photos read grey past
-## 0.3, the five whose people are grey have 0.88 to 0.99, the four who are not, cropped or fair under a cold light, 0.47 to 0.82.
+## The same of the grey: hair read half grey is, on the photos, as light over the skin as ours at 0.3 of it.
 const GREY_WORN: float = 0.6
-const GREY_ODDS := Vector2(0.75, 0.9)
+## What tells grey hair from fair, cropped or coldly lit hair (greying): so much for anyone, by the odds of it the network's other reading
+## gives (PhotoTraits', learnt on photos: their logarithm against the contrary's), by how grey this one reads it, and by each ten years
+## past 40. And how likely it is to be grey for none of it to be drawn, and all that is read. On 102 doubtful photos told by eye
+## (2026-12-28), 70 % of the grey heads are drawn grey, 44 % of those half way and 14 % of the others; 47, 11 and 16 % by the odds alone,
+## whatever the age (a white beard and its hair came out brown).
+const GREY_LAW := Vector4(-3.672, 1.009, 3.777, 1.361)
+const GREY_SHOWS := Vector2(0.2, 0.6)
+## How grey a beard is: so much for anyone, by each ten years past 45, by how light its darker part is over the skin and how much bluer
+## its lighter part (PhotoAppearance.beard_over_skin). And by the years alone, where none is worn. A beard turns some eight years
+## before its hair: of 160 bearded men told by eye (2026-12-28), half of it is white on 40 % of those of 45 to 50, half of the
+## hair on 4 %. Whether half of it is, this tells right for nine in ten of them.
+const BEARD_GREY_LAW := Vector4(-0.472, 1.368, 0.541, 0.775)
+const BEARD_GREY_AT_AGE := Vector2(-1.163, 1.702)
 ## How much lighter hair looks over the skin (as a logarithm) with a unit more of grey, and with a unit less of eumelanin (our heads drawn
 ## in the creator with each, the usual part of their ranges). And the grey from which hair is as light as its grey: a doubtful one is not
 ## added to for the light of a blond's (she came out white).
@@ -84,10 +94,22 @@ const TIED_WAYS: Array[int] = [HairCut.Tie.BUN, HairCut.Tie.PONYTAIL]
 const TIED_CUT: Dictionary = {&"length": 0.7, &"sides": 1.0, &"fringe": 0.0}
 ## The hairs that escape from it, too thin for the network to tell: some do from nearly every tied head of hair.
 const TIED_FLYAWAYS: float = 0.5
+## A beard's length read (x) and worn (y): it says 14 mm of one of 8, 30 of one of 17, 44 of one of 28 and is right about short ones (160
+## bearded men of FFHQ, their beards told by eye, 2026-12-28: as worn here off by a third, by 43 % as read).
+const BEARD_LENGTH_WORN: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(0.145, 0.145), Vector2(0.24, 0.19), Vector2(0.35, 0.267),
+	Vector2(0.42, 0.31), Vector2(0.52, 0.425), Vector2(0.64, 0.57), Vector2(1.0, 0.95)]
+## How likely the cheeks of a man who wears more than a stubble are bare (1, the sideburns PhotoTraits tells, as the logarithm of their
+## odds, the cheeks read), and how likely he wears a moustache alone (1, the beard PhotoTraits tells, the same way, the chin read), as the
+## logarithm of the odds. By the cheeks read alone (under WORN) six goatees out of ten were full beards; so, three are, and one full beard
+## in twenty a goatee (the same 160 men; fitted on 80 of them, it was right about 86 % and 96 % of the others).
+const BARE_CHEEKS := Vector3(-0.96, -2.83, -4.28)
+const MOUSTACHE_ALONE := Vector3(2.13, -3.97, -8.2)
 ## A beard's density, which it does not tell (0.00 of its spread on renders); a stubble's is the catalogue's.
-const BEARD_DENSITY: float = 0.6
-## A zone of the face a beard covers less than this is bare.
+const BEARD_DENSITY: float = 0.85
+## A zone of the face a beard covers less than this is bare: from the first of BARE_UNDER on it wears some of what is read, all of it from
+## the second. (Drawn as it was read, a shaven man had a few white hairs on his chin.)
 const WORN: float = 0.25
+const BARE_UNDER := Vector2(0.15, 0.35)
 ## The partings of a mirror image.
 const MIRRORED: Dictionary = {HairCut.Part.LEFT: HairCut.Part.RIGHT, HairCut.Part.RIGHT: HairCut.Part.LEFT}
 
@@ -128,6 +150,11 @@ static func _named(names: Array[StringName], values: PackedFloat32Array, at: int
 
 static func _odds(value: float) -> float:
 	return 1.0 / (1.0 + exp(-value))
+
+
+static func _logit(odds: float) -> float:
+	var likely: float = clampf(odds, 0.01, 0.99)
+	return log(likely / (1.0 - likely))
 
 
 static func _shares(values: PackedFloat32Array) -> PackedFloat32Array:
@@ -201,14 +228,24 @@ static func likeliest(odds: PackedFloat32Array) -> int:
 	return best
 
 
-## The beard [param read] tells on a man: { "slot": the catalogue's style it starts from (CharacterAppearance.beard, 0 for none), "cut":
-## BeardCut, null for none }.
-static func beard_of(read: Dictionary) -> Dictionary:
+## The beard [param read] tells on a man of whom PhotoTraits tells [param traits] ({}: nothing): { "slot": the catalogue's style it starts
+## from (CharacterAppearance.beard, 0 for none), "cut": BeardCut, null for none }.
+static func beard_of(read: Dictionary, traits: Dictionary = {}) -> Dictionary:
 	if float(read["beard"]) < 0.5:
 		return {"slot": 0, "cut": null}
 	var cut := BeardCut.new()
 	for setting: StringName in read["beard_cut"]:
 		cut.set(setting, read["beard_cut"][setting])
+	if not traits.is_empty() and not cut.is_stubble():
+		if BARE_CHEEKS.x + BARE_CHEEKS.y * _logit(float(traits["sideburns"])) + BARE_CHEEKS.z * cut.cheeks > 0.0:
+			cut.cheeks = 0.0
+			cut.neck = 0.0
+		if MOUSTACHE_ALONE.x + MOUSTACHE_ALONE.y * _logit(float(traits["beard"])) + MOUSTACHE_ALONE.z * cut.chin > 0.0:
+			for zone: StringName in [&"chin", &"cheeks", &"neck", &"connect"]:
+				cut.set(zone, 0.0)
+	for zone: StringName in [&"moustache", &"chin", &"cheeks", &"neck"]:
+		cut.set(zone, float(cut.get(zone)) * smoothstep(BARE_UNDER.x, BARE_UNDER.y, float(cut.get(zone))))
+	cut.length = _worn(BEARD_LENGTH_WORN, cut.length)
 	cut.density = BEARD_DENSITY
 	var id: String = "full"
 	if cut.is_stubble():
@@ -221,15 +258,32 @@ static func beard_of(read: Dictionary) -> Dictionary:
 	return {"slot": CharacterAppearance.slot_of("beard", id), "cut": cut}
 
 
-## The colours [param read] tells: { field of CharacterAppearance: value }, on hair as likely grey as [param grey] and on
-## someone of the origins [param groups] (PhotoTraits' odds).
-static func colours_of(read: Dictionary, grey: float = 1.0, groups := PackedFloat32Array()) -> Dictionary:
+## How likely the hair is grey, 0..1, read [param read] grey, on someone of [param years] whose grey hair PhotoTraits gives the odds
+## [param odds] (GREY_LAW).
+static func greying(read: float, odds: float, years: float) -> float:
+	var likely: float = clampf(odds, 0.001, 0.999)
+	return _odds(GREY_LAW.x + GREY_LAW.y * log(likely / (1.0 - likely)) + GREY_LAW.z * read + GREY_LAW.w * (years - 40.0) / 10.0)
+
+
+## How grey the beard of a man of [param years] is, 0..1, which looks [param over] over his skin (PhotoAppearance.beard_over_skin's; NAN:
+## he wears none, or it was not read).
+static func beard_grey(years: float, over := Vector2(NAN, NAN)) -> float:
+	var decades: float = (years - 45.0) / 10.0
+	if is_nan(over.x) or is_nan(over.y):
+		return _odds(BEARD_GREY_AT_AGE.x + BEARD_GREY_AT_AGE.y * decades)
+	return _odds(BEARD_GREY_LAW.x + BEARD_GREY_LAW.y * decades + BEARD_GREY_LAW.z * over.x + BEARD_GREY_LAW.w * over.y)
+
+
+## The colours [param read] tells: { field of CharacterAppearance: value }, on someone of [param years] whose hair is as likely grey as
+## [param grey] and whose origins are [param groups] (PhotoTraits' odds).
+static func colours_of(read: Dictionary, grey: float = 1.0, groups := PackedFloat32Array(), years: float = 40.0) -> Dictionary:
 	var told: Dictionary = read["colours"]
+	var told_grey: float = float(told[&"hair_grey"])
 	return {
 		&"skin_tone": _tone(float(told[&"skin_tone"]), groups),
 		&"hair_eumelanin": _worn(EUMELANIN_WORN, told[&"hair_eumelanin"]),
 		&"hair_pheomelanin": _worn(PHEOMELANIN_WORN, told[&"hair_pheomelanin"]),
-		&"hair_grey": GREY_WORN * float(told[&"hair_grey"]) * smoothstep(GREY_ODDS.x, GREY_ODDS.y, grey),
+		&"hair_grey": GREY_WORN * told_grey * smoothstep(GREY_SHOWS.x, GREY_SHOWS.y, greying(told_grey, grey, years)),
 	}
 
 

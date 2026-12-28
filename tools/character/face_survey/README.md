@@ -63,7 +63,8 @@ cd ~/datasets/ffhq
    photos). The picture's own tone curve deepens it: a man's forehead varies as a studio's does once drawn without it
    (`TONE_MAPPER_LINEAR`), by half as much again with it, as on any camera's photo.
    `skin_hue.py`: what of a photo's skin colour is its lamp's (the white of the eyes tells): `PhotoAppearance.SKIN_LAW`; with `--studio`,
-   how much redder and more golden our skins are than the same people's: `CharacterAppearance.SKIN_RED` and `SKIN_OF_KIN`.
+   how much redder and more golden our skins are than the same people's: `CharacterAppearance.SKIN_RED` and `SKIN_OF_KIN`. (Ava-256's photos
+   are linear and in their sensor's colours: `developed()` makes ordinary pictures of them. Read as they are, they are greenish and dark.)
    `lines_stats.py`, `lines_train.py` and `lines_law.py`: the lines of a face. The first counts and measures those traced by hand on 601
    photos (FFHQ-Wrinkle), what the layouts of `../skin_detail/make_face_lines.py` are drawn from; the second learns to trace them on any
    photo (81 % of the strokes of photos held out, 86 % of its own being true) and traces FFHQ's adults; the third turns that ink, by way
@@ -214,7 +215,8 @@ A random person (`CharacterAppearance.random`, drawn by `RandomLook`) is people'
   of a group with p >= 0.7, no glasses, head turned < 25 deg -> `<origin>.json` / `.tsv` (sex, age, smile).
 - **The eyes' colours**: `eye_family.py read --count` then `people` (its doc) read adults' irises origin by origin, as the game reads a
   photo's, and tell which of ours each is nearest: `RandomLook.PALE_CHANCE`, `BROWNS_WORN` and `PALES_WORN`. Its `fit` sets how a
-  photo's eyes are told brown, hazel or blue (`PhotoAppearance.EYE_FAMILY_LAW`), on irises told by eye.
+  photo's eyes are told brown, hazel or blue (`PhotoAppearance.EYE_FAMILY_LAW`), on irises told by eye, each seen under other lamps too: by a
+  law that knew the photo's own alone, one to three people in ten had other eyes under another lamp.
 - **The hair's colours**: how dark and how red people's hair is (`RandomLook.DARK_WOMAN`, `DARK_MAN`, `DARK_ELSEWHERE`,
   `RED_OF_FAIR`) is what the photos' network reads on FFHQ's (`measure_photos.tscn`, its "estimate"), as the game wears it. The
   colour those pigments are drawn in (`CharacterAppearance.pigment_colour`) is set by `hair_hue.py`: hair's hue over the skin
@@ -269,9 +271,7 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
 
 5. What `FaceFromPhoto` reads against tables of our own renders must be measured again when the renders change (the
    skin's or the creator's light, the brows' assets, the lips' shading): the eyebrows' styles, shades, densities and thicknesses
-   (`PhotoBrows.STYLE_MASS_*`, `STYLE_DEPTH_*`, `SHADE_*`, `DENSITY_SHARE`, `THICK_*`: the commands are in `photo_brows.gd`), the
-   eyes' make-up (`PhotoMakeup.LINES_READ`, `STEPS_READ`, `STRENGTH`, `HUES_DRAWN`: bare women with `--sweep=eye_liner:0,1,2,3`,
-   `eye_shadow:3,5,7` and `shadow_colour:0,...,7`, read by `lids_measure.py`'s `lids()`) and the lips' colours
+   (`PhotoBrows.STYLE_MASS_*`, `STYLE_DEPTH_*`, `SHADE_*`, `DENSITY_SHARE`, `THICK_*`: the commands are in `photo_brows.gd`) and the lips' colours
    (`PhotoAppearance.LIPS_DRAWN`: `photo_pairs.tscn --plain="t20:1:30:2;t85:1:30:0" --set=<skin_tone 0.2 and 0.85> --bare
    --front --sweep=lip_colour:0,1,...,15`, then `measure_photos.tscn` on the fronts and, per colour, the lips over the cheek as
    `PhotoAppearance.lips_over_skin` gives them). `LIPS_BARE` is the same measure on photos of bare lips, by skin tone (300 of
@@ -301,6 +301,11 @@ front is a short cut's), and no label of FFHQ's says it. `ties_by_eye.json` is t
 They were chosen among those whose hair reads short. Of 157 women taken at random (2026-12-26: 29 tied, 110 loose and long, 18 short) it
 took one in eight of the others for tied, and `PhotoLook.tied()` weighs how much hair the photo shows with it: one in twenty now, for
 three in a hundred fewer of the tied. (Laying a tied cut and a loose one on the photo, and keeping the nearer, told no better than that.)
+
+What it learnt of beards on our own characters is put right by photos: `measure_beards.tscn` reads them, and 160 bearded men of FFHQ were told by
+eye (2026-12-28), how long their beard is, whether their cheeks are bare and whether they wear a moustache alone. It says 14 mm of a
+beard of 8 and 44 of one of 28 (`PhotoLook.BEARD_LENGTH_WORN`), and gave a full beard to six goatees in ten: the sideburns that `PhotoTraits`,
+which learnt on photos, tells say it better (`BARE_CHEEKS`, `MOUSTACHE_ALONE`: fitted on 80 of them, right for 86 and 96 in 100 of the others).
 
 Learn it again when what it reads changes: the cuts' or the beards' shape (`HairGroom`, `BeardGroom`), a setting added to
 `PhotoLook`'s lists, the creator's light. Our pictures come from `RandomLook`, half of them further than people wear.
@@ -360,6 +365,36 @@ marks marks $DAY/after/photos --told=$DAY/told/told_photos.f32; marks people $DA
 (Learnt again over fits made with the moves it wrote, it adds to them what is still left.) `outline_over.tscn` then measures how much
 further a smile brings the cheeks' edge, which no landmark shows: `PhotoOutline.CHEEKS_SMILING`.
 
+### The lines, the dimple and the make-up a photo shows: the third network
+
+`face_lines.onnx` (`FaceDetectNative.Lines`, read by `PhotoLines` and `PhotoMakeup`) is three small networks in one file: how deep the lines
+of each zone of a face are, at rest; what dimple its chin has, how deep and how high; what its eyes wear. What each learns from, and why, is
+the comment of `lines_read.py` and of `makeup_read.py`; what was told by eye, `chins_told.json` and `eyes_told.json` (FFHQ's numbers alone).
+
+```bash
+DAY=$HOME/datasets/<day>; SURVEY=tools/character/face_survey; TORCH=$HOME/datasets/ffhq/.torch/bin/python    # (from the repository's root)
+LABELS=<look_crops.py's labels.npz>; FFHQ=<FFHQ's photos>; NET=<weights/mobilenet_v3_large_v2.pth>
+.venv/bin/python $SURVEY/lines_read.py targets <lines_train.py's people.npz> $LABELS <lines_law.py's ours.npz> <adults_lm.npz> $DAY/targets.npz
+.venv/bin/python $SURVEY/lines_read.py crops $LABELS $FFHQ $DAY/targets.npz $DAY/faces.npy                  # 14 GB
+.venv/bin/python $SURVEY/lines_read.py chins $LABELS $FFHQ $DAY/chins.npz
+.venv/bin/python $SURVEY/makeup_read.py crops $LABELS $FFHQ $DAY/eyes.npz
+$TORCH $SURVEY/lines_read.py learn-lines $DAY/targets.npz $DAY/faces.npy $NET $DAY/lines.pt
+$TORCH $SURVEY/lines_read.py learn-chins $DAY/chins.npz $NET $DAY/chin.pt
+$TORCH $SURVEY/makeup_read.py learn $DAY/eyes.npz $NET $DAY/eyes.pt --told $SURVEY/eyes_told.json
+PYTHONPATH=$HOME/datasets/ffhq/.onnx/lib/python3.12/site-packages \
+    $TORCH $SURVEY/lines_read.py export $DAY/lines.pt $DAY/chin.pt $DAY/eyes.pt $DAY/face_lines.onnx         # (then its check)
+cp $DAY/face_lines.onnx assets/_universe/characters/human/face_models/
+```
+
+What it is worth (2026-12-28), on photos it never saw. The lines go with those traced at 0.85 on the forehead, 0.80 beside the mouth, 0.73 at
+the eyes' corners, 0.35 where people have few (cheeks, lips): by the age alone everybody of forty had the same ones. A plain dimple is seen
+87 times in 100 and one that is not there 3 in 100; its kind is right 72 times in 100, its height 2.9 mm off. Of 384 women's eyes told by
+eye, a line or none is right for 86 in 100, a shadow or none for 83, and none of 145 bare pairs was given a full line; the colour of
+a shadow is right for four in ten only, the others taking one next to it.
+
+Learn it again when the lines are drawn otherwise (`../skin_detail/make_face_lines.py`, `skin_details_lines`), the dimple
+(`human_skin_cleft.gdshaderinc`: `cleft_measure.py` first) or the make-up (`makeup_read.py law` then prints `PhotoMakeup`'s constants).
+
 ### Is it that person?
 
 `photo_likeness.tscn` makes characters from a list of photos as the creator does -- from the photo alone, then drawn, looked at and
@@ -400,15 +435,15 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   them 0.45. Before `human_mouth.gdshader`, ours were 2 all along the row, the tongue 1.07 and the red of a sweet. Beside a dark
   skin the photos' teeth are 2.1 times as light as the cheek and the tongue 1.2 times (ours were 3.8 and 2.9).
 
-- **What made-up eyes show**: `lids_measure.py photos` reads the lids of 2 818 of FFHQ's women at fifteen places against their
-  skin, `lids_measure.py law` prints what `PhotoMakeup` reads a photo's make-up with: how much of it, in units of what the
-  made-up ones wear on average, and of which colour. On our faces, drawn and read the same way (2026-12-26), a mascara alone reads
-  as 0.24, with a thin line 0.71, with a full one 1.01, three steps of `eye_shadow` more as 0.23 more. A liner's thickness is not
-  told by a photo of a face: 1.27 mm of dark along the lashes of made-up eyes, 1.20 along bare ones.
-  Two lights pass for make-up (2026-12-27). A blue one on the eyes, for a blue shadow: the white of the eyes shows it, and what
-  it does to the lids is taken off. Shade, for a dark one: of 20 pairs of eyes the network hesitated about (odds of 0.5 to 0.85)
-  whose lids read dark, 18 were bare and in the shade. So how much is worn is told from what eyes it is as sure of wear on average
-  (`lids_measure.py odds`, then `sure`: `PhotoMakeup.BY_SURE`).
+- **What made-up eyes show**: neither how dark the lashes are nor how wide. A bare eye's are as black as a line drawn along them, and
+  two millimetres of them; the shade of an eye set deep passes for a dark shadow, a blue light for a blue one. Measured so, 13 women of 34 who
+  wore no line were given one (2026-12-28). A network shown both eyes tells it instead (`makeup_read.py`, above). `lids_measure.py photos` reads
+  the lids of FFHQ's women, made up and bare, against their skin and `lids_measure.py law` prints what `PhotoMakeup` tells the colour of
+  a shadow by: the hue the lids would have bare, by the skin's lightness, the origin and the light that the white of the eyes shows.
+- **What the lips show**: how red bare lips are over the cheeks depends on who wears them (ln r/g: European men 0.42, women 0.46, East Asian 0.49
+  to 0.71, Indian 0.27 to 0.42, Black 0.04 to 0.19: FFHQ's medians): `LIP_TONES` and `LIP_OWN` of `human_skin_detail.gdshaderinc`. A
+  lipstick's shine is the lower lip's brightest 2, 5 and 0.5 % over its middle (`lip_paint_shine` and `lip_paint_roughness` of
+  `human_skin.gdshader`).
 - **Where it lies**: `eye_field.py photos` (450 women made up, 450 bare). The mean of the ones less that of the others is no shadow:
   it is the line, the lashes and the shadow at once, darkest at the eye's outer corner, and a shadow painted by it was three times
   too dark there. Told apart face by face -- what goes with the light of the lid's middle, what with the lashes' line -- the shadow
@@ -459,7 +494,10 @@ darkness).
 How a brow starts was hidden by a mean. No two start at the same place, so that all of them together seem to come in over a
 third of their length, and ours were grown so: each head faded out in a wisp by the nose. One by one, FFHQ's go from a fifth of
 their darkness to four fifths in 7.5 mm (645 women's) and 8.5 (720 men's), one in five in less than 3; ours took 10 to 12,
-and now take 7 and 8.
+then 7 and 8. Which was not all: a brow that comes in as fast as people's still began by a square end, for its first hairs are as many as
+the others from where they start. Over the middle of the brow's darkness, 440 of FFHQ's faces are at nine tenths 17.5 mm out from the middle of
+the face, ours were at 10.5 on men. `BROW_HEAD` (`human_hair_strands.gdshaderinc`) thins the first quarter; chosen by eye on thirty people beside
+their studio photo, for the shade of the eye's socket is in every measure of a brow's head.
 
 Every table of `PhotoBrows`, the styles people wear (`hair_stats.json`) and `RandomLook`'s brows are to be made again after such
 changes of the brows' shape, in that order.

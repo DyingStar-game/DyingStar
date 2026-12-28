@@ -54,6 +54,10 @@ const RED_TAIL: float = 0.4
 const GREY_MAN := Vector4(52.6, 6.7, 107.0, 0.41)
 const GREY_WOMAN := Vector4(57.0, 11.0, 140.0, 0.33)
 const GREY_PACE: float = 0.32
+## How many years before a man's hair his beard turns (x) and after it the eyebrows do (y), each give or take z (one standard deviation).
+## Of 160 bearded men told by eye (FFHQ), half of the beard is white on 40 % of those of 45 to 50 and half of the hair on 4 %; of 60 men
+## with greying hair, of 45 to 85, 8 have white eyebrows and 10 a few white hairs in them, and of as many women hardly one.
+const GREY_ELSEWHERE := Vector3(8.0, 20.0, 4.0)
 ## How often a random head wears a fringe: the chance of one per unit of its family's fringe (hair_stats.json), x, and the share
 ## of the fringes that come down to the brows, y. The family's number is a mean over heads with a fringe and heads without, and
 ## HairGroom cuts a fringe from 0.02: worn as drawn, nine random women in ten had a short fringe, a third of them hair down to
@@ -127,11 +131,20 @@ const LIPS_DARK: Array[float] = [3.0, 1.0, 0.2, 0.2, 0.15, 0.6, 1.0, 1.0, 1.2, 1
 
 ## Women whose eyes are made up: the share at the first age and at the last of those with bare lips and of those with a colour on
 ## them. Half of FFHQ's together (0.89 up to 40, 0.71 at 52, 0.51 at 62, 0.29 past 70), and as there seldom one without the other:
-## 0.94 of its painted lips go with made-up eyes, 0.63 of its bare ones (13 000 women of 18 to 40). How far they differ in how
-## much, the usual amount being 1, and how many of the lines drawn along the lashes go on past the eye in a wing.
+## 0.94 of its painted lips go with made-up eyes, 0.63 of its bare ones (13 000 women of 18 to 40).
 const EYES_WORN: Array = [45.0, 75.0, [0.2, 0.85], [0.12, 0.7]]
-const SHADOW_SPREAD: float = 0.6
-const WINGED_CHANCE: float = 0.12
+## What those eyes wear besides a mascara, in shares, as PhotoMakeup's network tells it of 6 000 of FFHQ's made-up women: along the upper
+## lashes nothing, a thin line, a full one, one going on past the eye, up to LINED_YEARS.x and from LINED_YEARS.y on; then, by that line,
+## nothing under the eyes, a line under their outer half, one all along; and bare lids, a light shadow, a medium one, a heavy one (less
+## those that only shine, a third of the light ones, which are not drawn).
+const LINED_YEARS := Vector2(22.0, 50.0)
+const LINED: Array = [[0.22, 0.35, 0.26, 0.17], [0.36, 0.42, 0.18, 0.04]]
+const UNDER_LINED: Array = [[0.9, 0.08, 0.02], [0.72, 0.23, 0.05], [0.45, 0.41, 0.14], [0.72, 0.23, 0.05]]
+const SHADED: Array = [[0.89, 0.07, 0.02, 0.02], [0.73, 0.14, 0.09, 0.04], [0.52, 0.18, 0.2, 0.1], [0.58, 0.17, 0.17, 0.08]]
+## How many steps of CharacterAppearance.eye_shadow each of those is, how far they differ, and how often each of its colours is worn.
+const SHADES: Array[float] = [0.0, 2.2, 5.1, 7.0]
+const SHADE_SPREAD: float = 0.8
+const SHADOWS_WORN: Array[float] = [0.11, 0.24, 0.18, 0.11, 0.08, 0.14, 0.09, 0.05]
 ## How far the foundation and the blusher that go with them differ from one to the next, over the usual ones (PhotoMakeup.skin_with).
 const SKIN_MAKEUP_SPREAD: float = 0.5
 
@@ -141,7 +154,13 @@ const EAR_KEYS: Array[String] = ["Ear_Length", "Ear_Height", "Ears_Lobe", "Ears_
 const EARS_SPREAD: float = 0.35
 const EARS_LIMIT: float = 0.9
 
-## Sliders the draw among the body's sliders leaves alone: a cleft chin is a choice, not a draw; the asymmetry comes with
+## How many women (x) and men (y) have a dimple in the chin, faint or plain: of 16,103 of FFHQ's adults without a beard, 0.7 women in
+## 100 and 2.5 men have a plain one, 1.8 and 4.5 a faint one (tools/character/face_survey/chins_told.json). Then how deep, from the lowest
+## (x) to the deepest (y), most of them near the lowest (z: the power of a uniform draw).
+const DIMPLED_CHIN := Vector2(0.025, 0.07)
+const DIMPLED_DEEP := Vector3(0.2, 1.0, 1.7)
+
+## Sliders the draw among the body's sliders leaves alone: a cleft chin is DIMPLED_CHIN's; the asymmetry comes with
 ## the face (FacePopulation's uneven shapes); and the skull's bumps, which a head of hair -- one rigid mesh carried by an
 ## affine fit (HairStrands.fit) -- cannot follow.
 const LEFT_ALONE: Array[String] = ["Generic_Assymetry", "Chin_ChinCleft", "Mouth_NoTeeth", "Head_TopScalpPotrusion",
@@ -237,6 +256,7 @@ static func draw(seed_value: int, age: float = -1.0) -> CharacterAppearance:
 	_draw_eye_makeup(a, Numbers.new(seed_value, "eye make-up"))
 	_draw_skin_makeup(a, Numbers.new(seed_value, "foundation"))
 	_draw_face(a, Numbers.new(seed_value, "face"))
+	_draw_chin(a, Numbers.new(seed_value, "chin"))
 	_draw_ears(a, Numbers.new(seed_value, "ears"))
 	_draw_body(a, Numbers.new(seed_value, "body"))
 	_draw_skin(a, Numbers.new(seed_value, "skin"))
@@ -282,8 +302,12 @@ static func _draw_colours(a: CharacterAppearance, origin: int, d: Numbers) -> vo
 	a.hair_eumelanin = d.of_people(DARK_ELSEWHERE if not european else DARK_WOMAN if a.is_female() else DARK_MAN)
 	a.hair_pheomelanin = minf((RED_OF_DARK + RED_OF_FAIR * (1.0 - a.hair_eumelanin)) * (pow(1.0 - d.unit(), -RED_TAIL) - 1.0), 1.0)
 	var greys: Vector4 = GREY_WOMAN if a.is_female() else GREY_MAN
-	var since: float = maxf(a.years() - greys.x - greys.y * d.bell(-3.0, 3.0), 0.0)
-	a.hair_grey = clampf(pow(since / greys.z, greys.w) * exp(GREY_PACE * d.bell(-3.0, 3.0)), 0.0, 1.0)
+	var since: float = a.years() - greys.x - greys.y * d.bell(-3.0, 3.0)
+	var pace: float = exp(GREY_PACE * d.bell(-3.0, 3.0))
+	var grey := func(years: float) -> float: return clampf(pow(maxf(years, 0.0) / greys.z, greys.w) * pace, 0.0, 1.0)
+	a.hair_grey = grey.call(since)
+	a.beard_grey = a.hair_grey if a.is_female() else grey.call(since + GREY_ELSEWHERE.x + GREY_ELSEWHERE.z * d.bell(-3.0, 3.0))
+	a.brow_grey = grey.call(since - GREY_ELSEWHERE.y + GREY_ELSEWHERE.z * d.bell(-3.0, 3.0))
 
 
 ## Brown eyes of some kind, or those of another colour, as often as people of [param origin] have them.
@@ -461,7 +485,7 @@ static func _draw_lips(a: CharacterAppearance, d: Numbers) -> void:
 	a.lip_colour = 1 + d.pick(often)
 
 
-## Bare eyes, or a mascara and as much shadow and line as the photos of made-up women have (EYES_WORN). Men wear none.
+## Bare eyes, or a mascara and what the photos of made-up women have with it (EYES_WORN). Men wear none.
 static func _draw_eye_makeup(a: CharacterAppearance, d: Numbers) -> void:
 	if not a.is_female():
 		return
@@ -470,11 +494,16 @@ static func _draw_eye_makeup(a: CharacterAppearance, d: Numbers) -> void:
 	if not d.chance(lerpf(EYES_WORN[2][painted], EYES_WORN[3][painted], at)):
 		return
 	a.eyelashes = CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
-	var much: float = 1.0 + SHADOW_SPREAD * d.normal()
-	a.shadow_colour = d.pick(PhotoMakeup.OFTEN)
-	var drawn: Vector2i = PhotoMakeup.lined_and_shaded(much, a.shadow_colour, d.chance(WINGED_CHANCE))
-	a.eye_liner = drawn.x
-	a.eye_shadow = drawn.y
+	var older: float = clampf(inverse_lerp(LINED_YEARS.x, LINED_YEARS.y, a.years()), 0.0, 1.0)
+	var lined: Array = []
+	for k in CharacterAppearance.LINER_NAMES.size():
+		lined.append(lerpf(LINED[0][k], LINED[1][k], older))
+	a.eye_liner = d.pick(lined)
+	a.eye_under = d.pick(UNDER_LINED[a.eye_liner])
+	var shade: int = d.pick(SHADED[a.eye_liner])
+	if shade > 0:
+		a.eye_shadow = clampi(roundi(SHADES[shade] + SHADE_SPREAD * d.normal()), 1, CharacterAppearance.EYE_SHADOW_MOST)
+		a.shadow_colour = d.pick(SHADOWS_WORN)
 
 
 ## The foundation and the blusher that go with made-up eyes and painted lips, more or less of each.
@@ -490,6 +519,13 @@ static func _draw_face(a: CharacterAppearance, d: Numbers) -> void:
 	var face: Dictionary = FacePopulation.face(a.origins, a.macros["gender"], a.years(), d.normal)
 	for key: String in face:
 		a.modifiers[CharacterAppearance.modifier_id(key)] = face[key]
+
+
+## The dimple of a chin, on who has one: its shape and its place are the skin's seed's.
+static func _draw_chin(a: CharacterAppearance, d: Numbers) -> void:
+	if d.chance(DIMPLED_CHIN.x if a.is_female() else DIMPLED_CHIN.y):
+		a.modifiers[CharacterAppearance.modifier_id(CharacterAppearance.CHIN_CLEFT)] = lerpf(DIMPLED_DEEP.x, DIMPLED_DEEP.y,
+				pow(d.unit(), DIMPLED_DEEP.z))
 
 
 static func _draw_ears(a: CharacterAppearance, d: Numbers) -> void:

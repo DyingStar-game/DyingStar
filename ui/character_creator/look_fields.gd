@@ -20,7 +20,7 @@ const FLAME_TAB: String = "flame"
 const SKIN_PROPS: Array = ["skin_tone", "skin_warmth", "skin_rose", "freckles", "moles", "wrinkles", "redness", "eye_bags", "unevenness",
 	"dimples", "blemishes", "vessels", "scars", "pores", "skin_seed", "foundation", "blush", "lip_colour"]
 ## The make-up of the eyes: colours of the skin too, but set beside the eyes' own.
-const EYE_PROPS: Array = ["eye_colour", "eye_shadow", "shadow_colour", "eye_liner", "eyelashes"]
+const EYE_PROPS: Array = ["eye_colour", "eye_shadow", "shadow_colour", "eye_liner", "eye_under", "eyelashes"]
 const HAIR_COLOUR_PROPS: Array = ["hair_eumelanin", "hair_pheomelanin", "hair_grey"]
 const CUT_FIELDS: Array = ["length", "sides", "volume", "curl", "density", "fringe", "recession", "crown_bald", "low_line",
 	"flyaways", "part", "tie"]
@@ -72,7 +72,8 @@ static func menu_keys(tab: StringName, subtab: StringName) -> Array:
 			keys.append("beard_style")
 			for f: String in BEARD_FIELDS:
 				keys.append("beard_cut:" + f)
-			keys.append_array(["prop:eyebrows", "prop:brow_shade", "prop:brow_density", "prop:brow_thickness"])
+			keys.append_array(["prop:beard_grey", "prop:eyebrows", "prop:brow_shade", "prop:brow_grey", "prop:brow_density",
+					"prop:brow_thickness"])
 		&"eyes":
 			for p: String in EYE_PROPS:
 				keys.append("prop:" + p)
@@ -173,11 +174,9 @@ static func copy(from: CharacterAppearance, to: CharacterAppearance, key: String
 		"hair_style":
 			to.hair = from.hair
 			to.cut = HairCut.from_bytes(from.cut.to_bytes())
-			to.hair_length = from.hair_length
 		"beard_style":
 			to.beard = from.beard
 			to.beard_cut = BeardCut.from_bytes(from.beard_cut.to_bytes())
-			to.beard_length = from.beard_length
 		"garment":
 			var choices: Array[int] = garment_choices(name.get_slice(":", 0), int(name.get_slice(":", 1)))
 			var kept: Array = to.garments.filter(func(g: Array) -> bool: return not choices.has(int(g[0])))

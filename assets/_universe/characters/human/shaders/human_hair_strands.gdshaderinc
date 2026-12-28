@@ -31,16 +31,20 @@ uniform float whole_edges : hint_range(0.0, 1.0) = 0.0;
 uniform float min_coverage : hint_range(0.0, 1.0) = 0.6;
 // Share of a hair's length over which its tip fades out, 0..1 (no hard stubs at the ends).
 uniform float tip_fade : hint_range(0.0, 1.0) = 0.15;
-// 1 = this is a beard: its length is the avatar's beard length (hair_look.y), not its hair's.
+// 1 = this is a beard: as grey as the avatar's beard (hair_look.y), not as its hair.
 uniform float is_beard : hint_range(0.0, 1.0) = 0.0;
-// 1 = these are eyebrows: they take their own colour when the avatar has one (brow_colour).
+// 1 = these are eyebrows: they take their own colour when the avatar has one (brow_colour), and their own grey (hair_look.x).
 uniform float is_brow : hint_range(0.0, 1.0) = 0.0;
+// Of a brow's hairs, those that stay at its head (x), all of them from this far along it on (y): it grows out of bare skin there. Whole from
+// its first hair on, it began by a square end, 10 mm from the middle of the face where photos' are full at 17 to 20 (440 of FFHQ's faces
+// and the studio's 30 people beside their characters, 2026-12-28), which hardened everybody's look.
+const vec2 BROW_HEAD = vec2(0.25, 0.25);
 // How much darker than the hair colour, 0..1 (0 = the hair colour itself).
 uniform float darken : hint_range(0.0, 1.0) = 0.0;
 // What that leads to, linear (at 1, whatever the hair's colour).
 uniform vec3 darkest = vec3(0.012, 0.01, 0.009);
-// How much of the head's grey these hairs take, 0..1 (hair_look.z): eyebrows turn grey after the hair, eyelashes
-// hardly ever -- at 1 an old man's lashes were as white as his hair.
+// How much of the head's grey these hairs take, 0..1 (hair_look.z), neither a beard's nor eyebrows: eyelashes hardly turn
+// grey -- at 1 an old man's lashes were as white as his hair.
 uniform float grey_share : hint_range(0.0, 1.0) = 1.0;
 // How many real hairs one drawn hair stands for, where the hair turns grey: a head's are drawn far wider than a
 // hair and each is the mean of that many, white or coloured by chance; at 1 (a beard's, a brow's: hairs one sees
@@ -171,9 +175,9 @@ const float MOTION_REACH = 1.5;
 // Linear hair colour (CharacterAppearance.hair_colour); a = the share of the hairs shown, 1 = all: those of a
 // HairPortrait and those of the shared mesh take turns (HumanAppearance._take_turns). Index 9, the characters' 8..11.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
-// x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
-// (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
-instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
+// x = how grey the eyebrows are, 0..1, y = the grey hair_colour has mixed in already: the beard's on the meshes that hold one, else the
+// hair's, z = how grey the hair is, w = how much of a man the body is, 0..1.
+instance uniform vec4 hair_look : instance_index(11) = vec4(0.0);
 // rgb = the eyebrows' pigment, linear (CharacterAppearance.brow_pigment: without the grey, unlike hair_colour), a = 0 when
 // the brows are the hair's colour, else 1 + how many of their hairs are there (brow_density, 0 .. 255) + how thick they are
 // (brow_thickness, 0 .. 0.99). Index 6.
@@ -183,6 +187,8 @@ instance uniform vec4 brow_colour : instance_index(6) = vec4(0.1, 0.07, 0.05, 0.
 // length (m).
 instance uniform vec4 hair_motion : instance_index(15) = vec4(0.0);
 
+// How white the first hairs to turn are, 0..1, where they are seen one by one, and the share of grey from which they are all white.
+const vec2 FIRST_GREYS = vec2(0.12, 0.45);
 // A white hair's colour (sRGB): what CharacterAppearance.hair_colour mixes into the pigment's with the grey.
 const vec3 WHITE_HAIR = vec3(0.72, 0.71, 0.69);
 const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
@@ -303,7 +309,7 @@ const float THINNED = 1.2;
 const vec2 STRAIGHT_FROM = vec2(0.08, 0.3);
 
 // x = how much light gets to a hair where it lies in its lock, y = how light its lock's hair is, z = how many real
-// hairs a drawn one stands for, w = how far along the hair (m; COLOR.r is 0 all along hair no shorter cut clips).
+// hairs a drawn one stands for, w = how far along the hair (m: COLOR.r is 0 all along it).
 varying vec4 lock_look;
 #ifndef HAIR_ON_SKIN
 // What of portrait_cover is where the hair is (its rgb in the mesh's frame).
@@ -663,6 +669,7 @@ void vertex() {
 		// Its head empties first (the shade by the nose stays there, whatever the hairs), its tail as its middle: on 6 132 people of
 		// FFHQ, a brow that lacks hairs lacks as many there. What is left shades the skin less.
 		float left = pow((floor(brow_colour.a) - 1.0) / 255.0, mix(1.7, 1.0, smoothstep(0.0, 0.35, along_brow)));
+		left *= mix(BROW_HEAD.x, 1.0, smoothstep(0.0, BROW_HEAD.y, along_brow));
 		// (As much by finer hairs as by fewer: with fewer alone, those that stayed were strokes on bare skin.)
 		float there = sqrt(left);
 		dropped = dropped || (strip >= shade_strips && fract(COLOR.g * 77.71) >= there);
@@ -739,18 +746,12 @@ void fragment() {
 #else
 	float hairs_stood_for = hairs_per_strand;
 #endif
-	// A shorter cut: every hair ends near the kept length, none at quite the same place (eyebrows are never cut).
-	float length_kept = is_brow > 0.5 ? 1.0 : mix(hair_look.x, hair_look.y, is_beard);
-	float kept = length_kept >= 0.999 ? 2.0 : length_kept * (0.88 + 0.24 * ident);
-	// The hairline thins out: fewer hairs where the hair is sparse.
-#ifdef HAIR_PORTRAIT
-	// (its table's hairs are as many as the hair is dense: none to leave out).
-	if (COLOR.r > kept) {
-#else
-	if (COLOR.r > kept || (skin_shade <= 0.0 && ident > COLOR.a * 1.4 + 0.1)) {
-#endif
+#ifndef HAIR_PORTRAIT
+	// The hairline thins out: fewer hairs where the hair is sparse. (A portrait's table has as many as the hair is dense: none to leave out.)
+	if (skin_shade <= 0.0 && ident > COLOR.a * 1.4 + 0.1) {
 		discard;
 	}
+#endif
 	// Coverage across the strip: 1 inside the hair, fading out over the soft edge. A hair under a pixel is
 	// drawn a pixel wide (plus the edge) and covers only its share of that: summed across the strip, as
 	// much as its true width.
@@ -768,7 +769,7 @@ void fragment() {
 		cover *= max(2.0 * true_half / (1.0 + expand_pixels), floor_cover);
 	}
 #endif
-	// The tip fades, and so does the end of a cut hair.
+	// The tip fades.
 	// A man's share of these hairs' length (male_kept): they end sooner along the strip, tapering there.
 	float strip_end = mix(1.0, male_kept, hair_look.w);
 #ifndef HAIR_PORTRAIT
@@ -781,8 +782,7 @@ void fragment() {
 	// (Read where the pixel's middle is, past the end of a hair as short as that.)
 	tip = mix(tip, 1.0, straight);
 #endif
-	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
-	ALPHA = cover * tip * cut;
+	ALPHA = cover * tip;
 #ifndef HAIR_PORTRAIT
 	if (skin_shade > 0.0) {
 		// A dome across and along: no edge anywhere. (Never under 0: at the rim of a sliver of a triangle MSAA reads its UV
@@ -791,7 +791,7 @@ void fragment() {
 		ALPHA = skin_shade * dome.x * dome.x * dome.y;
 		// (White hairs shade nothing: painted under them, on a dark skin, theirs was a pale blue film.)
 		ALPHA *= 1.0 - 0.8 * smoothstep(0.08, 0.35, dot(is_brow * brow_colour.a > 0.5
-				? mix(brow_colour.rgb, to_linear(WHITE_HAIR), hair_look.z * grey_share) : hair_colour.rgb, LUMINANCE));
+				? mix(brow_colour.rgb, to_linear(WHITE_HAIR), hair_look.x) : hair_colour.rgb, LUMINANCE));
 	}
 #endif
 #ifdef HAIR_PORTRAIT
@@ -802,31 +802,34 @@ void fragment() {
 	bool own_pigment = is_brow * brow_colour.a > 0.5;
 	vec3 coloured = own_pigment ? brow_colour.rgb : hair_colour.rgb;
 	float pigmented = 1.0;
-	if (hair_look.z > 0.001) {
+	float grey = is_brow > 0.5 ? hair_look.x : is_beard > 0.5 ? hair_look.y : hair_look.z * grey_share;
+	if (max(grey, hair_look.y) > 0.001) {
 		// Greying hair is white hairs among coloured ones, not every hair a little greyer. The pigment's colour
 		// back from under the grey (CharacterAppearance.hair_colour mixes them, in sRGB), then this kind's shade
-		// (its share of the grey) as the mean of its hairs: that share of them white, the others the pigment's.
+		// (its own grey) as the mean of its hairs: that share of them white, the others the pigment's.
 		// Seen from too far to tell a hair from the next, the head is the shade it was.
-		vec3 pigment_srgb = own_pigment ? to_srgb(brow_colour.rgb) : clamp((to_srgb(coloured) - WHITE_HAIR * hair_look.z)
-				/ max(1.0 - hair_look.z, 0.08), vec3(0.0), vec3(1.0));
+		vec3 pigment_srgb = own_pigment ? to_srgb(brow_colour.rgb) : clamp((to_srgb(coloured) - WHITE_HAIR * hair_look.y)
+				/ max(1.0 - hair_look.y, 0.08), vec3(0.0), vec3(1.0));
 		vec3 pigment = to_linear(pigment_srgb);
 		vec3 white = to_linear(WHITE_HAIR);
-		vec3 shade = to_linear(mix(pigment_srgb, WHITE_HAIR, hair_look.z * grey_share));
+		vec3 shade = to_linear(mix(pigment_srgb, WHITE_HAIR, grey));
 		float lighter = dot(white - pigment, LUMINANCE);
 		// A blond's hairs are as light as white ones: their share cannot be told from the shade, it is the grey's.
-		float share = mix(hair_look.z * grey_share, clamp(dot(shade - pigment, LUMINANCE) / max(lighter, 1e-3), 0.0, 1.0),
+		float share = mix(grey, clamp(dot(shade - pigment, LUMINANCE) / max(lighter, 1e-3), 0.0, 1.0),
 				smoothstep(0.03, 0.12, lighter));
 		// A drawn hair stands for several (hairs_per_strand): as many of them white as chance gives it, its
 		// colour their mean -- drawn all white or all coloured, a head's wide hairs were a zebra's stripes.
 		// (And seen from farther off, all the hairs of a pixel theirs: a grey head three metres away was striped black.)
 		float chance = (fract(ident * 157.6) + fract(ident * 311.7 + 0.37) - 1.0) / 0.408;
-		float whites = hairs_stood_for < 1.5 ? step(fract(ident * 157.6), share)
+		// (Hairs seen one by one, a beard's, the brows': the first ones to turn are grey yet, and thin. White all at once, a
+		// dozen of them lay on a dark beard like bits of string.)
+		float whites = hairs_stood_for < 1.5 ? step(fract(ident * 157.6), share) * mix(FIRST_GREYS.x, 1.0, smoothstep(0.0, FIRST_GREYS.y, share))
 				: clamp(share + sqrt(share * (1.0 - share) / hairs_stood_for) * chance, 0.0, 1.0);
 		whites = mix(share, whites, told_apart);
 		// Nearly white, the pigment under the grey is no longer known: the shade itself.
-		float known = own_pigment ? 1.0 : 1.0 - smoothstep(0.9, 1.0, hair_look.z);
+		float known = own_pigment ? 1.0 : 1.0 - smoothstep(0.9, 1.0, hair_look.y);
 		coloured = mix(shade, mix(pigment, white, whites), known);
-		pigmented = mix(1.0 - hair_look.z * grey_share, 1.0 - whites, known);
+		pigmented = mix(1.0 - grey, 1.0 - whites, known);
 	}
 	// The blackest hair's own colour, no lighter: its grey comes from the highlights (hair_highlights' white one), each
 	// hair catching the light a little differently. Held at 0.02 it was all of dark hair's colour: every head darker

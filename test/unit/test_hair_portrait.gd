@@ -408,7 +408,6 @@ func _look_with(cut: HairCut) -> CharacterAppearance:
 	var look: CharacterAppearance = CharacterAppearance.random(61)
 	look.hair = 1
 	look.cut = cut
-	look.hair_length = 1.0
 	return look
 
 
@@ -562,7 +561,6 @@ func _bearded(cut: BeardCut) -> CharacterAppearance:
 	var look: CharacterAppearance = _look_with(_cut("buzz"))
 	look.macros["gender"] = 0.95
 	look.beard = 1
-	look.beard_length = 1.0
 	look.beard_cut = cut
 	return look
 

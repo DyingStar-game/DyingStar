@@ -40,6 +40,9 @@ GROUPS = ("African", "East Asian", "European", "Latino", "Middle Eastern", "Sout
 THEIRS = (1, 3, 0, 2, 6, 5)  # and the place of each in PhotoAppearance.EYE_FAMILY_ODDS
 KEPT = 0.03  # share of the photos the white's hue over the cheeks' is held to, on either side
 SHRINK = 0.05  # of the spread towards the same in every direction: 267 photos for 8 measures
+# Each photo is learnt under so many other lamps as well, this much redder and bluer over the green (deviations of the logarithm): a law of the
+# photos alone counts on their own light, and gave one iris in ten another colour under a lamp (0.62 told right, 0.71 since).
+LAMPS, LAMP = 6, (0.08, 0.15)
 
 
 def linear(srgb):
@@ -134,6 +137,13 @@ def law_of(x, y):
     return weights - weights[0], offsets - offsets[0]
 
 
+def under_lamps(rows, y, limits):
+    """The measures of the photos and of the same under other lamps, and the families, one row each."""
+    luck, sizes = np.random.default_rng(2), rows.shape[1]
+    shone = [rows] + [rows * np.tile(np.exp(luck.normal(size=rows.shape[:-1] + (3,)) * (LAMP[0], 0.0, LAMP[1])), 3) for _ in range(LAMPS)]
+    return np.concatenate([features(some, limits).reshape(-1, 8) for some in shone]), np.tile(np.repeat(y, sizes), len(shone))
+
+
 def fit(path, labels):
     data, told = np.load(path), json.load(open(labels))
     keep = [i for i, name in enumerate(data["id"]) if told.get(name, "x") != "x"]
@@ -144,12 +154,12 @@ def fit(path, labels):
     share, folds = np.bincount(y, minlength=3) / len(y), np.random.default_rng(1).integers(0, 8, len(y))
     right = np.zeros((sizes, len(y)), bool)
     for f in range(8):
-        weights, offsets = law_of(x[folds != f].reshape(-1, 8), np.repeat(y[folds != f], sizes))
+        weights, offsets = law_of(*under_lamps(rows[folds != f], y[folds != f], limits))
         right[:, folds == f] = ((x[folds == f] @ weights.T + offsets + np.log(share)).argmax(-1) == y[folds == f][:, None]).T
     for (radius, quality), row in zip(data["sizes"], right):
         print("iris of %s: %.2f told right (%s)" % ("%.1f px, JPEG %d" % (radius, quality) if radius else "its full size", row.mean(),
               ", ".join("%s %.2f" % (n, row[y == k].mean()) for k, n in enumerate(("brown", "hazel or green", "blue or grey")))))
-    weights, offsets = law_of(x.reshape(-1, 8), np.repeat(y, sizes))
+    weights, offsets = law_of(*under_lamps(rows, y, limits))
     print("EYE_FAMILY_LAW", [[round(float(v), 3) for v in np.r_[o, w]] for o, w in zip(offsets, weights)])
     print("EYE_WHITE_LEAST, EYE_WHITE_MOST", np.round(limits, 2).tolist())
     usual = x.reshape(-1, 8).mean(0)

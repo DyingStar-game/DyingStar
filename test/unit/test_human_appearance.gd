@@ -127,7 +127,7 @@ func test_the_shoes_say_what_the_feet_stand_on() -> void:
 		var look: CharacterAppearance = CharacterAppearance.random(29)
 		var worn: Array = look.garments.filter(
 				func(g: Array) -> bool: return not String(CharacterAppearance.garment_entries()[g[0]]["id"]).contains("shoes"))
-		look.garments = CharacterAppearance.canonical_garments(worn + [[CharacterAppearance.garment_index(id), 0]])
+		look.garments = CharacterAppearance.dressed(worn + [[CharacterAppearance.garment_index(id), 0]], "male")
 		var puppet: Node3D = _puppet()
 		var looks: HumanAppearance = puppet.get_node("HumanAppearance")
 		looks.set_appearance_now(look)
@@ -257,7 +257,6 @@ func test_a_beard_is_a_surface_of_hairs_and_a_stubble_none() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(61)
 	look.macros["gender"] = 0.9
 	look.beard = 1
-	look.beard_length = 1.0
 	look.beard_cut = BeardCut.preset("full")
 	var worn: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
 	look.beard_cut = BeardCut.preset("stubble")
@@ -363,9 +362,9 @@ func test_a_shaven_beard_shows_on_dark_haired_men_only() -> void:
 	look.hair_eumelanin = 0.1
 	assert_lt(HumanAppearance.stubble_of(look), 0.3 * dark, "a blond beard hardly shows")
 	look.hair_eumelanin = 1.0
-	look.hair_grey = 1.0
+	look.beard_grey = 1.0
 	assert_almost_eq(HumanAppearance.stubble_of(look), 0.0, 0.05, "nor a white one")
-	look.hair_grey = 0.0
+	look.beard_grey = 0.0
 	look.skin_tone = 0.9
 	assert_lt(HumanAppearance.stubble_of(look), 0.6 * dark, "less on a dark skin")
 	look.skin_tone = 0.15

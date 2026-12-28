@@ -168,7 +168,7 @@ func test_the_nearest_skin_has_the_lines_asked_for() -> void:
 	for kind: float in [0.0, 1.0, 2.0]:
 		var place: float = float(ComplexionMaps.nearest_skin(asked, PackedFloat32Array([kind, 0.8, 5.0, 2.0]))) / ComplexionMaps.SEEDS
 		var pick: float = fposmod(place * 29.31, 1.0)
-		assert_eq(0.0 if pick < 0.45 else 1.0 if pick < 0.75 else 2.0, kind, "the dimple's shape asked for")
+		assert_eq(0.0 if pick < 0.3 else 1.0 if pick < 0.72 else 2.0, kind, "the dimple's shape asked for")
 		assert_almost_eq(fposmod(place * 17.93, 1.0), 0.8, 0.35, "about at the height asked for")
 
 

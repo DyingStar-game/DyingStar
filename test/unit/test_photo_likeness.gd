@@ -129,9 +129,39 @@ func test_a_beard_is_told_by_where_it_grows() -> void:
 		read["beard_cut"] = kinds[id]
 		var beard: Dictionary = PhotoLook.beard_of(read)
 		assert_eq(String(styles[beard["slot"]]["id"]), id)
-		assert_almost_eq((beard["cut"] as BeardCut).chin, float(kinds[id][&"chin"]), 1e-5, "the %s covers what it reads" % id)
+		var chin: float = float(kinds[id][&"chin"])
+		assert_almost_eq((beard["cut"] as BeardCut).chin, 0.0 if chin < PhotoLook.BARE_UNDER.x else chin, 1e-5, "%s: what it reads" % id)
 	var worn: BeardCut = PhotoLook.beard_of(read)["cut"]
 	assert_almost_eq(worn.density, BeardCut.preset("stubble").density, 1e-5, "a stubble is as thick as the catalogue's")
+
+
+# Was (2026-12-28): six goatees out of ten were full beards, and a moustache alone came with a beard on the chin: the network that reads the
+# cut is unsure of bare cheeks; the one that tells the sideburns is not.
+func test_a_goatee_is_no_full_beard_and_a_moustache_may_be_alone() -> void:
+	var read: Dictionary = PhotoLook.of_outputs(_outputs({PhotoLook.BEARD: 4.0}), _outputs({PhotoLook.BEARD: 4.0}))
+	var unsure := {&"moustache": 0.9, &"chin": 0.7, &"cheeks": 0.42, &"neck": 0.3, &"connect": 0.5, &"length": 0.3}
+	read["beard_cut"] = unsure
+	var goatee: BeardCut = FaceFromPhoto._beard_of({"look": read, "moustache": 0.4, "beard": 0.5, "sideburns": 0.16})["cut"]
+	assert_eq(goatee.cheeks + goatee.neck, 0.0, "no sideburns: a goatee")
+	assert_almost_eq(goatee.chin, 0.7, 1e-5)
+	var full: BeardCut = FaceFromPhoto._beard_of({"look": read, "moustache": 0.5, "beard": 0.55, "sideburns": 0.5})["cut"]
+	assert_almost_eq(full.cheeks, 0.42, 1e-5, "sideburns: a full beard")
+	read["beard_cut"] = unsure.merged({&"chin": 0.3, &"cheeks": 0.2}, true)
+	var alone: BeardCut = FaceFromPhoto._beard_of({"look": read, "moustache": 0.25, "beard": 0.3, "sideburns": 0.08})["cut"]
+	assert_eq(alone.chin + alone.cheeks + alone.neck + alone.connect, 0.0, "a moustache alone")
+	assert_almost_eq(alone.moustache, 0.9, 1e-5)
+	read["beard_cut"] = unsure.merged({&"length": 0.02}, true)
+	var stubble: BeardCut = FaceFromPhoto._beard_of({"look": read, "moustache": 0.4, "beard": 0.4, "sideburns": 0.1})["cut"]
+	assert_almost_eq(stubble.cheeks, 0.42, 1e-5, "a stubble's sideburns hardly show: it goes by its own reading")
+
+
+func test_a_beard_is_worn_no_longer_than_beards_read_so_are() -> void:
+	var before: float = 0.0
+	for k in range(1, 21):
+		var worn: float = PhotoLook._worn(PhotoLook.BEARD_LENGTH_WORN, 0.05 * k)
+		assert_gt(worn, before, "longer when it is read longer")
+		assert_lt(worn, 0.05 * k + 1e-6)
+		before = worn
 
 
 # Was (2026-12-25): the shadow of a shaven man's beard, which the network reads as a stubble, was drawn as one.
@@ -162,8 +192,82 @@ func test_hair_is_worn_as_dark_as_it_shows() -> void:
 	assert_almost_eq(before, 1.0, 1e-5, "the blackest is black")
 	assert_almost_eq(float(worn.call(0.5, 0.12, 0.0, 0.0)[&"hair_pheomelanin"]), 0.0, 1e-5, "the little red read on everybody is none")
 	assert_between(float(worn.call(0.4, 0.8, 0.0, 0.0)[&"hair_pheomelanin"]), 0.75, 0.8, "red hair keeps its own")
-	assert_almost_eq(float(worn.call(0.4, 0.0, 0.5, 0.6)[&"hair_grey"]), 0.0, 1e-5, "no grey where the other reading doubts of it")
-	assert_almost_eq(float(worn.call(0.4, 0.0, 0.5, 0.95)[&"hair_grey"]), 0.5 * PhotoLook.GREY_WORN, 1e-5, "and some where it does not")
+	assert_almost_eq(float(worn.call(0.4, 0.0, 0.3, 0.3)[&"hair_grey"]), 0.0, 1e-5, "no grey where both readings doubt of it")
+	assert_almost_eq(float(worn.call(0.4, 0.0, 0.5, 0.95)[&"hair_grey"]), 0.5 * PhotoLook.GREY_WORN, 1e-5, "and some where neither does")
+
+
+# Was (2026-12-28): one threshold, set on nine photos, told grey hair: a man of 60's stayed brown, a girl's in the cold light was grey.
+func test_grey_hair_is_told_by_the_age_too() -> void:
+	var read: Dictionary = PhotoLook.of_outputs(_outputs({}), _outputs({}))
+	read["colours"][&"hair_grey"] = 0.4
+	var before: float = -1.0
+	for years: float in [20.0, 40.0, 60.0, 75.0]:
+		var likely: float = PhotoLook.greying(0.4, 0.6, years)
+		assert_gt(likely, before, "the older the likelier")
+		before = likely
+	var groups := PackedFloat32Array()
+	assert_almost_eq(float(PhotoLook.colours_of(read, 0.6, groups, 22.0)[&"hair_grey"]), 0.0, 1e-5, "a girl's hair in a cold light")
+	assert_almost_eq(float(PhotoLook.colours_of(read, 0.6, groups, 65.0)[&"hair_grey"]), 0.4 * PhotoLook.GREY_WORN, 1e-5, "a man's of 65")
+
+
+# Was (2026-12-28): a beard was as grey as its hair; half of it is white eight years before.
+func test_a_beard_turns_grey_by_itself() -> void:
+	var before: float = -1.0
+	for years: float in [25.0, 40.0, 50.0, 60.0, 75.0]:
+		var grey: float = PhotoLook.beard_grey(years)
+		assert_gt(grey, before, "the older the greyer")
+		before = grey
+	assert_lt(PhotoLook.beard_grey(28.0), 0.03, "not a young man's")
+	assert_gt(PhotoLook.beard_grey(60.0), 0.7, "most of one of 60")
+	assert_gt(PhotoLook.beard_grey(48.0, Vector2(0.3, 0.5)), PhotoLook.beard_grey(48.0, Vector2(-1.4, -0.3)) + 0.3,
+			"light and bluish over the skin: white; dark: not")
+
+
+# What tells it on a photo: white hairs are lighter than those beside them, and bluer than the skin.
+func test_a_beard_is_told_over_the_skin_beside_it() -> void:
+	var points := PackedVector3Array()
+	points.resize(478)
+	# A face of 400 pixels between its eyes, its mouth under them.
+	for eye in 2:
+		points[PhotoAppearance.EYES[eye][1]] = Vector3(300.0 + 400.0 * eye, 300.0, 0.0)
+	points[PhotoAppearance.NOSE_FOOT] = Vector3(500.0, 600.0, 0.0)
+	points[PhotoAppearance.LIP_TOP] = Vector3(500.0, 680.0, 0.0)
+	points[PhotoAppearance.LIP_BOTTOM] = Vector3(500.0, 760.0, 0.0)
+	points[PhotoAppearance.CHIN] = Vector3(500.0, 940.0, 0.0)
+	points[PhotoAppearance.MOUTH_CORNERS[0]] = Vector3(400.0, 720.0, 0.0)
+	points[PhotoAppearance.MOUTH_CORNERS[1]] = Vector3(600.0, 720.0, 0.0)
+	for k: int in PhotoAppearance.BEARD_BESIDE:
+		points[k] = Vector3(300.0, 480.0, 0.0)
+	var over := func(hair: Color) -> Vector2:
+		var image := Image.create(1000, 1000, false, Image.FORMAT_RGB8)
+		image.fill(Color(0.8, 0.6, 0.5))
+		image.fill_rect(Rect2i(360, 610, 280, 380), hair)
+		return PhotoAppearance.beard_over_skin(image, points, [true, true, false] as Array[bool])
+	var dark: Vector2 = over.call(Color(0.25, 0.18, 0.14))
+	var white: Vector2 = over.call(Color(0.75, 0.74, 0.73))
+	assert_lt(dark.x, -1.0, "a dark beard is darker than the skin")
+	assert_gt(white.x, dark.x + 1.0, "a white one is not")
+	assert_gt(white.y, dark.y + 0.2, "and is bluer")
+	var none: Array[bool] = [false, false, false]
+	assert_true(is_nan(PhotoAppearance.beard_over_skin(Image.create(8, 8, false, Image.FORMAT_RGB8), points, none).x), "none worn, none told")
+
+
+# Was (2026-12-28): the white hairs of a brow were taken for a blond's: an old man's grey brows came out ginger.
+func test_brows_of_grey_hair_are_grey_not_fair() -> void:
+	var look := CharacterAppearance.new()
+	look.hair_eumelanin = 0.7
+	look.hair_grey = 0.6
+	look.canonicalise()
+	var fair: Dictionary = {"shade": 3, "grey": 0.0}
+	var worn: Dictionary = PhotoBrows.greyed(fair, look)
+	assert_gt(int(worn["shade"]), 3, "of the hair's own pigment")
+	assert_gt(float(worn["grey"]), 0.3, "with white hairs among it")
+	look.brow_shade = int(worn["shade"])
+	look.brow_grey = float(worn["grey"])
+	look.canonicalise()
+	assert_almost_eq(float(PhotoBrows.shade_shown(look)), 3.0, 1.0, "and they show as light as they were read")
+	look.hair_grey = 0.0
+	assert_eq(int(PhotoBrows.greyed(fair, look)["shade"]), 3, "fair ones where the hair has none")
 
 
 func test_hair_is_made_lighter_by_its_grey_then_its_pigment() -> void:

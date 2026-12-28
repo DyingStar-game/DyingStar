@@ -106,38 +106,38 @@ const MIN_PUPILS_PX: float = 18.0
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --only=brows --list=<fronts.txt> --out=<m.json>
 ## test_face_photo.gd checks there is one per style.
 const STYLE_MASS_FEMALE: Array[Vector3] = [
-	Vector3(0.083, 0.081, 0.074), Vector3(0.074, 0.065, 0.048), Vector3(0.089, 0.082, 0.069),
-	Vector3(0.087, 0.080, 0.062), Vector3(0.078, 0.089, 0.072), Vector3(0.068, 0.059, 0.039),
-	Vector3(0.066, 0.054, 0.039), Vector3(0.091, 0.082, 0.049), Vector3(0.074, 0.057, 0.035),
-	Vector3(0.091, 0.063, 0.024), Vector3(0.067, 0.057, 0.047), Vector3(0.096, 0.072, 0.030),
+	Vector3(0.073, 0.084, 0.077), Vector3(0.075, 0.064, 0.048), Vector3(0.085, 0.081, 0.069),
+	Vector3(0.082, 0.082, 0.062), Vector3(0.067, 0.090, 0.073), Vector3(0.063, 0.061, 0.041),
+	Vector3(0.063, 0.053, 0.039), Vector3(0.091, 0.083, 0.048), Vector3(0.074, 0.057, 0.037),
+	Vector3(0.088, 0.059, 0.026), Vector3(0.057, 0.057, 0.049), Vector3(0.095, 0.072, 0.031),
 ]
 const STYLE_MASS_MALE: Array[Vector3] = [
-	Vector3(0.089, 0.096, 0.100), Vector3(0.089, 0.082, 0.065), Vector3(0.101, 0.100, 0.092),
-	Vector3(0.095, 0.097, 0.084), Vector3(0.082, 0.103, 0.096), Vector3(0.076, 0.075, 0.054),
-	Vector3(0.077, 0.069, 0.053), Vector3(0.104, 0.105, 0.068), Vector3(0.086, 0.073, 0.051),
-	Vector3(0.101, 0.081, 0.034), Vector3(0.078, 0.069, 0.062), Vector3(0.104, 0.093, 0.043),
+	Vector3(0.080, 0.099, 0.100), Vector3(0.089, 0.080, 0.066), Vector3(0.098, 0.100, 0.091),
+	Vector3(0.094, 0.100, 0.085), Vector3(0.075, 0.106, 0.097), Vector3(0.072, 0.076, 0.056),
+	Vector3(0.072, 0.068, 0.053), Vector3(0.104, 0.108, 0.069), Vector3(0.086, 0.074, 0.051),
+	Vector3(0.101, 0.083, 0.036), Vector3(0.069, 0.069, 0.065), Vector3(0.108, 0.095, 0.045),
 ]
-const STYLE_DEPTH_FEMALE: Array[float] = [0.85, 0.72, 0.83, 0.84, 0.84, 0.68, 0.61, 0.86, 0.69, 0.75, 0.63, 0.80]
-const STYLE_DEPTH_MALE: Array[float] = [0.85, 0.74, 0.83, 0.84, 0.84, 0.69, 0.63, 0.87, 0.71, 0.77, 0.64, 0.82]
+const STYLE_DEPTH_FEMALE: Array[float] = [0.80, 0.70, 0.79, 0.81, 0.78, 0.65, 0.57, 0.85, 0.67, 0.73, 0.57, 0.80]
+const STYLE_DEPTH_MALE: Array[float] = [0.80, 0.71, 0.80, 0.82, 0.77, 0.66, 0.62, 0.85, 0.68, 0.76, 0.63, 0.81]
 ## What a brow of each shade keeps of a dark one's depth and of its mass (CharacterAppearance.brow_shade 1 ..
 ## BROW_SHADES; 1 = the tables' dark hair): the styles 0 and 3 drawn in every shade on the faces of 28 and 40 years, over
 ## the same at the tables' hair (the same commands, --sweep=brow_shade:1,...,15,0). Under FIRST_SHADE a brow is as
 ## light as the skin and reads as nothing, or as its own shadow: those shades are not read.
-const SHADE_DEPTH: Array[float] = [0.53, 0.41, 0.38, 0.43, 0.50, 0.58, 0.67, 0.75, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
-const SHADE_MASS: Array[float] = [0.49, 0.31, 0.30, 0.38, 0.48, 0.58, 0.67, 0.75, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
+const SHADE_DEPTH: Array[float] = [0.59, 0.39, 0.38, 0.45, 0.53, 0.60, 0.68, 0.76, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
+const SHADE_MASS: Array[float] = [0.42, 0.24, 0.25, 0.35, 0.47, 0.58, 0.67, 0.76, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
 const FIRST_SHADE: int = 3
 ## What a brow keeps of its mass (x its head, y its body, z its tail) and of its depth (w) with these of its hairs
 ## (CharacterAppearance.brow_density): the styles 0, 3, 6 and 9 drawn so on the same eight faces, over the same whole.
 const DENSITIES: Array[float] = [0.25, 0.5, 0.75, 1.0]
-const DENSITY_SHARE: Array[Vector4] = [Vector4(0.57, 0.31, 0.24, 0.51), Vector4(0.57, 0.54, 0.57, 0.63), Vector4(0.76, 0.79, 0.81, 0.82),
+const DENSITY_SHARE: Array[Vector4] = [Vector4(0.54, 0.16, 0.31, 0.48), Vector4(0.58, 0.51, 0.59, 0.65), Vector4(0.76, 0.79, 0.81, 0.83),
 		Vector4(1.0, 1.0, 1.0, 1.0)]
 ## How thick our brows read (measure()'s "thick") at these of CharacterAppearance.brow_thickness, a woman's and a man's, and what they
 ## then weigh over those as thick as usual (x the head, y the body, z the tail), drawn so in the same styles on the same faces.
 const THICKNESSES: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
-const THICK_FEMALE: Array[float] = [0.037, 0.053, 0.075, 0.098, 0.116]
-const THICK_MALE: Array[float] = [0.049, 0.069, 0.093, 0.112, 0.125]
-const THICK_MASS: Array[Vector3] = [Vector3(0.76, 0.57, 0.60), Vector3(0.85, 0.76, 0.80), Vector3.ONE, Vector3(1.16, 1.29, 1.19),
-	Vector3(1.29, 1.49, 1.32)]
+const THICK_FEMALE: Array[float] = [0.037, 0.054, 0.076, 0.100, 0.117]
+const THICK_MALE: Array[float] = [0.049, 0.070, 0.095, 0.114, 0.127]
+const THICK_MASS: Array[Vector3] = [Vector3(0.74, 0.54, 0.64), Vector3(0.85, 0.73, 0.80), Vector3.ONE, Vector3(1.15, 1.29, 1.19),
+	Vector3(1.28, 1.50, 1.31)]
 ## A brow is read whole unless one that lacks hairs reads this much nearer the photo, times the square of what it lacks: a few missing are
 ## usual, three in four hardly ever. Read by how dark they are alone, the pale and full brows of fair and grey men came out bare.
 const WHOLE_GAIN: float = 2.4
@@ -163,6 +163,9 @@ const HIDDEN: float = 2.0
 ## The median brow of FFHQ's 2 744 women and 3 388 men (measure()'s).
 const MEDIAN_FEMALE: Dictionary = {"head": 0.079, "body": 0.066, "tail": 0.036, "depth": 0.69}
 const MEDIAN_MALE: Dictionary = {"head": 0.090, "body": 0.086, "tail": 0.057, "depth": 0.74}
+## The least pigment (eumelanin) of the coloured hairs left among the white ones of greying brows (greyed): on a head gone white the hair's
+## own is no longer told.
+const UNDER_WHITE: float = 0.6
 ## The brows of a photo that shows none (a fringe or a hat over them, no light), of the hair's colour: those that read the nearest both
 ## medians (the first of the catalogue, which a new character has, has a tail heavier than nine women's in ten).
 const USUAL: Dictionary = {"style": 8, "shade": 0, "density": 1.0, "thickness": 0.6}
@@ -454,6 +457,44 @@ static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float, 
 					own = Vector4(d, k, 0.0, density)
 	var pick: Vector4 = own if own.x <= best.x + OWN_SHADE_GAIN else best
 	return {"style": int(pick.y), "shade": int(pick.z), "density": pick.w, "thickness": thickness}
+
+
+## [param brows] (look_for()'s) as [param look], whose hair has turned, wears them: lighter than its pigment, they are white hairs among
+## coloured ones ("grey": CharacterAppearance.brow_grey), and not a blond's; as light as they were asked. Most people's brows stay dark.
+static func greyed(brows: Dictionary, look: CharacterAppearance) -> Dictionary:
+	var own: int = _shade_at(maxf(look.hair_eumelanin, UNDER_WHITE))
+	var wanted: int = int(brows["shade"])
+	if wanted == 0 or wanted >= own or look.hair_grey < PhotoLook.GREY_ENOUGH:
+		return brows
+	var light: float = _light_of(look, wanted, 0.0)
+	var whites: int = 0
+	while whites < CharacterAppearance.BROW_GREYS and _light_of(look, own, (whites + 1.0) / CharacterAppearance.BROW_GREYS) <= light:
+		whites += 1
+	var grey: float = float(whites) / CharacterAppearance.BROW_GREYS
+	while own > 1 and _light_of(look, own - 1, grey) <= light:
+		own -= 1
+	return brows.merged({"shade": own, "grey": grey}, true)
+
+
+## The shade [param look]'s eyebrows are told by, as light as they are: that of brows without white hairs, which the tables are of.
+static func shade_shown(look: CharacterAppearance) -> int:
+	if look.brow_grey <= 0.0:
+		return look.brow_shade
+	var own: int = look.brow_shade if look.brow_shade > 0 else _shade_at(look.hair_eumelanin)
+	var light: float = _light_of(look, own, look.brow_grey)
+	while own > 1 and _light_of(look, own, 0.0) < light:
+		own -= 1
+	return own
+
+
+static func _shade_at(eumelanin: float) -> int:
+	return roundi(1.0 + (CharacterAppearance.BROW_SHADES - 1) * eumelanin)
+
+
+## How light brows of [param shade], [param grey] of them white, are on [param look].
+static func _light_of(look: CharacterAppearance, shade: int, grey: float) -> float:
+	var eumelanin: float = float(shade - 1) / (CharacterAppearance.BROW_SHADES - 1)
+	return CharacterAppearance.pigment_colour(eumelanin, look.hair_pheomelanin, grey).srgb_to_linear().get_luminance()
 
 
 ## A shade table's value at [param shade] (1 .. BROW_SHADES, between two shades too), none under FIRST_SHADE.

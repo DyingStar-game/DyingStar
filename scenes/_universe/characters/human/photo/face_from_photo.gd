@@ -8,8 +8,8 @@ extends RefCounted
 ## colours (PhotoLook). The face's shape is that of the likeliest person of theirs who looks as the photos do (PhotoShape) and whose
 ## landmarks fall on theirs (FaceFit), then as full as the front one's outline (PhotoOutline). The skin's warmth, the eyes, a
 ## lipstick (PhotoAppearance) and the make-up of the eyes (PhotoMakeup) are read from the front one's colours, its eyebrows
-## measured (PhotoBrows), and the haircut read is laid over the photo and moved until it covers its hair (PhotoHairFit). The
-## skin's lines are the age's.
+## measured (PhotoBrows), its lines and its chin's dimple read (PhotoLines), and the haircut read is laid over the photo and moved until it
+## covers its hair (PhotoHairFit).
 ##
 ## What the character then shows is not yet what the photo does: PhotoMirror looks at it as the photo looks at its person, and has its
 ## brows, its lids and its hair built again by what differs. Not the rest of its face: read on a drawing, a face is drawn back to
@@ -34,7 +34,7 @@ static var _detector: Object = null
 ## feature is then off).
 static func detector() -> Object:
 	if _detector == null:
-		var script: Script = NativeScript.load_usable(DETECTOR_PATH, ["Load", "Detect", "Traits", "Shape", "Cells"])
+		var script: Script = NativeScript.load_usable(DETECTOR_PATH, ["Load", "Detect", "Traits", "Shape", "Lines", "Cells"])
 		if script != null:
 			var made: Object = script.new()
 			if made.call("Load", MODELS):
@@ -132,9 +132,9 @@ static func uneven_smile(front: PackedVector3Array, face: Dictionary) -> float:
 ## Everything the photos show (make()'s arguments): { "problems", "profile_problems" } and, when the front one shows a face,
 ## "reads": read()'s of each, "used": the places in [param photos] of those that serve, "photos", "front": its landmarks,
 ## "sides": theirs, "shape": what they all show of the face's (PhotoShape.together()'s), "traits", "base": the new character they
-## are the character of (PhotoTraits.blank), "beard": _beard_of()'s, "outline": PhotoOutline.measure's ("bearded" where a beard
-## longer than a stubble hides the jaw's), "colours": PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "bridge": the
-## profile's outline }.
+## are the character of (PhotoTraits.blank), "beard": _beard_of()'s and its looks "over" the skin (PhotoAppearance.beard_over_skin),
+## "outline": PhotoOutline.measure's ("bearded" where a beard longer than a stubble hides the jaw's), "colours":
+## PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "lines": PhotoLines.read's, "bridge": the profile's outline }.
 static func see(photos: Array[Image], profile: Image = null, said: Dictionary = {}) -> Dictionary:
 	var problems: Array = []
 	var reads: Array[Dictionary] = []
@@ -174,6 +174,7 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 			PhotoHair.amount_of(front))
 	# How full the face is, which the landmarks hardly tell, by its outline. Under a beard its edge is not the jaw's.
 	var beard: Dictionary = {"slot": 0, "cut": null} if base.is_female() else _beard_of(out["traits"])
+	beard["over"] = PhotoAppearance.beard_over_skin(photos[0], front["points"], _zones_of(beard["cut"]))
 	out["beard"] = beard
 	out["outline"] = PhotoOutline.measure(front)
 	if beard["cut"] != null and not (beard["cut"] as BeardCut).is_stubble() and not (out["outline"] as Dictionary).is_empty():
@@ -182,6 +183,7 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 		out["bridge"] = profile_read["profile"]
 	out["colours"] = PhotoAppearance.measure(photos[0], front)
 	out["brows"] = PhotoBrows.measure(photos[0], front)
+	out["lines"] = PhotoLines.read(photos[0], front, detector())
 	return out
 
 
@@ -233,18 +235,20 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		look.set(key, estimate[key])
 	if base.is_female():
 		look.lip_colour = PhotoAppearance.lip_colour_for(colours, float(seen["traits"]["lips"]), look.skin_tone)
-		var eyes: Dictionary = PhotoMakeup.of(colours.get("lids", {}), seen["traits"])
+		var eyes: Dictionary = PhotoMakeup.of((seen["lines"] as Dictionary).get("eyes", PackedFloat32Array()), colours.get("lids", {}),
+				seen["traits"])
 		for key: String in eyes:
 			look.set(key, eyes[key])
-		var skin: Vector2 = PhotoMakeup.skin_with(float(seen["traits"]["eyes"]) >= PhotoMakeup.WORN_FROM,
-				float(seen["traits"]["lips"]) >= PhotoMakeup.WORN_FROM, look.years())
+		var skin: Vector2 = PhotoMakeup.skin_with(int(eyes["eyelashes"]) > 0, float(seen["traits"]["lips"]) >= PhotoMakeup.WORN_FROM,
+				look.years())
 		look.foundation = skin.x
 		look.blush = skin.y
-	# The skin's lines and the shadows under the eyes, which no photo tells reliably, are the age's (PhotoTraits.blank).
+	# (The shadows under the eyes, which no photo tells reliably, are the age's: PhotoTraits.blank.)
 	wear_brows(look, brows)
 	look.beard = seen["beard"]["slot"]
 	if seen["beard"]["cut"] != null:
 		look.beard_cut = seen["beard"]["cut"]
+	var lines: Dictionary = PhotoLines.wear(look, seen["lines"], look.beard != 0 and not (look.beard_cut as BeardCut).is_stubble())
 	look.hair = 0 if float(seen["traits"]["look"]["hair"]) < 0.5 else 1
 	if look.hair != 0:
 		var cuts: Dictionary = _cuts_of(look, seen, face, lean)
@@ -253,7 +257,7 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 			out["rival"] = cuts["rival"]
 	look.canonicalise()
 	look.skin_seed = PhotoSeed.of(look.seed_of_shape(), float((face.get("expression", {}) as Dictionary).get(FaceFit.SMILE, 0.0)),
-			float(seen["uneven"]))
+			float(seen["uneven"]), lines["lines"], lines["cleft"])
 	out["look"] = look
 	return out
 
@@ -261,20 +265,31 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 ## Gives [param look] the skin's tone and the hair's colours the photo's network reads ([param seen]: see()'s), the hair [param lighter]
 ## than that over the skin (as a logarithm: what PhotoMirror finds it lacks).
 static func wear_colours(look: CharacterAppearance, seen: Dictionary, lighter: float = 0.0) -> void:
-	var told: Dictionary = PhotoLook.colours_of(seen["traits"]["look"], float(seen["traits"]["hair"][&"grey"]), seen["traits"]["groups"])
+	var traits: Dictionary = seen["traits"]
+	var told: Dictionary = PhotoLook.colours_of(traits["look"], float(traits["hair"][&"grey"]), traits["groups"], float(traits["years"]))
 	for key: StringName in told:
 		look.set(key, told[key])
 	PhotoLook.lighten_hair(look, lighter)
+	if not look.is_female():
+		look.beard_grey = PhotoLook.beard_grey(float(traits["years"]), seen["beard"]["over"])
 
 
 ## The beard of a man's photo as its network reads it ([param traits]: PhotoTraits.read's), but a stubble only where it sees facial hair
 ## at all: what it learnt of beards on our own characters takes a shaven man's shadow for a stubble, what it learnt on photos does not
 ## (STUBBLE_SHOWS).
 static func _beard_of(traits: Dictionary) -> Dictionary:
-	var out: Dictionary = PhotoLook.beard_of(traits["look"])
+	var out: Dictionary = PhotoLook.beard_of(traits["look"], traits)
 	var shows: float = maxf(float(traits["moustache"]), maxf(float(traits["beard"]), float(traits["sideburns"])))
 	if out["cut"] != null and (out["cut"] as BeardCut).is_stubble() and shows < STUBBLE_SHOWS:
 		return {"slot": 0, "cut": null}
+	return out
+
+
+## Where a beard is worn (null: nowhere): on the lip, on the chin, on the cheeks.
+static func _zones_of(cut: BeardCut) -> Array[bool]:
+	var out: Array[bool] = [false, false, false]
+	if cut != null:
+		out = [cut.moustache >= PhotoLook.WORN, cut.chin >= PhotoLook.WORN, cut.cheeks >= PhotoLook.WORN]
 	return out
 
 
@@ -292,7 +307,7 @@ static func brows_of(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 	return out
 
 
-## The catalogue's style and the shade that measure the nearest the photo's ([param measures]: PhotoBrows.measure's; [param off]:
+## The catalogue's style, the shade and the grey that measure the nearest the photo's ([param measures]: PhotoBrows.measure's; [param off]:
 ## PhotoBrows.misfits()') on the skin and with the hair of [param look]. On a dark skin the style alone, by the band's mass:
 ## the shades' tables are a fair face's, on which a brow as shallow as a black one on a dark skin is a light one.
 static func _brows_for(look: CharacterAppearance, measures: Dictionary, off := PackedFloat32Array()) -> Dictionary:
@@ -302,7 +317,7 @@ static func _brows_for(look: CharacterAppearance, measures: Dictionary, off := P
 				"thickness": PhotoBrows.thickness_for(measures, look.is_female())}
 	else:
 		brows = PhotoBrows.look_for(measures, look.is_female(), look.hair_eumelanin, off)
-	return brows if int(brows["style"]) >= 0 else PhotoBrows.USUAL.duplicate()
+	return PhotoBrows.greyed(brows, look) if int(brows["style"]) >= 0 else PhotoBrows.USUAL.duplicate()
 
 
 ## The eumelanin of the hair that [param look]'s brows are told by, as _brows_for() does: a dark skin's are taken for black.
@@ -314,6 +329,7 @@ static func brows_hair(look: CharacterAppearance) -> float:
 static func wear_brows(look: CharacterAppearance, brows: Dictionary) -> void:
 	look.eyebrows = brows["style"]
 	look.brow_shade = brows["shade"]
+	look.brow_grey = brows.get("grey", 0.0)
 	look.brow_density = brows["density"]
 	look.brow_thickness = brows["thickness"]
 	for key: String in brows.get("sliders", {}):

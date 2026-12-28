@@ -66,7 +66,8 @@ func _ready() -> void:
 		var colours: Dictionary = PhotoAppearance.measure(image, detection)
 		var traits: Dictionary = PhotoTraits.read(image, detection, detector)
 		var told: bool = traits.has("look")
-		var estimate: Dictionary = PhotoLook.colours_of(traits["look"], traits["hair"][&"grey"], traits["groups"]) if told else {}
+		var estimate: Dictionary = PhotoLook.colours_of(traits["look"], traits["hair"][&"grey"], traits["groups"],
+				traits["years"]) if told else {}
 		estimate.merge(PhotoAppearance.estimate(colours, float(estimate.get(&"skin_tone", 0.0)), traits if told else {}))
 		var entry: Dictionary = {"path": path.strip_edges(), "check": FacePhotoCheck.measure(image, detection), "traits": traits,
 				"estimate": estimate}

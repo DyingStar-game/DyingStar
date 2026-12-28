@@ -71,9 +71,11 @@ uniform sampler2D occlusion_texture : hint_default_white, filter_linear_mipmap, 
 uniform float occlusion_on_lights : hint_range(0.0, 1.0) = 0.45;
 // The same on the lips: closed, they shade each other down to the line between them, whatever the light.
 uniform float occlusion_on_lips : hint_range(0.0, 1.0) = 1.0;
-// How much of the skin's shine a colour worn on them leaves the lips, 0..1. Whole, it lay over the lower one as a white veil: that lip was a
-// fifth lighter than on the photos of women with a lipstick, and its red paler by 6 (Lab's a), where the upper one's was right.
-uniform float lip_paint_shine : hint_range(0.0, 1.0) = 0.3;
+// How much of the skin's shine a colour worn on them leaves the lips, and how rough they are then, over what they are bare: on FFHQ's women
+// with a lipstick the brightest 2 % of the lower lip are 0.66 (ln) lighter than its middle, 0.57 on bare lips. Whole and as rough as
+// they are, that shine lay over the lower lip as a white veil: it was a fifth lighter than theirs, and its red paler by 6 (Lab's a).
+uniform float lip_paint_shine : hint_range(0.0, 2.0) = 0.55;
+uniform float lip_paint_roughness : hint_range(0.3, 1.5) = 0.82;
 // How much of that shade is kept, 0..1. It is the neutral face's: on a nose made wide or a jaw made heavy the folds
 // it darkens are no longer there, and at full strength it drew a dark band across the nose's wings.
 uniform float occlusion_strength : hint_range(0.0, 1.0) = 0.8;
@@ -183,6 +185,8 @@ varying vec2 cleft_slope;
 varying float melanin;
 varying float spec_variance;
 varying float spec_occlusion;
+// How much duller than skin what the eyes wear is: a powder, or an ink. As shiny as the lid under it, a black line was a grey one.
+const float EYE_PAINT_DULLNESS = 0.6;
 varying vec3 surface_normal;
 varying float sculpt_relief;
 
@@ -258,7 +262,7 @@ void fragment() {
 	// (A line's two sides stand in each other's way: they shine no more than its bottom.)
 	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - line_sides * smoothstep(0.06, 0.3, length(lines.xy)))
 			* (1.0 - beard_dullness * bearded)
-			* (1.0 - lid_dullness * lids.x) * mix(1.0, lip_paint_shine, lips * lip_paint.a);
+			* (1.0 - lid_dullness * lids.x) * mix(1.0, lip_paint_shine, lips * lip_paint.a) * (1.0 - EYE_PAINT_DULLNESS * painted);
 	// The reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
@@ -282,8 +286,8 @@ void fragment() {
 	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale * mix(female_dullness, 1.0, max(skin_look.w, lips))
 			+ roughness_floor + ((grain.a - 0.5) * 2.0 * grain_sheen + (grain_wide.r - 0.5) * sheen_patches * smile_map) * uneven_shine
 			+ (1.0 - grain.b) * 0.3, 0.05, 1.0);
-	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, lid_roughness), lids.x);
-	SPECULAR = specular_level;
+	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, lid_roughness), lids.x) * mix(1.0, lip_paint_roughness, lips * lip_paint.a);
+	SPECULAR = specular_level * (1.0 - EYE_PAINT_DULLNESS * painted);
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
 	// (nor in a hollow: bright teeth scattered an orange rim onto the lips' dark inner edge)
 	// (nor under the eyes' make-up, which lies on the skin: spread like the light in it, a line along the lashes was a brown blur)

@@ -63,8 +63,6 @@ const BEARD_ON_SKIN_ROOTS: float = 0.5
 const TURN_S: float = 0.5
 ## All of a portrait's hairs come in over the shared mesh's by this share of the turn; the shared mesh's go after that.
 const TURN_OVER: float = 0.6
-## Share of a style's length kept at the shortest cut (hair_length = 0): the hair shaders clip the rest.
-const MIN_HAIR_KEPT: float = 0.4
 ## How many thicknesses of shaven beard men have, by their skin_seed.
 const BEARD_THICKNESSES: int = 613
 const HEAD_NODE_NAME := &"HumanHead"
@@ -535,7 +533,7 @@ func _show_hair() -> void:
 		_mesh.set_surface_override_material(s, hair_shell(s, _portrait != null and seen and _portrait_in >= TURN_OVER))
 	if _beard != null:
 		_beard.visible = seen
-		_paint(_beard)
+		_paint(_beard, true)
 		_follow_skin(_skeleton)
 	_dress_beard(_head, _beard_in if _beard != null and seen else 0.0)
 	_show_shares()
@@ -808,9 +806,9 @@ func _apply_look() -> void:
 		set_process(true)
 	_dress(_mesh, _baked.surface_assets)
 	if _live != null:
-		_dress(_head, _live.head_surface_assets)
+		_dress(_head, _live.head_surface_assets, true)
 	else:
-		_dress(_head, _baked.far_head_surface_assets if is_far_head() else _baked.head_surface_assets)
+		_dress(_head, _baked.far_head_surface_assets if is_far_head() else _baked.head_surface_assets, true)
 	if _hair != null:
 		_dress(_hair, [_baked.hair_asset])
 	# Its hair moves past its fixed length (client side: none on a server).
@@ -820,27 +818,27 @@ func _apply_look() -> void:
 	_show_hair()
 
 
-## The look's materials and per-avatar colours on one of the baked meshes.
-func _dress(instance: MeshInstance3D, assets: Array) -> void:
+## The look's materials and per-avatar colours on one of the baked meshes, which holds the beard or not ([param beard]).
+func _dress(instance: MeshInstance3D, assets: Array, beard: bool = false) -> void:
 	for s in instance.mesh.get_surface_count():
 		instance.set_surface_override_material(s, CharacterMaterials.human_material(assets[s], appearance, _near))
-	_paint(instance)
+	_paint(instance, beard)
 
 
-## The look's per-avatar colours on one of its meshes.
-func _paint(instance: MeshInstance3D) -> void:
+## The look's per-avatar colours on one of its meshes; [param beard]: one that holds the beard, or the skin under it.
+func _paint(instance: MeshInstance3D, beard: bool = false) -> void:
 	var wrinkles: float = clampf(inverse_lerp(HumanMacros.OLD_FROM_YEARS, HumanMacros.OLD_AT_YEARS, appearance.years()), 0.0, 1.0)
 	var male: float = clampf(2.0 * float(appearance.macros["gender"]) - 1.0, 0.0, 1.0)
 	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, 0.0, wrinkles, male))
 	instance.set_instance_shader_parameter(&"skin_hue", appearance.skin_hue())
-	var hair: Color = appearance.hair_colour().srgb_to_linear()
+	var hair: Color = (appearance.beard_colour() if beard else appearance.hair_colour()).srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
 	instance.set_instance_shader_parameter(&"brow_colour", brow_paint(appearance))
 	var lips: Color = appearance.lip_tint()
 	var lips_linear: Color = lips.srgb_to_linear()
 	instance.set_instance_shader_parameter(&"lip_paint", Vector4(lips_linear.r, lips_linear.g, lips_linear.b, lips.a))
-	instance.set_instance_shader_parameter(&"hair_look", Vector4(lerpf(MIN_HAIR_KEPT, 1.0, appearance.hair_length),
-			lerpf(MIN_HAIR_KEPT, 1.0, appearance.beard_length), appearance.hair_grey, male))
+	instance.set_instance_shader_parameter(&"hair_look", Vector4(appearance.brow_grey,
+			appearance.beard_grey if beard else appearance.hair_grey, appearance.hair_grey, male))
 	var a: CharacterAppearance = appearance
 	# (Their lines and the shadows under their eyes are in their complexion.)
 	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.chin_cleft(), a.redness))
@@ -861,7 +859,7 @@ func _paint(instance: MeshInstance3D) -> void:
 ## What the eyebrows of [param look] are drawn with (human_hair_strands brow_colour): their pigment, how many of their hairs are there and
 ## how thick they are.
 static func brow_paint(look: CharacterAppearance) -> Vector4:
-	var pigment: Color = look.brow_pigment().srgb_to_linear()
+	var pigment: Color = look.brow_colour(0.0).srgb_to_linear()
 	return Vector4(pigment.r, pigment.g, pigment.b, 1.0 + roundf(look.brow_density * 255.0) + 0.99 * look.brow_thickness)
 
 
@@ -872,7 +870,7 @@ static func stubble_of(look: CharacterAppearance) -> float:
 	if look == null:
 		return 0.0
 	var male: float = clampf(2.0 * float(look.macros["gender"]) - 1.0, 0.0, 1.0)
-	var dark: float = smoothstep(0.45, 0.9, 1.0 - look.hair_colour().get_luminance())
+	var dark: float = smoothstep(0.45, 0.9, 1.0 - look.beard_colour().get_luminance())
 	var own: float = lerpf(0.65, 1.0, float(look.skin_seed % BEARD_THICKNESSES) / BEARD_THICKNESSES)
 	return male * dark * own * lerpf(1.0, 0.4, look.skin_tone)
 

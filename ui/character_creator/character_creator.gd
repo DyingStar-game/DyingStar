@@ -96,6 +96,7 @@ const LIP_LABELS: Array[String] = ["%%CHAR_LIPS_ROSEWOOD", "%%CHAR_LIPS_NUDE", "
 const SHADOW_LABELS: Array[String] = ["%%CHAR_SHADOW_TAUPE", "%%CHAR_SHADOW_BROWN", "%%CHAR_SHADOW_CHARCOAL", "%%CHAR_SHADOW_PLUM",
 	"%%CHAR_SHADOW_COPPER", "%%CHAR_SHADOW_ROSE", "%%CHAR_SHADOW_BLUE", "%%CHAR_SHADOW_GREEN"]
 const LINER_LABELS: Array[String] = ["%%CHAR_NONE", "%%CHAR_LINER_THIN", "%%CHAR_LINER_FULL", "%%CHAR_LINER_WINGED"]
+const UNDER_LABELS: Array[String] = ["%%CHAR_NONE", "%%CHAR_LINER_THIN", "%%CHAR_LINER_FULL"]
 ## The catalogue's eyelashes, in its order.
 const LASH_LABELS: Array[String] = ["%%CHAR_LASHES_BARE", "%%CHAR_LASHES_MASCARA"]
 ## How much shadow a click on its colour puts on bare lids, of CharacterAppearance.EYE_SHADOW_MOST.
@@ -483,6 +484,8 @@ func _hair_rows() -> void:
 					func(v: float) -> void: look.beard_cut.set(row[0], v), "beard_cut:" + String(row[0]))
 		_pick_row("%%CHAR_BEARD_SHAPE", BEARD_SHAPES, look.beard_cut.shape,
 				func(i: int) -> void: look.beard_cut.shape = i, "beard_cut:shape")
+		_slider_row("%%CHAR_BEARD_GREY", 0.0, 1.0, 1.0 / 255.0, look.beard_grey, _percent,
+				func(v: float) -> void: look.beard_grey = v, "prop:beard_grey")
 	if CharacterAppearance.choice_count("eyebrows") > 0:
 		_rows.add_child(_factory.header("%%CHAR_EYEBROWS"))
 		_choice_row("%%CHAR_EYEBROWS", "eyebrows", look.eyebrows, func(i: int) -> void: look.eyebrows = i, "prop:eyebrows")
@@ -490,6 +493,8 @@ func _hair_rows() -> void:
 		_slider_row("%%CHAR_EYEBROW_SHADE", 0.0, float(CharacterAppearance.BROW_SHADES), 1.0, float(look.brow_shade),
 				func(v: float) -> String: return tr("%%CHAR_EYEBROW_AS_HAIR") if roundi(v) == 0 else "%d" % roundi(v),
 				func(v: float) -> void: look.brow_shade = roundi(v), "prop:brow_shade")
+		_slider_row("%%CHAR_EYEBROW_GREY", 0.0, 1.0, 1.0 / CharacterAppearance.BROW_GREYS, look.brow_grey, _percent,
+				func(v: float) -> void: look.brow_grey = v, "prop:brow_grey")
 		_slider_row("%%CHAR_EYEBROW_DENSITY", 0.0, 1.0, 1.0 / 255.0, look.brow_density, _percent,
 				func(v: float) -> void: look.brow_density = v, "prop:brow_density")
 		_slider_row("%%CHAR_EYEBROW_THICKNESS", 0.0, 1.0, 1.0 / 255.0, look.brow_thickness, _centred,
@@ -587,6 +592,7 @@ func _eye_rows() -> void:
 		shadows.append([CharacterAppearance.SHADOW_TINTS[i], SHADOW_LABELS[i]])
 	_swatch_grid(shadows, look.shadow_colour, _wear_shadow, 8)
 	_pick_row("%%CHAR_EYE_LINER", LINER_LABELS, look.eye_liner, func(i: int) -> void: look.eye_liner = i, "prop:eye_liner")
+	_pick_row("%%CHAR_EYE_LINER_UNDER", UNDER_LABELS, look.eye_under, func(i: int) -> void: look.eye_under = i, "prop:eye_under")
 	_pick_row("%%CHAR_EYELASHES", LASH_LABELS, look.eyelashes, func(i: int) -> void: look.eyelashes = i, "prop:eyelashes")
 
 

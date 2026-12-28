@@ -2498,6 +2498,42 @@
 			"license": "Apache-2.0"
 		},
 		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "FFHQ-Wrinkle",
+			"source": "Hanyang University (labhai)",
+			"id": "",
+			"url": "https://github.com/labhai/ffhq-wrinkle-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "torchvision (MobileNetV3, ImageNet weights)",
+			"source": "PyTorch",
+			"id": "",
+			"url": "https://github.com/pytorch/vision",
+			"license": "BSD-3-Clause"
+		},
+		{
 			"asset": "face_population.json",
 			"path": "res://assets/_universe/characters/human/face_population.json",
 			"author": "Ava-256",
@@ -2869,7 +2905,7 @@
 		{
 			"asset": "human_bank.res",
 			"path": "res://assets/_universe/characters/human/human_bank.res",
-			"author": "Ava-256 (faces' mean, the main ways they differ and age, eyes' surroundings, nose bridges: measured on its 3D faces)",
+			"author": "Ava-256 (faces' mean, the main ways they differ and age, eyes' surroundings, nose bridges, smiles: measured on its 3D faces)",
 			"source": "Meta Platforms",
 			"id": "",
 			"url": "https://github.com/facebookresearch/ava-256",

@@ -41,6 +41,27 @@ def export(network, out):
     print(out, os.path.getsize(out) // 1024, "KB")
 
 
+def halved(path):
+    """The .onnx with its weights in half precision, half the size: the network itself still counts in single, as ONNX Runtime makes them again
+    when it loads it (lines_read.py's: what it reads moves by less than 0.002)."""
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    model = onnx.load(path)
+    graph, casts = model.graph, []
+    for one in list(graph.initializer):
+        if one.data_type != TensorProto.FLOAT or np.prod(one.dims) < 64:
+            continue
+        half = numpy_helper.from_array(numpy_helper.to_array(one).astype(np.float16), one.name + "_half")
+        casts.append(helper.make_node("Cast", [half.name], [one.name], to=TensorProto.FLOAT))
+        graph.initializer.remove(one)
+        graph.initializer.append(half)
+    nodes = casts + list(graph.node)
+    del graph.node[:]
+    graph.node.extend(nodes)
+    onnx.save(model, path)
+
+
 def check(out):
     """How far ONNX Runtime is from PyTorch."""
     import onnxruntime

@@ -9,10 +9,10 @@ extends RefCounted
 ##
 ##   {"format": "dyingstar.character", "version": 1, "written_by": "<game version>",
 ##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, dimples, freckles, ..., seed},
-##    "eyes": {"colour": id, "shadow": 0..1, "shadow_colour": name, "liner": name},
-##    "hair": {style, eumelanin, pheomelanin, grey, length, "cut": {..., part, tie}},
-##    "eyebrows": id, "eyebrow_shade": 0..15, "eyebrow_density": 0..1, "eyebrow_thickness": 0..1, "eyelashes": id, "lips": name,
-##    "beard": {style, length, "cut": {..., shape}},
+##    "eyes": {"colour": id, "shadow": 0..1, "shadow_colour": name, "liner": name, "under": name},
+##    "hair": {style, eumelanin, pheomelanin, grey, "cut": {..., part, tie}},
+##    "eyebrows": id, "eyebrow_shade": 0..15, "eyebrow_density": 0..1, "eyebrow_thickness": 0..1, "eyebrow_grey": 0..1,
+##    "eyelashes": id, "lips": name, "beard": {style, grey, "cut": {..., shape}},
 ##    "garments": [{"id": id, "tint": 0..255}, ...], "sliders": {key: value}}
 ##
 ## "eyebrow_shade" (0 = the hair's colour) and "lips" (CharacterAppearance.LIP_NAMES, "bare" for none) came later, with no
@@ -20,7 +20,9 @@ extends RefCounted
 ## them), its "seed" (without one, that of its shape, which placed its marks: CharacterAppearance.seed_before) and
 ## "eyebrow_density" (without it, brows as full as they were drawn by then: CharacterAppearance.BROWS_BEFORE) and
 ## "eyebrow_thickness" (0.5, the usual, without it). And so did the eyes' make-up, none without it: "shadow" (a share of the most),
-## "shadow_colour" (CharacterAppearance.SHADOW_NAMES), "liner" (LINER_NAMES).
+## "shadow_colour" (CharacterAppearance.SHADOW_NAMES), "liner" (LINER_NAMES), "under" (UNDER_NAMES). A document without a "grey" for
+## the beard has both it and the eyebrows as grey as they were by then, from the hair's (CharacterAppearance.wear_grey_before). The
+## "length" older ones give their hair and their beard is always 1: the cuts have their own.
 ##
 ## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments).
 ##
@@ -80,14 +82,14 @@ static func to_document(look: CharacterAppearance) -> Dictionary:
 		"eyes": {"colour": _id(cat["eye_colours"], look.eye_colour),
 				"shadow": _r(float(look.eye_shadow) / CharacterAppearance.EYE_SHADOW_MOST),
 				"shadow_colour": CharacterAppearance.SHADOW_NAMES[look.shadow_colour],
-				"liner": CharacterAppearance.LINER_NAMES[look.eye_liner]},
+				"liner": CharacterAppearance.LINER_NAMES[look.eye_liner], "under": CharacterAppearance.UNDER_NAMES[look.eye_under]},
 		"hair": {"style": _asset("hair", look.hair), "eumelanin": _r(look.hair_eumelanin),
-				"pheomelanin": _r(look.hair_pheomelanin), "grey": _r(look.hair_grey), "length": _r(look.hair_length),
-				"cut": hair_cut},
+				"pheomelanin": _r(look.hair_pheomelanin), "grey": _r(look.hair_grey), "cut": hair_cut},
 		"eyebrows": _asset("eyebrows", look.eyebrows), "eyelashes": _asset("eyelashes", look.eyelashes),
 		"eyebrow_shade": look.brow_shade, "eyebrow_density": _r(look.brow_density), "eyebrow_thickness": _r(look.brow_thickness),
+		"eyebrow_grey": _r(look.brow_grey),
 		"lips": BARE_LIPS if look.lip_colour == 0 else CharacterAppearance.LIP_NAMES[look.lip_colour - 1],
-		"beard": {"style": _asset("beard", look.beard), "length": _r(look.beard_length), "cut": beard_cut},
+		"beard": {"style": _asset("beard", look.beard), "grey": _r(look.beard_grey), "cut": beard_cut},
 		"garments": _garments(look),
 		"sliders": sliders,
 	}
@@ -137,12 +139,12 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 	look.eye_shadow = roundi(_f(eyes, "shadow", 0.0) * CharacterAppearance.EYE_SHADOW_MOST)
 	look.shadow_colour = _find(CharacterAppearance.SHADOW_NAMES, eyes.get("shadow_colour"), "eye shadow", warnings)
 	look.eye_liner = _find(CharacterAppearance.LINER_NAMES, eyes.get("liner"), "eye liner", warnings)
+	look.eye_under = _find(CharacterAppearance.UNDER_NAMES, eyes.get("under"), "line under the eyes", warnings)
 	var hair: Dictionary = _dict(d, "hair")
 	look.hair = _find_asset("hair", hair.get("style"), warnings)
 	look.hair_eumelanin = _f(hair, "eumelanin", look.hair_eumelanin)
 	look.hair_pheomelanin = _f(hair, "pheomelanin", look.hair_pheomelanin)
 	look.hair_grey = _f(hair, "grey", look.hair_grey)
-	look.hair_length = _f(hair, "length", look.hair_length)
 	var hair_cut: Dictionary = _dict(hair, "cut")
 	for field in HAIR_CUT_FIELDS:
 		look.cut.set(field, _f(hair_cut, field, look.cut.get(field)))
@@ -160,7 +162,11 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 			warnings.append("unknown lips colour '%s'" % lips)
 	var beard: Dictionary = _dict(d, "beard")
 	look.beard = _find_asset("beard", beard.get("style"), warnings)
-	look.beard_length = _f(beard, "length", look.beard_length)
+	if beard.has("grey"):
+		look.beard_grey = _f(beard, "grey", look.beard_grey)
+		look.brow_grey = _f(d, "eyebrow_grey", look.brow_grey)
+	else:
+		look.wear_grey_before()
 	var beard_cut: Dictionary = _dict(beard, "cut")
 	for field in BEARD_CUT_FIELDS:
 		look.beard_cut.set(field, _f(beard_cut, field, look.beard_cut.get(field)))

@@ -28,7 +28,7 @@ const CUT: Array[StringName] = PhotoLook.CUT_SETTINGS
 const BEARD: Array[StringName] = PhotoLook.BEARD_SETTINGS
 const COLOURS: Array[StringName] = PhotoLook.COLOURS
 const SLOTS: Array[StringName] = [&"eyebrows", &"brow_shade", &"lip_colour", &"eye_colour", &"eye_shadow", &"shadow_colour", &"eye_liner",
-	&"eyelashes"]
+	&"eye_under", &"eyelashes"]
 ## The expressions people are photographed with: FaceLife.EXPRESSIONS keys, by how often.
 const WORN: Array[StringName] = [&"neutral", &"neutral", &"neutral", &"smile", &"smile", &"laugh", &"surprise", &"sad", &"angry"]
 
@@ -168,6 +168,7 @@ static func look_of(seed_value: int, rng: RandomNumberGenerator) -> CharacterApp
 		look.hair_eumelanin = rng.randf_range(0.03, 1.0)
 		look.hair_pheomelanin = rng.randf_range(0.5, 1.0) if rng.randf() < 0.2 else rng.randf_range(0.0, 0.3)
 		look.hair_grey = rng.randf() if rng.randf() < 0.3 else 0.0
+		look.wear_grey_before()
 	if rng.randf() < 0.5:
 		look.eyebrows = rng.randi_range(1, CharacterAppearance.choice_count("eyebrows") - 1)
 		look.brow_density = rng.randf_range(0.35, 1.0)
@@ -184,6 +185,7 @@ static func look_of(seed_value: int, rng: RandomNumberGenerator) -> CharacterApp
 		look.eye_shadow = rng.randi_range(0, CharacterAppearance.EYE_SHADOW_MOST)
 		look.shadow_colour = rng.randi_range(0, CharacterAppearance.SHADOW_TINTS.size() - 1)
 		look.eye_liner = rng.randi_range(0, CharacterAppearance.LINER_NAMES.size() - 1)
+		look.eye_under = rng.randi_range(0, CharacterAppearance.UNDER_NAMES.size() - 1)
 		look.eyelashes = rng.randi_range(0, CharacterAppearance.choice_count("eyelashes") - 1)
 	look.canonicalise()
 	return CreatorLimits.limit(look)

@@ -22,13 +22,13 @@ const TEMPER_PRICE: float = 0.03
 const UNEVEN_PRICE := Vector2(0.03, 0.08)
 ## What a dimple of another shape than the photo's costs, as much as one zone's lines so many times deeper (their logarithm), squared;
 ## and one a whole height off (both ends of where chins have it).
-const CLEFT_PRICE := Vector2(0.8, 0.5)
+const CLEFT_PRICE := Vector2(1.5, 2.0)
 
 
 ## The seed for the face of a photo that smiles as much as [param smile] (0 not at all, 1 an ordinary smile), as unevenly as [param uneven]
-## (FaceFromPhoto.uneven_smile()), the skins' seeds looked among from [param from] on. [param lines]: how much deeper its lines are than most
-## people's, zone by zone (the logarithm), where they are told; [param cleft]: of what shape its chin's dimple is (0 to 2) and at what
-## height (0..1), or empty.
+## (FaceFromPhoto.uneven_smile()), the skins' seeds looked among from [param from] on. [param lines]: how much deeper its lines are than
+## most people's, zone by zone (the logarithm), where they are told; [param cleft]: of what shape its chin's dimple is (0 to 2) and at
+## what height (0..1), or empty (both PhotoLines.wear()'s).
 static func of(from: int, smile: float, uneven: float = 0.0, lines := PackedFloat32Array(), cleft := PackedFloat32Array()) -> int:
 	var skin: int = ComplexionMaps.nearest_skin(lines, PackedFloat32Array() if cleft.is_empty() else PackedFloat32Array([
 			cleft[0], cleft[1], CLEFT_PRICE.x, CLEFT_PRICE.y]))

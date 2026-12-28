@@ -80,9 +80,9 @@ const SPEC_BY_KIND: Dictionary = {"eyelashes": 0.0, "eyebrows": 0.3}
 ## at 1 a black one turned white on the side a lamp grazed, its moustache against the sun. At 3 a black or brown
 ## beard lets nothing through and a blond or white one keeps a dimmer, deeper glow; at 2 a black beard still greyed.
 const THROUGH_HAIRS_BY_KIND: Dictionary = {"beard": 3.0}
-## Share of the hair's grey each kind takes (human_hair_strands.gdshader grey_share), when not all of it: eyebrows
-## grey after the hair, eyelashes hardly ever.
-const GREY_SHARE_BY_KIND: Dictionary = {"eyebrows": 0.55, "eyelashes": 0.15}
+## Share of the hair's grey each kind takes (human_hair_strands.gdshader grey_share), when not all of it: eyelashes hardly ever turn grey.
+## (The beard and the eyebrows have their own: CharacterAppearance.beard_grey, brow_grey.)
+const GREY_SHARE_BY_KIND: Dictionary = {"eyelashes": 0.15}
 ## How many real hairs a drawn hair of each kind stands for where the hair greys (human_hair_strands.gdshader
 ## hairs_per_strand), when not the shader's (a head of hair's): these are seen one by one, each white or coloured.
 const HAIRS_PER_STRAND_BY_KIND: Dictionary = {"beard": 1.0, "eyebrows": 1.0, "eyelashes": 1.0}
