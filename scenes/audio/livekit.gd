@@ -15,11 +15,11 @@ const MIC_CHANNELS := 1
 const MIC_QUEUE_SIZE := 0
 ## How often who we hear is brought in line with who is near (s).
 const HEARING_INTERVAL_S: float = 0.25
-## A voice is asked for under the first distance (m) and let go past the second: the gap keeps a player
-## walking along the edge from being subscribed and dropped over and over. The first is the range a speaker
-## fades to silence at.
-const HEAR_WITHIN_M: float = VoiceSpeaker.RANGE_M
-const HEAR_UNTIL_M: float = HEAR_WITHIN_M + 15.0
+## A voice is asked for within the reach its speaker gives it (VoiceReach) and this share more, to be there when
+## one steps into it, and let go past a second share: the gap keeps a player walking along the edge from being
+## subscribed and dropped over and over.
+const HEAR_WITHIN: float = 1.1
+const HEAR_UNTIL: float = 1.25
 ## Voices received at once: in a crowd, the nearest ones. One already heard counts as HEARD_BONUS_M nearer,
 ## so two players at the same distance do not take each other's place over and over.
 const MAX_VOICES: int = 16
@@ -107,6 +107,8 @@ var _audio_bridges: Dictionary = {}
 # Participants whose tracks we asked the room for: identity -> true.
 var _subscribed: Dictionary = {}
 var _hearing_in: float = 0.0
+## Whether anybody is within reach of our own voice. With nobody there it does not leave this machine.
+var _someone_near: bool = true
 var _rejoin_after: float = REJOIN_FIRST_S
 var _connected_ms: int = -1
 var _mic: VoiceMic = null
@@ -144,6 +146,14 @@ func _ready():
 	SettingsManager.microphone_muted_changed.connect(_on_microphone_muted_changed)
 	_duck_music()
 	_join_room()
+	PlayerServices.changed.connect(_on_services_changed)
+	VoiceMutes.refresh_blocked()
+
+
+## Somebody was blocked, or no longer is, in the contacts.
+func _on_services_changed(area: String) -> void:
+	if area == "friends":
+		VoiceMutes.refresh_blocked()
 
 
 ## The music steps back while someone speaks (a compressor on its bus, driven by the voices).
@@ -296,9 +306,9 @@ func forbid_participant(participant_id: String) -> void:
 	_forbidden[participant_id] = true
 
 
-## Whether a voice [param distance_m] away is wanted, given whether it is heard now.
-static func wants_voice(distance_m: float, heard: bool) -> bool:
-	return distance_m <= (HEAR_UNTIL_M if heard else HEAR_WITHIN_M)
+## Whether a voice [param distance_m] away that carries [param range_m] is wanted, given whether it is heard now.
+static func wants_voice(distance_m: float, range_m: float, heard: bool) -> bool:
+	return distance_m <= range_m * (HEAR_UNTIL if heard else HEAR_WITHIN)
 
 
 ## Ask the room for the voices of the players near us, and let go of the others.
@@ -311,11 +321,16 @@ func _update_hearing() -> void:
 		return
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	var distances: Dictionary = {}  # those in range: participant -> metres
+	var own: Player = Player.of(camera)
+	var own_range_m: float = VoiceReach.range_of(own) if own != null else VoiceReach.MAX_M
+	_someone_near = own == null
 	for participant_id: String in _identity_by_participant.values():
 		var body: Node3D = _find_player_node(participant_id)
 		if body != null and camera != null:
 			var distance_m: float = camera.global_position.distance_to(body.global_position)
-			if wants_voice(distance_m, _subscribed.has(participant_id)):
+			_someone_near = _someone_near or distance_m <= own_range_m * HEAR_UNTIL
+			if not VoiceMutes.is_muted(participant_id) \
+					and wants_voice(distance_m, VoiceReach.range_of(body), _subscribed.has(participant_id)):
 				distances[participant_id] = distance_m
 	var wanted: Dictionary = nearest(distances, _subscribed, MAX_VOICES)
 	for participant_id: String in _subscribed.keys():
@@ -453,6 +468,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	due["probed_ms"] = now
 	var speaker: VoiceSpeaker = due["player"]
+	speaker.reach_as(VoiceReach.of(speaker.get_parent()))
 	speaker.position.y = VoiceAcoustics.mouth_height(speaker.get_parent())
 	speaker.hear_as(VoiceAcoustics.probe(speaker.get_parent(), speaker.global_position, Player.of(camera),
 			camera.global_position, speaker.on_air()))
@@ -511,7 +527,8 @@ func _process(delta: float) -> void:
 		var chunk := _mic_pending.slice(0, _mic_chunk_samples)
 		_mic_pending = _mic_pending.slice(_mic_chunk_samples)
 		# capture_frame(data, sample_rate, num_channels, samples_per_channel)
-		_mic_source.capture_frame(chunk, _mic_sample_rate, MIC_CHANNELS, _mic_chunk_samples)
+		if _someone_near:
+			_mic_source.capture_frame(chunk, _mic_sample_rate, MIC_CHANNELS, _mic_chunk_samples)
 	ClientPerf.scope_end("livekit_mic", _mic_token)
 
 func _on_data_received(_data, _participant, _kind, _topic):

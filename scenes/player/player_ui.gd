@@ -18,6 +18,7 @@ const TALKING_HOLD_S : float = 0.3
 var speaker_status := true
 var bus_master_index := 0
 var _talking_s := 0.0
+var _reach_label: Label = null
 
 # Reticle manager: draws the permanent small dot (base) AND the on-demand
 # aim/overlay crosshairs. Single place responsible for all crosshair drawing.
@@ -43,6 +44,7 @@ func _ready() -> void:
 	# between sessions. The HUD only displays it and asks for the change.
 	SettingsManager.microphone_muted_changed.connect(_refresh_microphone_button)
 	_refresh_microphone_button(SettingsManager.is_microphone_muted())
+	show_voice_reach(VoiceReach.SPEAK)
 
 ## The microphone button is green while the others hear us: the one sign that the key was taken, or that an
 ## open microphone is picking up the room.
@@ -85,6 +87,19 @@ func toggle_speaker() -> void:
 ## Mute/unmute your microphone. From the button on the HUD, or from its key (toggle_microphone).
 func toggle_microphone() -> void:
 	SettingsManager.set_microphone_muted(not SettingsManager.is_microphone_muted())
+
+
+## Beside the microphone: how far our voice carries ([param reach], VoiceReach).
+func show_voice_reach(reach: int) -> void:
+	if _reach_label == null:
+		_reach_label = Label.new()
+		_reach_label.position = Vector2(84.0, 6.0)
+		_reach_label.add_theme_font_size_override("font_size", 15)
+		_reach_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		_reach_label.add_theme_constant_override("outline_size", 4)
+		_reach_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button_microphone.get_parent().get_parent().add_child(_reach_label)
+	_reach_label.text = VoiceReach.TABLE[VoiceReach.valid(reach)].label
 
 
 func _on_button_speaker_pressed() -> void:

@@ -1600,6 +1600,32 @@ func _look_from(event: InputEvent) -> void:
 		player.mouse_motion = -event.relative * 0.001
 
 
+## Our voice carries further, or back to a whisper: said to the others, and shown beside the microphone.
+func _next_voice_reach() -> void:
+	player.voice_reach = VoiceReach.next(player.voice_reach)
+	player.client_send_action_to_server({"action": "update_property", "voice_reach": player.voice_reach})
+	player.get_node("UserInterface").show_voice_reach(player.voice_reach)
+
+
+## Silence whoever we look at, for us alone, or hear them again. No name is said: we may not know them.
+func _mute_aimed_voice() -> void:
+	var agent: Node = NetworkOrchestrator.network_agent
+	var camera: Camera3D = player.get_viewport().get_camera_3d()
+	if camera == null or agent == null or not ("players_list" in agent):
+		return
+	var others: Dictionary = agent.players_list.duplicate()
+	others.erase(Player.own_horizon_id())
+	for id: String in others.keys():
+		if others[id] == player:
+			others.erase(id)
+	var aimed: String = VoiceMutes.aimed(others, camera.global_position, -camera.global_basis.z,
+			player.global_basis.y.normalized())
+	if aimed == "":
+		_push_notice(tr("%%VOICE_MUTE_NOBODY"))
+	else:
+		_push_notice(tr("%%VOICE_MUTED" if VoiceMutes.toggle(aimed) else "%%VOICE_UNMUTED"))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if player.remote_player: return
 	# Pause menu (Esc) is a hard modal: ignore EVERY player input — seated controls, radial wheels,
@@ -1627,6 +1653,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.get_node("UserInterface").toggle_speaker()
 	if InputCombo.pressed(event, "toggle_microphone"):
 		player.get_node("UserInterface").toggle_microphone()
+	if InputCombo.pressed(event, "voice_reach"):
+		_next_voice_reach()
+	if InputCombo.pressed(event, "voice_mute_player"):
+		_mute_aimed_voice()
 	if InputCombo.pressed(event, "star_map") and _star_map != null and _services != null:
 		if _star_map_open():
 			_services.close()  # the tablet goes, its NAVIGATION tab with it, the chart with the tab
@@ -3203,6 +3233,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 		if live and stance != player.stance:
 			_play_clothes_sfx(true)  # crouching, lying down, standing back up
 		player.stance = stance  # server-owned: owner reads the echo AND remotes get the pose
+	if data.has("voice_reach") and (player.remote_player or not _sfx_live):  # ours: as we left it, then our key's
+		player.voice_reach = VoiceReach.valid(data["voice_reach"])
+		if not player.remote_player:
+			player.get_node("UserInterface").show_voice_reach(player.voice_reach)
 	if data.has("floating"):
 		player.floating = bool(data["floating"])  # weightless: no footsteps (see _update_footsteps)
 	if data.has("thrusting"):

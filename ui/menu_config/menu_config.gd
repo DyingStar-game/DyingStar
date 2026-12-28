@@ -51,6 +51,8 @@ const ACTION_GROUPS : Dictionary = {
 			"toggle_speaker": "%%ACT_TOGGLE_SPEAKER",
 			"toggle_microphone": "%%ACT_TOGGLE_MICROPHONE",
 			"voice_push_to_talk": "%%ACT_PUSH_TO_TALK",
+			"voice_reach": "%%ACT_VOICE_REACH",
+			"voice_mute_player": "%%ACT_VOICE_MUTE_PLAYER",
 		},
 		"%%KM_SECTION_GALLERY": {
 			"screenshot": "%%ACT_SCREENSHOT",

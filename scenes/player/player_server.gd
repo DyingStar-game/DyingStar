@@ -19,8 +19,8 @@ const REACH_GUARD_M: float = 8.0
 ## The same for a vehicle's door that has no handle to measure to: to the vehicle's origin, a truck's length away.
 const VEHICLE_REACH_GUARD_M: float = 15.0
 ## What a client may write on its own player through `update_property` (client_writable): its tool out, the
-## drill running, where its head and eyes look, a VR player's hands.
-const CLIENT_WRITABLE: Array[String] = ["tools", "perforating", "head", "head_yaw", "eye", "vr_hands"]
+## drill running, where its head and eyes look, a VR player's hands, how far its voice carries.
+const CLIENT_WRITABLE: Array[String] = ["tools", "perforating", "head", "head_yaw", "eye", "vr_hands", "voice_reach"]
 ## Kept in sync with Player.JUMP — a `match` pattern needs a compile-time constant, so we can't read
 ## `player.JUMP` here.
 const JUMP: String = "jump"
@@ -631,6 +631,9 @@ func server_action_received(data: Dictionary) -> void:
 				props.erase("eye")  # the server's look ray needs it, nobody else does
 			if props.has("vr_hands") and not VrHandsCodec.valid(props["vr_hands"]):
 				props.erase("vr_hands")  # a VR player's hands are 40 characters or nothing (VrHandsCodec)
+			if props.has("voice_reach"):
+				props["voice_reach"] = VoiceReach.valid(props["voice_reach"])
+				player.voice_reach = props["voice_reach"]
 			if not props.is_empty():
 				player.server_send_properties_to_client(props)
 		"perforate_rock":

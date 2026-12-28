@@ -26,15 +26,15 @@ func after_each() -> void:
 	NetworkOrchestrator.network_agent = _agent_before
 
 
-func test_a_voice_is_wanted_in_range_only() -> void:
-	assert_true(LIVEKIT_AUDIO.wants_voice(10.0, false))
-	assert_false(LIVEKIT_AUDIO.wants_voice(LIVEKIT_AUDIO.HEAR_UNTIL_M + 1.0, true))
+func test_a_voice_is_wanted_within_its_reach_only() -> void:
+	for row: Dictionary in VoiceReach.TABLE:
+		assert_true(LIVEKIT_AUDIO.wants_voice(row.range_m, row.range_m, false))
+		assert_false(LIVEKIT_AUDIO.wants_voice(row.range_m * 1.3, row.range_m, true))
 
 
 func test_the_edge_of_the_range_does_not_flicker() -> void:
-	var between: float = (LIVEKIT_AUDIO.HEAR_WITHIN_M + LIVEKIT_AUDIO.HEAR_UNTIL_M) * 0.5
-	assert_true(LIVEKIT_AUDIO.wants_voice(between, true), "heard: kept")
-	assert_false(LIVEKIT_AUDIO.wants_voice(between, false), "not heard: not asked for yet")
+	assert_true(LIVEKIT_AUDIO.wants_voice(35.0, 30.0, true), "heard: kept")
+	assert_false(LIVEKIT_AUDIO.wants_voice(35.0, 30.0, false), "not heard: not asked for yet")
 
 
 func test_a_voice_plays_on_its_speakers_body() -> void:

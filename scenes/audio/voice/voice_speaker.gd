@@ -15,11 +15,7 @@ const LEAD_S: float = 0.1
 ## waiting beyond the lead (s) that calls for it.
 const CATCH_UP_MAX: float = 0.04
 const CATCH_UP_OVER_S: float = 0.1
-## Measured in the town hall of a village: with 2 m, someone 5 m away was lost in the music and the wind.
-## Full level within this (m), then half of it each time the distance doubles, down to silence at RANGE_M.
-const NEAR_M: float = 4.0
-const RANGE_M: float = 150.0
-## Level of a voice on the radio (dB): the distance does not count, up to RANGE_M. That of someone 4 m away
+## Level of a voice on the radio (dB): the distance does not count, up to VoiceReach.MAX_M. That of someone 4 m away
 ## (measured aboard the station, where nothing else is heard).
 const RADIO_DB: float = -5.0
 ## Height of the mouth of a standing player above its origin, its feet (m): VoiceAcoustics.mouth_height.
@@ -30,6 +26,7 @@ var _capacity: int = 0
 var _acoustics: AcousticBus = null
 var _target := SoundPath.new()
 var _probed: bool = false
+var _reach: int = VoiceReach.SPEAK
 
 
 func _init(mix_rate: float = 48000.0) -> void:
@@ -39,9 +36,8 @@ func _init(mix_rate: float = 48000.0) -> void:
 	stream = generator
 	position = Vector3(0.0, MOUTH_HEIGHT_M, 0.0)
 	attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-	unit_size = NEAR_M
-	max_distance = RANGE_M
 	max_db = 0.0
+	_apply_reach()
 
 
 func _ready() -> void:
@@ -85,18 +81,34 @@ func on_radio() -> bool:
 	return not _target.carried
 
 
+## From now on this voice carries as far as [param reach] (VoiceReach).
+func reach_as(reach: int) -> void:
+	if reach == _reach:
+		return
+	_reach = reach
+	_apply_reach()
+
+
+func _apply_reach() -> void:
+	var row: Dictionary = VoiceReach.TABLE[_reach]
+	unit_size = row.near_m
+	max_distance = VoiceReach.MAX_M if on_radio() else row.range_m
+	volume_db = RADIO_DB if on_radio() else row.db + (_acoustics.level_db() if _acoustics != null else 0.0)
+
+
 ## From now on this voice is heard as [param path]; with no air to carry it, on the radio.
 func hear_as(path: SoundPath) -> void:
-	if path.carried != _target.carried:
-		_switch_radio(not path.carried)
+	var switched: bool = path.carried != _target.carried
 	_target = path
+	if switched:
+		_switch_radio(on_radio())
 	_probed = true
 	_acoustics.follow(path)
 
 
 func _process(delta: float) -> void:
 	if _acoustics.advance(delta):
-		volume_db = RADIO_DB if on_radio() else _acoustics.level_db()
+		_apply_reach()
 
 
 func _switch_radio(on: bool) -> void:
@@ -104,6 +116,7 @@ func _switch_radio(on: bool) -> void:
 			else AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	panning_strength = 0.0 if on else 1.0  # in the helmet, from nowhere
 	_acoustics.enable_own(on)
+	_apply_reach()
 
 
 ## The band and the grain of a suit's radio.

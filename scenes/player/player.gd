@@ -360,6 +360,8 @@ var seated_role: String = ""
 ## Movement stance, replicated so remotes show it: 0 = standing, 1 = crouched, 2 = prone. Server-owned —
 ## it caps the speed, resizes the collider, and drives the crouch/crawl animation.
 var stance: int = 0
+## Replicated STATE, the owner's to choose: how far their voice carries, whispered, spoken or shouted (VoiceReach).
+var voice_reach: int = VoiceReach.SPEAK
 ## Replicated STATE, owned by the server: true while nothing holds the body — no gravity area, or the dev
 ## EVA flight. Every client reads it for every avatar (its own and the others'): a body that floats
 ## takes no steps. The server is the only one that knows: a client neither tracks another avatar's
