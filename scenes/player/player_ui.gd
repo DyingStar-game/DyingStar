@@ -18,6 +18,8 @@ const TALKING_HOLD_S : float = 0.3
 var speaker_status := true
 var bus_master_index := 0
 var _talking_s := 0.0
+var _reach_text: String = ""
+var _shown_radio: int = VoiceRadio.NONE
 var _reach_label: Label = null
 
 # Reticle manager: draws the permanent small dot (base) AND the on-demand
@@ -51,6 +53,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	_show_radio(VoiceRadio.current().held)
 	var was: bool = _talking_s > 0.0
 	_talking_s = TALKING_HOLD_S if VoiceMeter.own_level > 0.02 else _talking_s - delta
 	if was != (_talking_s > 0.0):
@@ -99,7 +102,21 @@ func show_voice_reach(reach: int) -> void:
 		_reach_label.add_theme_constant_override("outline_size", 4)
 		_reach_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button_microphone.get_parent().get_parent().add_child(_reach_label)
-	_reach_label.text = VoiceReach.TABLE[VoiceReach.valid(reach)].label
+	_reach_text = VoiceReach.TABLE[VoiceReach.valid(reach)].label
+	_shown_radio = VoiceRadio.NONE
+	_reach_label.text = _reach_text
+
+
+## While the key of a radio channel is held, that channel takes the place of the voice's reach.
+func _show_radio(channel: int) -> void:
+	if channel == _shown_radio or _reach_label == null:
+		return
+	_shown_radio = channel
+	if channel == VoiceRadio.NONE:
+		_reach_label.text = _reach_text
+	else:
+		var on_it: bool = VoiceRadio.current().has(channel)
+		_reach_label.text = VoiceRadio.CHANNELS[channel].label if on_it else VoiceRadio.CHANNELS[channel].none
 
 
 func _on_button_speaker_pressed() -> void:

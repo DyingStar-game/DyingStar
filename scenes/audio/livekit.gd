@@ -23,6 +23,9 @@ const HEAR_UNTIL: float = 1.25
 ## Voices received at once: in a crowd, the nearest ones. One already heard counts as HEARD_BONUS_M nearer,
 ## so two players at the same distance do not take each other's place over and over.
 const MAX_VOICES: int = 16
+## What a radio channel takes to open (s): the others ask for our voice only then.
+const RADIO_OPENS_S: float = 0.3
+const RADIO_BLIP: AudioStream = preload("res://assets/_universe/audio/sfx/ui/screen-button-blip.ogg")
 const HEARD_BONUS_M: float = 3.0
 ## Each voice's way through the world is looked at again this often (s), one voice per physics step.
 const ACOUSTICS_INTERVAL_S: float = 0.2
@@ -112,10 +115,12 @@ var _subscribed: Dictionary = {}
 var _hearing_in: float = 0.0
 ## Whether anybody is within reach of our own voice. With nobody there it does not leave this machine.
 var _someone_near: bool = true
-## The one we are on a call with, when too far to be heard by themselves: heard in our DataPad.
-var _on_line: String = ""
+## Those heard in our DataPad, being too far to be heard by themselves: id -> the ear they come to (-1 left .. 1), for
+## the one we are on a call with and those who speak on a radio channel of ours.
+var _lines: Dictionary = {}
 var _rejoin_after: float = REJOIN_FIRST_S
 var _connected_ms: int = -1
+var _blip: AudioStreamPlayer = null
 var _mic: VoiceMic = null
 var _talk_tail_s: float = 0.0
 
@@ -153,12 +158,16 @@ func _ready():
 	_join_room()
 	PlayerServices.changed.connect(_on_services_changed)
 	VoiceMutes.refresh_blocked()
+	VoiceRadio.current().say = _say_on_radio
+	VoiceRadio.current().refresh()
 
 
 ## Somebody was blocked, or no longer is, in the contacts.
 func _on_services_changed(area: String) -> void:
 	if area == "friends":
 		VoiceMutes.refresh_blocked()
+	elif area in ["groups", "corporations"]:
+		VoiceRadio.current().refresh()
 
 
 ## The music steps back while someone speaks (a compressor on its bus, driven by the voices).
@@ -339,9 +348,9 @@ static func wants_voice(distance_m: float, range_m: float, heard: bool) -> bool:
 ## Looked at again and again rather than on events: a voice needs our room joined, the other one's too,
 ## their microphone published, and their body in our world. These come in any order and any of them can go
 ## away and come back, and each order missed was somebody nobody heard.
-func _update_hearing() -> void:
+func _update_hearing(delta: float = HEARING_INTERVAL_S) -> void:
 	var caller: String = VoiceCall.on_the_line()
-	VoiceCall.current().tick(HEARING_INTERVAL_S, _identity_by_participant.values().has(caller))
+	VoiceCall.current().tick(delta, _identity_by_participant.values().has(caller))
 	if room == null or link_state != LinkState.CONNECTED:
 		return
 	var camera: Camera3D = get_viewport().get_camera_3d()
@@ -356,18 +365,27 @@ func _update_hearing() -> void:
 			_someone_near = _someone_near or distance_m <= own_range_m * HEAR_UNTIL
 			if not VoiceMutes.is_muted(participant_id) \
 					and wants_voice(distance_m, VoiceReach.range_of(body),
-					_subscribed.has(participant_id) and participant_id != _on_line):
+					_subscribed.has(participant_id) and not _lines.has(participant_id)):
 				distances[participant_id] = distance_m
-	var on_line: String = caller if not distances.has(caller) and not _forbidden.has(caller) \
-			and not VoiceMutes.is_muted(caller) else ""
-	if on_line != _on_line:
-		for changed: String in [on_line, _on_line]:
-			_free_speakers_of(changed)
-		_on_line = on_line
+	var lines: Dictionary = {}
+	var speakers: Dictionary = VoiceRadio.current().speakers()
+	for id: String in speakers:
+		lines[id] = float(VoiceRadio.CHANNELS[speakers[id]].pan)
 	if caller != "":
+		lines[caller] = 0.0
+	for id: String in lines.keys():
+		if distances.has(id) or _forbidden.has(id) or VoiceMutes.is_muted(id):
+			lines.erase(id)
+	var before: Dictionary = _lines
+	_lines = lines
+	for id: String in before.keys() + lines.keys():
+		if before.get(id) != lines.get(id):
+			_free_speakers_of(id)
+	if caller != "" or VoiceRadio.current().on_air() != VoiceRadio.NONE:
 		_someone_near = true
-	if _identity_by_participant.values().has(_on_line):
-		distances[_on_line] = 0.0
+	for id: String in _identity_by_participant.values():
+		if lines.has(id):
+			distances[id] = -HEARD_BONUS_M  # before all those around us
 	var wanted: Dictionary = nearest(distances, _subscribed, MAX_VOICES)
 	for participant_id: String in _subscribed.keys():
 		if not wanted.has(participant_id):
@@ -483,17 +501,18 @@ func _free_speakers_of(participant_id: String) -> void:
 			bridge["player"].free()
 
 
-## Give the voice [param key] a speaker on its player's body, or on ours for the one on the line. False while there is no such body: a voice
-## is never played from nowhere.
+## Give the voice [param key] a speaker on its player's body, or on ours for one of _lines. False while there is no
+## such body: a voice is never played from nowhere.
 func _attach_speaker(key: String) -> bool:
 	var bridge: Dictionary = _audio_bridges[key]
-	var on_line: bool = bridge["participant_id"] == _on_line
+	var on_line: bool = _lines.has(bridge["participant_id"])
 	var body: Node3D = Player.of(get_viewport().get_camera_3d()) if on_line \
 			else _find_player_node(bridge["participant_id"])
 	if body == null:
 		return false
-	var speaker := VoiceSpeaker.new(bridge["mix_rate"], VoiceCall.delay_s if on_line else 0.0)
-	# FaceLife finds a voice by its prefix: that of a call must not move our own mouth.
+	var speaker := VoiceSpeaker.new(bridge["mix_rate"], VoiceCall.delay_s, _lines[bridge["participant_id"]]) if on_line \
+			else VoiceSpeaker.new(bridge["mix_rate"])
+	# FaceLife finds a voice by its prefix: that of a call or a radio must not move our own mouth.
 	speaker.name = ("LKLine_" if on_line else "LKAudio_") + key
 	body.add_child(speaker)
 	if on_line:
@@ -510,8 +529,8 @@ func _attach_speaker(key: String) -> bool:
 func _physics_process(_delta: float) -> void:
 	var due: Dictionary = {}
 	for bridge: Dictionary in _audio_bridges.values():
-		if bridge["participant_id"] != _on_line and is_instance_valid(bridge["player"]) and bridge["player"].is_inside_tree() \
-				and (due.is_empty() or bridge["probed_ms"] < due["probed_ms"]):
+		if not _lines.has(bridge["participant_id"]) and is_instance_valid(bridge["player"]) \
+				and bridge["player"].is_inside_tree() and (due.is_empty() or bridge["probed_ms"] < due["probed_ms"]):
 			due = bridge
 	var now: int = Time.get_ticks_msec()
 	var camera: Camera3D = get_viewport().get_camera_3d()
@@ -582,9 +601,21 @@ func _process(delta: float) -> void:
 			_mic_source.capture_frame(chunk, _mic_sample_rate, MIC_CHANNELS, _mic_chunk_samples)
 	ClientPerf.scope_end("livekit_mic", _mic_token)
 
-func _on_data_received(_data, _participant, _kind, _topic):
-	# print("[livekit] Data from ", _participant.get_identity(), ": ", _data.get_string_from_utf8())
-	pass
+func _on_data_received(data: PackedByteArray, participant: Object, _kind: int, topic: String) -> void:
+	if topic == VoiceRadio.TOPIC and data.size() < 8 \
+			and VoiceRadio.current().hear(_identity_of(participant), data.get_string_from_ascii()):
+		_update_hearing(0.0)  # now: the first word is on its way
+
+
+func _say_on_radio(word: String, to: PackedStringArray) -> void:
+	if room == null or link_state != LinkState.CONNECTED or not may_speak:
+		return
+	var there := PackedStringArray()  # with nobody named it would go to the whole room
+	for id: String in to:
+		if _identity_by_participant.values().has(id):
+			there.append(id)
+	if not there.is_empty():
+		room.get_local_participant().publish_data(word.to_ascii_buffer(), true, there, VoiceRadio.TOPIC)
 
 # ------------------------------------------------------------------------ teardown
 
@@ -598,6 +629,7 @@ func shutdown() -> void:
 		return
 	_shut_down = true
 	VoiceCall.current().hang_up()
+	VoiceRadio.current().forget()
 	set_process(false)  # FIRST: our _process must not run again this frame
 
 	# Deliberately minimal. Leaving the room already stops publishing AND receiving, so muting or
@@ -713,13 +745,20 @@ func is_microphone_enabled() -> bool:
 ## Whether the microphone sends now: not muted, and in push-to-talk while its key is held, and
 ## RELEASE_TAIL_S more -- never while a text field has the keyboard (typing a V in the chat is no talking).
 func _sending(delta: float) -> bool:
+	var focus: Control = get_viewport().gui_get_focus_owner()
+	var typing: bool = focus is LineEdit or focus is TextEdit
+	var channel: int = VoiceRadio.NONE
+	if _mic_enabled and may_speak and not typing:
+		for i: int in VoiceRadio.CHANNELS.size():
+			if InputMap.has_action(VoiceRadio.CHANNELS[i].key) and Input.is_action_pressed(VoiceRadio.CHANNELS[i].key):
+				channel = i
+	_radio_key(delta, channel)
 	if not _mic_enabled:
 		_talk_tail_s = 0.0
 		return false
-	if SettingsManager.voice_mode() == SettingsManager.VOICE_OPEN_MIC:
+	if SettingsManager.voice_mode() == SettingsManager.VOICE_OPEN_MIC or VoiceRadio.current().on_air() != VoiceRadio.NONE:
 		return true
-	var focus: Control = get_viewport().gui_get_focus_owner()
-	if focus is LineEdit or focus is TextEdit:
+	if typing:
 		_talk_tail_s = 0.0
 		return false
 	if InputMap.has_action(PUSH_TO_TALK_ACTION) and Input.is_action_pressed(PUSH_TO_TALK_ACTION):
@@ -727,6 +766,27 @@ func _sending(delta: float) -> bool:
 		return true
 	_talk_tail_s -= delta
 	return _talk_tail_s > 0.0
+
+
+## The key of a radio channel, held or not. The blip as it opens is the sign to speak: before it, the others were
+## not listening yet.
+func _radio_key(delta: float, channel: int) -> void:
+	var radio: VoiceRadio = VoiceRadio.current()
+	var before: int = radio.on_air()
+	radio.tick(delta, channel)
+	if radio.on_air() == before or radio.on_air() == VoiceRadio.NONE:
+		return
+	_someone_near = true
+	await get_tree().create_timer(RADIO_OPENS_S).timeout
+	if radio.on_air() == VoiceRadio.NONE:
+		return
+	if _blip == null:
+		_blip = AudioStreamPlayer.new()
+		_blip.stream = RADIO_BLIP
+		_blip.bus = &"SFX"
+		_blip.volume_db = -12.0
+		add_child(_blip)
+	_blip.play()
 
 func _on_microphone_muted_changed(muted: bool) -> void:
 	set_microphone_enabled(not muted)

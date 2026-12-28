@@ -27,12 +27,15 @@ var _acoustics: AcousticBus = null
 var _target := SoundPath.new()
 var _probed: bool = false
 var _lead_s: float = LEAD_S
+var _pan: float = 0.0
 var _reach: int = VoiceReach.SPEAK
 
 
-## [param delay_s]: how much later than it can be the voice is heard (a call over a great distance).
-func _init(mix_rate: float = 48000.0, delay_s: float = 0.0) -> void:
+## [param delay_s]: how much later than it can be the voice is heard (a call over a great distance). [param pan]: the ear
+## the radio comes to, -1 (left) .. 1.
+func _init(mix_rate: float = 48000.0, delay_s: float = 0.0, pan: float = 0.0) -> void:
 	_lead_s = LEAD_S + delay_s
+	_pan = pan
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = mix_rate
 	generator.buffer_length = BUFFER_S + delay_s
@@ -44,7 +47,7 @@ func _init(mix_rate: float = 48000.0, delay_s: float = 0.0) -> void:
 
 
 func _ready() -> void:
-	_acoustics = AcousticBus.new(StringName("%s%d" % [BUS_PREFIX, get_instance_id()]), &"VoIP", _radio_effects())
+	_acoustics = AcousticBus.new(StringName("%s%d" % [BUS_PREFIX, get_instance_id()]), &"VoIP", _radio_effects(_pan))
 	bus = _acoustics.name
 	play()
 	_playback = get_stream_playback()
@@ -123,8 +126,8 @@ func _switch_radio(on: bool) -> void:
 	_apply_reach()
 
 
-## The band and the grain of a suit's radio.
-static func _radio_effects() -> Array[AudioEffect]:
+## The band and the grain of a suit's radio, in the ear [param pan] says.
+static func _radio_effects(pan: float) -> Array[AudioEffect]:
 	var band := AudioEffectBandPassFilter.new()
 	band.cutoff_hz = 1500.0
 	band.resonance = 0.35
@@ -132,4 +135,8 @@ static func _radio_effects() -> Array[AudioEffect]:
 	grain.mode = AudioEffectDistortion.MODE_OVERDRIVE
 	grain.drive = 0.25
 	grain.post_gain = 6.0  # what the band takes off
-	return [band, grain]
+	if pan == 0.0:
+		return [band, grain]
+	var ear := AudioEffectPanner.new()
+	ear.pan = pan
+	return [band, grain, ear]
