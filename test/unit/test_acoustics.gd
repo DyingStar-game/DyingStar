@@ -96,9 +96,16 @@ func test_a_truck_with_its_doors_shut_muffles() -> void:
 	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
 	_world.add_child(truck)
 	assert_true(AcousticProbe.is_closed_cab(truck))
-	truck.server_toggle_door(truck.door_ids()[0], true)
+	truck.server_toggle_door("hatch_fl", true)
+	assert_true(AcousticProbe.is_closed_cab(truck), "a locker of the body opens on no cab")
+	truck.server_toggle_door("front_l_door", true)
 	assert_false(AcousticProbe.is_closed_cab(truck), "a door open lets the voice out")
 	assert_false(AcousticProbe.is_closed_cab(null), "on foot")
+	var ship := (load("res://scenes/_universe/vehicles/spaceship/spaceship.tscn") as PackedScene).instantiate() as Vehicle
+	_world.add_child(ship)
+	assert_true(AcousticProbe.is_closed_cab(ship), "its ramp up")
+	ship.server_toggle_door("ramp", true)
+	assert_false(AcousticProbe.is_closed_cab(ship), "its ramp down")
 
 
 func test_someone_standing_in_a_ship_is_in_it() -> void:
@@ -184,3 +191,19 @@ func test_a_bend_underground() -> void:
 	assert_eq(AcousticRules.bend_muffle(0.0), 0.0, "straight down the gallery")
 	assert_gt(AcousticRules.bend_muffle(0.2), 0.5, "round the bend")
 	assert_lt(AcousticRules.bend_muffle(1.0), 1.0, "the galleries lead round")
+
+
+func test_a_cab_rings_a_little_for_those_who_sit_in_it() -> void:
+	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
+	_world.add_child(truck)
+	var driver := Node3D.new()
+	var rider := Node3D.new()
+	truck.add_child(driver)
+	truck.add_child(rider)
+	for _i in 3:
+		await get_tree().physics_frame
+	var at: Vector3 = truck.global_position + Vector3.UP
+	var heard: SoundPath = AcousticProbe.probe(driver, at, rider, at + Vector3.RIGHT, [], true, true)
+	assert_between(heard.wet, 0.05, 0.2)
+	assert_eq(heard.muffle, 0.0, "nothing between them")
+	assert_true(heard.carried)

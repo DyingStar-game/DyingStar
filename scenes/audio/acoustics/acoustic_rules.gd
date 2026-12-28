@@ -13,6 +13,8 @@ const CORNER_MUFFLE: float = 0.55
 const POST_MUFFLE: float = 0.15
 ## A closed cab of sheet metal, for whoever is on its other side.
 const CAB_MUFFLE: float = 0.55
+## Share of a sound that a closed cab sends back to whoever sits in it: little, but not nothing.
+const CAB_WET: float = 0.1
 ## Walls this far on average (m) make the smallest and the largest room.
 const ROOM_SMALL_M: float = 1.5
 const ROOM_LARGE_M: float = 22.0

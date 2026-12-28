@@ -19,8 +19,9 @@ const CATCH_UP_OVER_S: float = 0.1
 ## Full level within this (m), then half of it each time the distance doubles, down to silence at RANGE_M.
 const NEAR_M: float = 4.0
 const RANGE_M: float = 150.0
-## Level of a voice on the radio (dB): the distance does not count, up to RANGE_M.
-const RADIO_DB: float = 0.0
+## Level of a voice on the radio (dB): the distance does not count, up to RANGE_M. That of someone 4 m away
+## (measured aboard the station, where nothing else is heard).
+const RADIO_DB: float = -5.0
 ## Height of the mouth of a standing player above its origin, its feet (m): VoiceAcoustics.mouth_height.
 const MOUTH_HEIGHT_M: float = 1.6
 

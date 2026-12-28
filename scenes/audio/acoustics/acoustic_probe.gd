@@ -32,7 +32,7 @@ static var _own_rock_ms: int = -OWN_ROCK_MS
 
 ## How a sound made at [param from] by [param source] reaches [param ear], on [param listener] (null: nobody's).
 ## [param skip]: bodies in nobody's way (their own, what they hold). [param was_carried]: air carried it until
-## now. [param boxed_in]: when both are in one vehicle, the source sits in a cab too small to ring.
+## now. [param boxed_in]: when both are in one vehicle, the source sits in its cab.
 static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3, skip: Array[RID] = [],
 		was_carried: bool = false, boxed_in: bool = false) -> SoundPath:
 	var out := SoundPath.new()
@@ -53,7 +53,10 @@ static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3,
 					out.muffle = AcousticRules.through(out.muffle, AcousticRules.cab_of(_family_of_vehicle(vehicle)))
 	var rock: float = rock_at(source, from)
 	var own_rock: float = _rock_around_us(listener, ear) if listener != null else rock
-	_ring(out, null if together and boxed_in else space, from, _up_of(source), seen_through, rock)
+	if together and boxed_in and is_closed_cab(own_vehicle):
+		_ring_in_cab(out, own_vehicle)
+	else:
+		_ring(out, null if together and boxed_in else space, from, _up_of(source), seen_through, rock)
 	if not together:
 		out.muffle = AcousticRules.through(out.muffle, AcousticRules.rock_muffle(own_rock, rock, distance_m))
 		if rock > 0.0 and own_rock > 0.0 and out.muffle < AcousticRules.CORNER_MUFFLE:
@@ -97,6 +100,15 @@ static func _ring(out: SoundPath, space: PhysicsDirectSpaceState3D, from: Vector
 	out.hard = rock
 
 
+## How the closed cab of [param vehicle] rings for those who sit in it: a cupboard of what it is made of. The
+## rock of a mine around it stays outside.
+static func _ring_in_cab(out: SoundPath, vehicle: Node) -> void:
+	var colour: Vector3 = AcousticRules.colour_of([_family_of_vehicle(vehicle)])
+	out.wet = AcousticRules.CAB_WET * colour.x
+	out.bright = colour.y
+	out.ring = colour.z
+
+
 ## Whether there is air to carry a sound at [param point]: the world's, or the one a closed place holds: a
 ## cabin with its doors shut, a cave, the halls of a station.
 static func _holds_air(space: PhysicsDirectSpaceState3D, body: Node3D, point: Vector3, air: float,
@@ -117,11 +129,11 @@ static func vehicle_of(body: Node) -> Node3D:
 	return walk as Node3D
 
 
-## A cab with doors, all of them shut.
+## A cab with doors, all of them shut. The hatches of its lockers, opened from outside only, are none of its doors.
 static func is_closed_cab(vehicle: Node) -> bool:
 	if vehicle == null:
 		return false
-	var doors: PackedStringArray = vehicle.door_ids()
+	var doors: PackedStringArray = _cab_doors(vehicle)
 	for door: String in doors:
 		if vehicle.is_door_open(door):
 			return false
@@ -225,6 +237,19 @@ static func _family_hit() -> StringName:
 	if not known.has(shape):
 		known[shape] = SurfaceProbe.family_of_hit(_ray.hit.collider, _ray.hit.position)
 	return known[shape]
+
+
+## The doors of [param vehicle] that open on its inside: those with a handle in there. All of them when none has
+## one (a ship's ramp): then nothing tells a locker.
+static func _cab_doors(vehicle: Node) -> PackedStringArray:
+	var known: Dictionary = _known(vehicle.get_instance_id())
+	if not known.has("doors"):
+		var inside := PackedStringArray()
+		for handle: VehicleDoorHandle in vehicle.find_children("*", "VehicleDoorHandle", true, false):
+			if handle.indoor_shape != null and not inside.has(handle.door_id):
+				inside.append(handle.door_id)
+		known["doors"] = inside if not inside.is_empty() else vehicle.door_ids()
+	return known["doors"]
 
 
 ## What most of [param vehicle] is made of.
