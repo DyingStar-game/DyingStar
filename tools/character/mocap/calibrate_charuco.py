@@ -1077,6 +1077,76 @@ def refloor(args, sheets):
     print(f"wrote {args.out}")
 
 
+def camera_turn(reference, moved, K, dist):
+    """How a camera turned on its mount between two pictures of the same still room: (R, matches kept, median
+    residual px, median shift px), R taking the old camera axes to the new ones, or None.
+
+    Features of the room are matched between the two pictures (ORB), turned into rays through the lens, and the
+    rotation that carries the old rays onto the new ones is fitted (RANSAC homography on the rays, then the best
+    rotation of its inliers). A bumped tripod head mostly turns; what it also slid shows in the residual, as
+    near and far things then disagree.
+    """
+    orb = cv2.ORB_create(8000)
+    keys_a, desc_a = orb.detectAndCompute(reference, None)
+    keys_b, desc_b = orb.detectAndCompute(moved, None)
+    if desc_a is None or desc_b is None:
+        return None
+    matches = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(desc_a, desc_b)
+    if len(matches) < 50:
+        return None
+    pixels_a = np.float64([keys_a[m.queryIdx].pt for m in matches])
+    pixels_b = np.float64([keys_b[m.trainIdx].pt for m in matches])
+    a, b = undistort(pixels_a, K, dist), undistort(pixels_b, K, dist)
+    focal = K[0, 0]
+    H, inliers = cv2.findHomography(a, b, cv2.RANSAC, 2.0 / focal)
+    if H is None or int(inliers.sum()) < 30:
+        return None
+    keep = inliers.ravel() == 1
+    rays_a = np.c_[a[keep], np.ones(keep.sum())]
+    rays_b = np.c_[b[keep], np.ones(keep.sum())]
+    rays_a /= np.linalg.norm(rays_a, axis=1, keepdims=True)
+    rays_b /= np.linalg.norm(rays_b, axis=1, keepdims=True)
+    U, _, Vt = np.linalg.svd(rays_b.T @ rays_a)
+    R = U @ np.diag([1.0, 1.0, np.linalg.det(U @ Vt)]) @ Vt
+    turned = rays_a @ R.T
+    residual = np.linalg.norm(turned[:, :2] / turned[:, 2:3] - rays_b[:, :2] / rays_b[:, 2:3], axis=1) * focal
+    shift = float(np.median(np.linalg.norm(pixels_b[keep] - pixels_a[keep], axis=1)))
+    return R, int(keep.sum()), float(np.median(residual)), shift
+
+
+def reaim(args):
+    """A calibration for takes filmed after cameras turned on their mounts: each camera of --reaim's calibration
+    is turned by what the still room shows between --from-take (filmed as calibrated) and --to-take."""
+    with open(os.path.expanduser(args.reaim)) as f:
+        data = json.load(f)
+    if not (args.from_take and args.to_take):
+        raise SystemExit("--reaim needs --from-take (filmed as calibrated) and --to-take (filmed after the cameras "
+                         "moved)")
+    before = load_session(os.path.abspath(os.path.expanduser(args.from_take)))
+    after = load_session(os.path.abspath(os.path.expanduser(args.to_take)))
+    for camera in data["cameras"]:
+        K, dist = np.array(camera["K"], np.float64), np.array(camera["dist"], np.float64)
+        old = next(c for c in before["cameras"] if c["name"] == camera["name"])
+        new = next(c for c in after["cameras"] if c["name"] == camera["name"])
+        turn = camera_turn(mean_frame(old["video"], 6), mean_frame(new["video"], 6), K, dist)
+        if turn is None:
+            raise SystemExit(f"{camera['name']}: the room could not be matched between the two takes")
+        R_turn, kept, residual, shift = turn
+        R = cv2.Rodrigues(np.array(camera["rvec"], np.float64))[0]
+        t = np.array(camera["tvec"], np.float64)
+        camera["rvec"] = cv2.Rodrigues(R_turn @ R)[0].ravel().tolist()
+        camera["tvec"] = (R_turn @ t).tolist()
+        angle = float(np.degrees(np.linalg.norm(cv2.Rodrigues(R_turn)[0])))
+        note = "" if residual < 1.5 else "  WARNING: it also slid, calibrate again for precise work"
+        print(f"{camera['name']}: room shifted {shift:.1f} px, camera turned {angle:.2f} deg ({kept} matches, "
+              f"{residual:.2f} px left){note}")
+    data["reaimed_from"] = os.path.abspath(os.path.expanduser(args.reaim))
+    data["reaimed_to"] = os.path.abspath(os.path.expanduser(args.to_take))
+    with open(os.path.expanduser(args.out), "w") as f:
+        json.dump(data, f, indent=1)
+    print(f"wrote {args.out}")
+
+
 def axes_from(normal, poses):
     """World axes: Y = normal, X = the first camera's right across the floor (whatever its roll: from where it
     looks, so a camera turned to portrait gives the same X as held level)."""
@@ -1134,6 +1204,11 @@ def main():
                         "which the board lies still on the floor: the floor comes from it")
     parser.add_argument("--refloor", help="calibration.json written by this script: keep its cameras and lay the "
                         "world on the board lying in --floor-take (same cameras, another floor: a treadmill's belt)")
+    parser.add_argument("--reaim", help="calibration.json written by this script, for cameras that turned on their "
+                        "mounts afterwards: each is turned by what the still room shows between --from-take and "
+                        "--to-take")
+    parser.add_argument("--from-take", help="--reaim: a take filmed with the cameras as calibrated")
+    parser.add_argument("--to-take", help="--reaim: a take filmed after the cameras moved")
     parser.add_argument("--floor-time", type=float, help="first camera's time (s) when the board lay on the floor")
     parser.add_argument("--board-thickness-mm", type=float, default=5.0, help="floor board: paper above the floor")
     args = parser.parse_args()
@@ -1142,6 +1217,9 @@ def main():
     sheets = load_board(board_path, args.square_mm)
     if args.refloor:
         refloor(args, sheets)
+        return
+    if args.reaim:
+        reaim(args)
         return
     if not args.take:
         raise SystemExit("the calibration take folder is missing")

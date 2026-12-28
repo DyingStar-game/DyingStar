@@ -127,6 +127,18 @@ take each camera's frames are averaged into one picture and the board is read by
 that see its face are enough. `--refloor` keeps the cameras and lays the world on the other board; it prints how
 far and how tilted that floor is from the first.
 
+**A camera that turned on its mount after the calibration** (bumped, its tripod head slipped): the still room
+tells by how much, no new calibration take is needed while it only turned.
+
+```sh
+$PY calibrate_charuco.py --board ... --square-mm 45.0 --reaim $WORK/calibration.json \
+    --from-take $WORK/floor --to-take $WORK/walk --out $WORK/calibration_walk.json
+```
+
+It prints, per camera, how far the room shifted in the picture and what is left once the turn is taken off (about
+a pixel: fine; several: the camera also slid, calibrate again). The tell-tale of a moved camera in triangulate.py
+is one camera's body error several times the others', growing towards the feet or the head.
+
 **A calibration take that did not follow the steps** can still serve, with what an earlier good one measured:
 
 ```sh
