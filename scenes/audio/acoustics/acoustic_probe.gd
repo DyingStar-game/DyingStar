@@ -95,7 +95,8 @@ static func _ring(out: SoundPath, space: PhysicsDirectSpaceState3D, from: Vector
 	var colour: Vector3 = AcousticRules.colour_of(families)
 	out.bright = lerpf(colour.y, 0.8, rock)
 	out.ring = colour.z * (1.0 - rock)
-	out.wet = maxf(room.x * colour.x, 0.5 * rock)
+	var sheets: float = AcousticRules.RING_WET * colour.z if room.x > 0.0 else 0.0
+	out.wet = maxf(room.x * colour.x + sheets, 0.5 * rock)
 	out.room = maxf(room.y, 0.85 * rock)
 	out.hard = rock
 

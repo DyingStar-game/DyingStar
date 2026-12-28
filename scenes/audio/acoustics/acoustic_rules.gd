@@ -56,6 +56,9 @@ const ROOM_OF_FAMILY: Dictionary = {
 	&"organic": Vector3(0.5, -0.8, 0.0), &"sand": Vector3(0.5, -0.8, 0.0), &"snow": Vector3(0.3, -1.0, 0.0),
 	&"ground": Vector3(0.6, -0.5, 0.0),
 }
+## What sheets of metal add to the share of a sound sent back, however small the place: a container of 12 m was
+## as dead as a bedroom without (heard and measured in the game).
+const RING_WET: float = 0.1
 const PLAIN_ROOM := Vector3(1.0, 0.0, 0.0)
 
 
