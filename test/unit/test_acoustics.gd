@@ -374,6 +374,24 @@ func test_the_loudest_machines_are_heard_through_the_world() -> void:
 	assert_true(_through_the_world(step), "the machines took nothing from the steps")
 
 
+func test_machines_left_behind_give_their_buses_back() -> void:
+	# From one village to the next every bus stayed with a machine that ran on out of reach, and new ones were
+	# made for ever (seen in game on 2026-12-28: eleven of them, each asking its way).
+	await _step(Vector3(3, 0, 0))  # makes the camera
+	var machines: Array[AudioStreamPlayer3D] = []
+	for i in WorldSounds.PLACES:
+		machines.append(_machine(Vector3(0, 0, 4.0 * (i + 1))))
+	await _wait_for_a_share()
+	var next: Array[AudioStreamPlayer3D] = []
+	for i in WorldSounds.PLACES:
+		machines[i].get_parent().position = Vector3(500, 0, 0)
+		next.append(_machine(Vector3(0, 0, -4.0 * (i + 1))))
+	await _wait_for_a_share()
+	for machine: AudioStreamPlayer3D in next:
+		assert_true(_through_the_world(machine))
+	assert_eq((get_tree().root.get_node("WorldSounds") as WorldSounds)._places.size(), WorldSounds.PLACES)
+
+
 func test_a_machine_stopped_and_started_again_is_still_followed() -> void:
 	await _step(Vector3(3, 0, 0))
 	var machine: AudioStreamPlayer3D = _machine(Vector3(0, 0, 4))

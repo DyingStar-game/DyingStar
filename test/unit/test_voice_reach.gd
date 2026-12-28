@@ -7,6 +7,10 @@ const BOB := "22222222-2222-4222-8222-222222222222"
 var _silenced_before: PackedStringArray
 
 
+class FakeNpc extends Node3D:
+	var is_npc: bool = true
+
+
 func before_each() -> void:
 	_silenced_before = VoiceMutes.silenced()
 	VoiceMutes.clear()
@@ -73,6 +77,16 @@ func test_the_one_looked_at() -> void:
 	assert_eq(VoiceMutes.aimed(bodies, eye, Vector3.FORWARD, Vector3.UP), ALICE)
 	assert_eq(VoiceMutes.aimed(bodies, eye, Vector3(1.5, 0, -5), Vector3.UP), BOB)
 	assert_eq(VoiceMutes.aimed(bodies, eye, Vector3.BACK, Vector3.UP), "", "behind us")
+
+
+func test_an_npc_does_not_hide_the_player_behind_them() -> void:
+	var npc := FakeNpc.new()
+	npc.position = Vector3(0, 0, -4)
+	add_child_autofree(npc)
+	var body := Node3D.new()
+	body.position = Vector3(0.5, 0, -5)
+	add_child_autofree(body)
+	assert_eq(VoiceMutes.aimed({"npc": npc, BOB: body}, Vector3(0, 1.2, 0), Vector3.FORWARD, Vector3.UP), BOB)
 
 
 func test_the_two_keys_can_be_found_and_changed() -> void:
