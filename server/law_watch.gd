@@ -243,7 +243,8 @@ static func _watch_parked(tree: SceneTree, places: Array[Dictionary], driven: Di
 static func note(facts: Array[Dictionary], unseen: Dictionary, now: float) -> void:
 	for fact: Dictionary in facts:
 		for law: Dictionary in _laws.get(fact.village, []):
-			if str(law.get("act", "")) != fact.act or not bears_on(law, fact.get("npc", false)) or not meets(law.get("conditions", []), fact.measures) \
+			if str(law.get("act", "")) != fact.act or not bears_on(law, fact.get("npc", false)) \
+					or not meets(law.get("conditions", []), fact.measures) \
 					or not meets(law.get("conditions", []), fact.get("left", fact.measures)):
 				continue
 			var id := "%s|%s|%s" % [law.get("lineId", ""), fact.object, fact.player]

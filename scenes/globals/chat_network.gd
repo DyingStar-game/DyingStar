@@ -106,13 +106,8 @@ static func notification_text(envelope: Dictionary, names: Dictionary = {}) -> S
 		"infra.fine", "infra.compensation":
 			# Charpy's repairs (services ADR 0022): the culprit fined, the holder beaten to the repair paid.
 			return infra_text(type, data)
-		"law.warning", "law.reminder", "law.fine", "law.pardon", "law.reward":
+		"law.warning", "law.reminder", "law.fine", "law.pardon", "law.reward", "law.authorization", "law.authorization_ended":
 			return law_text(type, data)
-		"law.authorization":
-			return TranslationServer.translate("%%NOTIF_LAW_AUTHORIZATION") % [str(data.get("power", "")), str(data.get("code", ""))]
-		"law.authorization_ended":
-			return TranslationServer.translate("%%NOTIF_LAW_AUTHORIZATION_ENDED") % [str(data.get("power", "")),
-					str(data.get("code", ""))]
 		"place_name_approved":
 			# ARES (the admins) approved the name a discoverer proposed (Discovery): the place, not a who.
 			return TranslationServer.translate("%%NOTIF_PLACE_NAME_APPROVED") % str(data.get("name", ""))
@@ -161,7 +156,7 @@ static func infra_text(type: String, data: Dictionary) -> String:
 
 
 ## What a law of the place says to the player (service law): told to put it right before a fine, reminded without one,
-## fined, or pardoned. The law's title comes in every language it was written in. Pure.
+## fined, pardoned, or given an authorisation. The law's title comes in every language it was written in. Pure.
 static func law_text(type: String, data: Dictionary) -> String:
 	var title := ServiceTypes.in_language(data.get("title"), TranslationServer.get_locale())
 	var place := str(data.get("place", ""))
@@ -174,6 +169,11 @@ static func law_text(type: String, data: Dictionary) -> String:
 			if fine > 0:
 				return TranslationServer.translate("%%NOTIF_LAW_WARNING_FINE") % [place, title, minutes, fine, currency]
 			return TranslationServer.translate("%%NOTIF_LAW_WARNING") % [place, title, minutes]
+		"law.authorization":
+			return TranslationServer.translate("%%NOTIF_LAW_AUTHORIZATION") % [str(data.get("power", "")), str(data.get("code", ""))]
+		"law.authorization_ended":
+			return TranslationServer.translate("%%NOTIF_LAW_AUTHORIZATION_ENDED") % [str(data.get("power", "")),
+					str(data.get("code", ""))]
 		"law.reminder":
 			return TranslationServer.translate("%%NOTIF_LAW_REMINDER") % [place, title]
 		"law.pardon":

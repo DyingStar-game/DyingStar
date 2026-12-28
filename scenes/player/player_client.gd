@@ -1895,9 +1895,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Otherwise pick up / drop. Send the uuid of the carriable under OUR crosshair so the
 		# server grabs exactly that one (its own ray can be slightly off and grab a neighbour).
 		var aim = player._aimed_carriable()
-		if aim == null and not player._owner_carrying and _use_foreign_furniture():
-			return
-		if aim != null or player._owner_carrying or not speech.talk():
+		if aim != null or player._owner_carrying or not (_use_foreign_furniture() or speech.talk()):
 			_take_or_drop(aim)
 
 
