@@ -23,6 +23,10 @@ vec3 skin_lit(vec3 sent) {
 	return sent * mix(vec3(1.0), 1.0 / SHADE_TINT, smoothstep(0.0, SHADE_LIGHT, dot(sent, vec3(0.2126, 0.7152, 0.0722))));
 }
 
+// How much of a lamp the skin throws back when it is grazed, 0..1: a polished thing throws all of it, and a lamp behind the head drew a line
+// one pixel wide and white along the ears and the cheek, and a white veil on the temple.
+const float SKIN_EDGE = 0.3;
+
 float skin_distribution(float n_dot_h, float alpha) {
 	float a2 = alpha * alpha;
 	float d = 1.0 + (a2 - 1.0) * n_dot_h * n_dot_h;
@@ -42,7 +46,7 @@ float skin_shine(vec3 n, vec3 v, vec3 l, float alpha, float level) {
 	float n_dot_h = max(dot(n, h), 0.0);
 	float f0 = 0.04 * level * level * 4.0;
 	float m = 1.0 - max(dot(l, h), 0.0);
-	float fresnel = f0 + (clamp(50.0 * f0, 0.0, 1.0) - f0) * m * m * m * m * m;
+	float fresnel = f0 + (clamp(50.0 * f0, 0.0, 1.0) * SKIN_EDGE - f0) * m * m * m * m * m;
 	float sharp = skin_distribution(n_dot_h, alpha) * skin_geometry(n_dot_l, n_dot_v, alpha);
 	float broad = skin_distribution(n_dot_h, alpha + 0.3) * skin_geometry(n_dot_l, n_dot_v, alpha + 0.3);
 	return max(n_dot_l * mix(broad, sharp, 0.6) * 2.0 * fresnel, 0.0) * PI;
