@@ -148,8 +148,8 @@ func _made(photo: Image, told: PackedStringArray, rounds: int) -> Dictionary:
 ## What [param look] is set to that is not its shape: what a bad likeness is told from.
 static func _settings(look: CharacterAppearance) -> Dictionary:
 	var out: Dictionary = {"hair": look.hair, "beard": look.beard, "eyebrows": look.eyebrows, "origins": Array(look.origins)}
-	for field: String in ["skin_tone", "skin_warmth", "redness", "eye_colour", "hair_eumelanin", "hair_pheomelanin", "hair_grey", "brow_shade",
-			"brow_density", "brow_thickness", "lip_colour", "eye_shadow", "shadow_colour", "eye_liner", "eyelashes"]:
+	for field: String in ["skin_tone", "skin_warmth", "skin_rose", "redness", "eye_colour", "hair_eumelanin", "hair_pheomelanin", "hair_grey",
+			"brow_shade", "brow_density", "brow_thickness", "lip_colour", "eye_shadow", "shadow_colour", "eye_liner", "eyelashes"]:
 		out[field] = look.get(field)
 	for field: String in ["length", "sides", "volume", "fringe", "curl", "low_line", "recession", "crown_bald", "density", "part", "tie"]:
 		out["cut_" + field] = look.cut.get(field)

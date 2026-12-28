@@ -1,11 +1,11 @@
 class_name PhotoAppearance
 extends RefCounted
 
-## A character's colours from a photo (the photo-to-character): the skin's warmth and redness, the eyes', a lipstick's, and how light the
+## A character's colours from a photo (the photo-to-character): the skin's own hue and redness, the eyes', a lipstick's, and how light the
 ## hair shows over the skin. How dark the skin is and the hair's pigments, which a photo's light hides, the photo's network tells
 ## (PhotoLook). What is read here is read against what is beside it on the photo:
-##   - the skin's warmth by its hue, about the photos' usual hue (a photo's white balance moves it as much as warmth does, so only a
-##     little);
+##   - how pink and how golden the skin is by what it has over what is expected of it under that light, which the white of the eyes
+##     tells (own_hue);
 ##   - its redness by the cheeks' a* over the forehead's (the survey's measure);
 ##   - the eyes by the iris' colour against the white of the eye beside it (the lids shade both alike): brown, hazel or green, blue or
 ##     grey first, each as likely as it is among people of the face's origins, then the colour of ours that looks the nearest once drawn;
@@ -36,9 +36,23 @@ const PATCH_STEPS: float = 50.0
 ## The skin tone from which the eyes are brown whatever the iris shows (none of 31 dark-skinned photos' were not, and
 ## 7 of them still read blue: 150 -> 156 of 173 eyes told right). As random() draws them.
 const DARK_SKIN_TONE: float = 0.6
-## A photo's skin hue (Lab, degrees) at warmth 0.5, and warmth per degree: photos of four people gave 50-55.
-const WARMTH_HUE: float = 50.0
-const WARMTH_PER_DEGREE: float = 0.04
+## What a skin is expected to show on a photo of red (x: ln of red over green) and of gold (y: ln of green over blue): so much for anyone,
+## by how light it is there (ln of its green) and that squared; by the white of the eyes beside it, which the same lamp lights -- its red,
+## its gold, how much lighter than the skin it is; by who shows it -- their age (20 years, from 40 on) and that squared, whether they are a
+## man, and the odds of each of PhotoTraits' origins but the first. (The white itself reddens and yellows with age.) 2 400 of FFHQ's adults,
+## face_survey/skin_hue.py, 2026-12-28.
+const SKIN_LAW: Array[Vector2] = [Vector2(0.108, 0.031), Vector2(-0.402, -0.175), Vector2(-0.058, -0.040), Vector2(0.422, -0.031),
+		Vector2(0.053, 0.805), Vector2(0.136, 0.038), Vector2(-0.017, -0.017), Vector2(-0.015, -0.011), Vector2(-0.028, -0.026),
+		Vector2(-0.061, 0.123), Vector2(0.032, 0.127), Vector2(-0.027, 0.014), Vector2(0.029, 0.104), Vector2(0.014, 0.143),
+		Vector2(0.045, 0.094)]
+## The share of what a photo's skin has over that which is the person's, the rest being its light still, and the furthest it is taken. On
+## 228 people whose true hue is known (Ava-256, one set of lamps for all), what is left over goes with it (0.43 of the red, 0.57 of the
+## gold), each unit of it for 0.42 and 0.48; everyday lamps say less. A warm lamp and a cold one moved the hue of one person by 1.7 times
+## what people differ by when it was read as it shows.
+const SKIN_KEPT := Vector2(0.3, 0.45)
+const SKIN_FURTHEST := Vector2(0.12, 0.17)
+## The usual white of the eyes, for a photo that shows none (the same photos' median: its red, its gold, how much lighter than the skin).
+const EYE_WHITE_USUAL := Vector3(0.335, 0.126, 0.0)
 ## A photo whose cheeks have less colour than this (their Lab chroma) is a black and white one (the least of 49 in colours: 8.7).
 const COLOURLESS: float = 3.0
 ## Redness: the creator's default at this a* difference (cheeks over forehead), and per unit of it (gently: a
@@ -182,19 +196,20 @@ static func hair_over_skin(measures: Dictionary) -> float:
 	return log(maxf(hair, 1e-4) / skin) if hair > 0.0 and skin > 1e-3 else NAN
 
 
-## The settings the measures of a photo give a skin of [param skin_tone]: { "skin_warmth", "redness", "eye_colour" }, those it can tell.
-## [param groups]: the seven origins' odds (PhotoTraits', none by default).
-static func estimate(measures: Dictionary, skin_tone: float, groups := PackedFloat32Array()) -> Dictionary:
+## The settings the measures of a photo give a skin of [param skin_tone]: { "skin_rose", "skin_warmth", "redness", "eye_colour" }, those it
+## can tell. [param who]: whom it shows (PhotoTraits.read's: the seven origins' odds, the years, how likely a man; nobody by default).
+static func estimate(measures: Dictionary, skin_tone: float, who: Dictionary = {}) -> Dictionary:
 	var out: Dictionary = {}
+	var groups: PackedFloat32Array = who.get("groups", PackedFloat32Array())
 	var skin: Vector3 = measures.get("skin", Vector3.ZERO)
 	var colourless: bool = is_colourless(measures)
 	if skin != Vector3.ZERO and not colourless:
-		var lab: Vector3 = lab_of(skin)
-		var hue: float = rad_to_deg(atan2(lab.z, lab.y))
-		out["skin_warmth"] = clampf(0.5 + (hue - WARMTH_HUE) * WARMTH_PER_DEGREE, 0.3, 0.7)
+		var own: Vector2 = own_hue(measures, who) / CharacterAppearance.SKIN_OWN
+		out["skin_rose"] = clampf(0.5 + 0.5 * own.x, 0.0, 1.0)
+		out["skin_warmth"] = clampf(0.5 + 0.5 * own.y, 0.0, 1.0)
 		var forehead: Vector3 = measures.get("forehead", Vector3.ZERO)
 		if forehead != Vector3.ZERO:
-			var a: float = lab.y - lab_of(forehead).y
+			var a: float = lab_of(skin).y - lab_of(forehead).y
 			out["redness"] = clampf(REDNESS_DEFAULT + (a - REDNESS_AT) * REDNESS_PER_UNIT, 0.1, 0.5)
 	var iris: Vector3 = measures.get("iris", Vector3.ZERO)
 	var sclera: Vector3 = measures.get("sclera", Vector3.ZERO)
@@ -205,6 +220,34 @@ static func estimate(measures: Dictionary, skin_tone: float, groups := PackedFlo
 		seen.x -= CHEEK_DARKER.y * maxf(skin_tone - CHEEK_DARKER.x, 0.0)
 		out["eye_colour"] = eye_colour_for(seen, EYE_FAMILIES[family])
 	return out
+
+
+## How much redder (x) and more golden (y: logarithms, CharacterAppearance.own_hue's) than most people's of their kind the skin a photo
+## shows is ([param measures]: measure()'s, with a skin; [param who]: PhotoTraits.read's), once the light of the photo is taken off
+## (SKIN_LAW).
+static func own_hue(measures: Dictionary, who: Dictionary = {}) -> Vector2:
+	var skin: Vector3 = measures["skin"]
+	var seen: Vector2 = _hue(skin)  # (its red over its green, its blue over its green)
+	if measures.get("forehead", Vector3.ZERO) != Vector3.ZERO:
+		seen = (seen + _hue(measures["forehead"])) / 2.0
+	var light: float = log(maxf(skin.y, 1e-4))
+	var white: Vector3 = EYE_WHITE_USUAL
+	var sclera: Vector3 = measures.get("sclera", Vector3.ZERO)
+	if sclera != Vector3.ZERO:
+		white = Vector3(_hue(sclera).x, -_hue(sclera).y, log(maxf(sclera.y, 1e-4)) - light)
+	var age: float = (clampf(float(who.get("years", 40.0)), HumanMacros.MIN_YEARS, HumanMacros.MAX_YEARS) - 40.0) / 20.0
+	var man: float = 1.0 if float(who.get("male", 0.0)) > 0.5 else 0.0
+	var told: Array[float] = [1.0, light, light * light, white.x, white.y, white.z, age, age * age, man]
+	var groups: PackedFloat32Array = who.get("groups", PackedFloat32Array())
+	var total: float = 0.0
+	for odds: float in groups:
+		total += odds
+	for g in range(1, groups.size()):
+		told.append(groups[g] / maxf(total, 1e-3))
+	var over := Vector2(seen.x, -seen.y)
+	for i in mini(told.size(), SKIN_LAW.size()):
+		over -= SKIN_LAW[i] * told[i]
+	return (over * SKIN_KEPT).clamp(-SKIN_FURTHEST, SKIN_FURTHEST)
 
 
 ## Whether a photo is a black and white one ([param measures]: measure()'s): by its cheeks, or what shows of the rest.

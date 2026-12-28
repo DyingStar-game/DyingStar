@@ -19,7 +19,7 @@ drawn with --texture (<dir>; once for all rounds, as long as neither the faces n
 what it shows.
 
 `skin` is the skin's own colour, over nothing: how red cheeks and forehead are by themselves. No map holds it (they are told
-over the painted skins' cheeks): it prints what is to be added to CharacterAppearance.SKIN_RED.
+over the painted skins' cheeks). Printed alone: everyday photos hold their lamps' colours (../face_survey/skin_hue.py --studio).
 """
 import argparse
 import os
@@ -409,8 +409,9 @@ def main():
         return
     missing = gap(args.what, theirs, *args.files[1:3])
     if args.what == "skin":
-        # In the order of SKIN_RED: always, by age, tone, tone squared, East Asian, sex, sex by age.
-        print("to add to CharacterAppearance.SKIN_RED:", np.round(missing[:, 1::3].mean(1) / SHOWN[1], 3).tolist())
+        # (Everyday photos redden with age and with their lamps: SKIN_RED is set on studio ones, ../face_survey/skin_hue.py --studio.)
+        print("redder than ours -- always, by age, tone, tone squared, East Asian, sex, sex by age:",
+              np.round(missing[:, 1::3].mean(1) / SHOWN[1], 3).tolist())
     elif args.model:
         assert args.what != "lips" or missing.ndim == 3, "the lips' renders are to be measured with --texture"
         gain = [float(g) for g in args.gain.split(",")]

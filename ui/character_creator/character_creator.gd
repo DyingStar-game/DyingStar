@@ -422,6 +422,8 @@ func _skin_rows() -> void:
 			func(v: float) -> void: look.skin_tone = v, "prop:skin_tone")
 	_slider_row("%%CHAR_SKIN_WARMTH", 0.0, 1.0, 1.0 / 255.0, look.skin_warmth, _centred,
 			func(v: float) -> void: look.skin_warmth = v, "prop:skin_warmth")
+	_slider_row("%%CHAR_SKIN_ROSE", 0.0, 1.0, 1.0 / 255.0, look.skin_rose, _centred,
+			func(v: float) -> void: look.skin_rose = v, "prop:skin_rose")
 	_rows.add_child(_factory.header("%%CHAR_SKIN_DETAILS"))
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS:
 		_slider_row(SKIN_DETAIL_LABELS[detail], 0.0, 1.0, 1.0 / 255.0, look.get(detail), _percent,

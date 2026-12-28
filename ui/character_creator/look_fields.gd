@@ -17,7 +17,7 @@ extends RefCounted
 
 const FACE_TABS: Array = ["head", "eyes", "nose", "mouth", "jaw", "ears"]
 const FLAME_TAB: String = "flame"
-const SKIN_PROPS: Array = ["skin_tone", "skin_warmth", "freckles", "moles", "wrinkles", "redness", "eye_bags", "unevenness",
+const SKIN_PROPS: Array = ["skin_tone", "skin_warmth", "skin_rose", "freckles", "moles", "wrinkles", "redness", "eye_bags", "unevenness",
 	"dimples", "blemishes", "vessels", "scars", "pores", "skin_seed", "foundation", "blush", "lip_colour"]
 ## The make-up of the eyes: colours of the skin too, but set beside the eyes' own.
 const EYE_PROPS: Array = ["eye_colour", "eye_shadow", "shadow_colour", "eye_liner", "eyelashes"]

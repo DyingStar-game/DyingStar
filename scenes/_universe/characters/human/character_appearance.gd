@@ -30,7 +30,8 @@ extends RefCounted
 ##           position in SHADOW_TINTS) and the line along the upper lashes (high 2 bits: LINER_NAMES)
 ##   66      how thick its eyebrows are (brow_thickness: 0.5 = as usual for its sex)
 ##   67..68  its foundation and its blusher (foundation, blush: 0 = none)
-##   69      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
+##   69      how pink its skin is (skin_rose: 0.5 = as most people's of its tone)
+##   70      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
 ##   then    G garments, then G x (garment u16 little-endian = position in the catalogue's "garments", tint u8:
 ##           0 = its own colours)
 ##
@@ -51,7 +52,7 @@ extends RefCounted
 ## dedicated server can validate appearances. Every body is an adult: the age slider starts at 18 years.
 
 const VERSION: int = 8
-const HEADER_BYTES: int = 70
+const HEADER_BYTES: int = 71
 ## Garments a look may wear at once (a dozen make a full outfit with gloves, a coat and a helmet).
 const MAX_GARMENTS: int = 24
 ## GDD zones a look always wears something on: the torso and the legs. There is no underwear yet, so a look with
@@ -75,12 +76,13 @@ const BEARD_CUT_AT: int = 48
 ## Where the skin's seed (four bytes) and its flaws start.
 const SKIN_SEED_AT: int = 56
 const SKIN_FLAWS_AT: int = 60
-## Where what is missing of the eyebrows is, the eyes' make-up, how thick the eyebrows are, the foundation and the blusher.
+## Where what is missing of the eyebrows is, the eyes' make-up, how thick the eyebrows are, the foundation, the blusher, the skin's pink.
 const BROW_DENSITY_AT: int = 64
 const EYE_MAKEUP_AT: int = 65
 const BROW_THICKNESS_AT: int = 66
 const FOUNDATION_AT: int = 67
 const BLUSH_AT: int = 68
+const SKIN_ROSE_AT: int = 69
 ## brow_density of the looks made before it was told (up to version 7, and the documents without it). Their brows lost the
 ## hairs that lay under the skin: 138 of those looks, drawn as they were and as they are, have the same brows at this one,
 ## where their style whole would weigh 1.4 times theirs.
@@ -95,10 +97,11 @@ const ORIGINS: int = 12
 ## Sliders an appearance may move, of the ~200 there are: a random face takes some 60 (FacePopulation), a body ten, and a
 ## player's own changes come on top. As many as keep an encoded look under the 512 characters Horizon lets a string have.
 const MAX_MODIFIERS: int = 120
-## Positions of three origins in the catalogue's list (append-only), which a random look treats apart.
+## Positions of some origins in the catalogue's list (append-only), which a random look treats apart; those past the last are South Asian.
 const ORIGIN_AFRICAN: int = 0
 const ORIGIN_EAST_ASIAN: int = 1
 const ORIGIN_WHITE: int = 2
+const ORIGIN_MIDDLE_EASTERN: int = 4
 ## Sliders carried over from FLAME 2023 Open (tools/character/flame): each shape key is one standard deviation of
 ## real faces along one of FLAME's identity directions; a slider's full travel reaches FLAME_RANGE of them.
 const FLAME_PREFIX: String = "FLAME_Identity_"
@@ -109,11 +112,11 @@ const FLAME_RANGE: float = 3.0
 ## whole travel, 1.7 mm apart or through each other without it).
 const LID_OPENING_KEY: String = "Eyes_EyelidsOpening"
 const LID_OPENING_ROOM: float = 0.234
+## The slider of the chin's dimple.
+const CHIN_CLEFT: String = "Chin_ChinCleft"
 ## How unevenly faces move, from one person to the next (standard deviations of lopsided()).
 const LOPSIDED_MOUTH: float = 0.1
 const LOPSIDED_BROWS: float = 0.12
-## The slider of the chin's dimple.
-const CHIN_CLEFT: String = "Chin_ChinCleft"
 ## Expression lines with age: none before WRINKLES_FROM_YEARS, full at WRINKLES_FULL_AT_YEARS, straight between.
 ## Measured on 4 073 adult faces of FFHQ without make-up (forehead lines and crow's feet, face_survey
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
@@ -137,8 +140,10 @@ var macros: Dictionary = HumanMacros.DEFAULTS.duplicate()
 var origins := PackedFloat32Array()
 ## 0 = the lightest skin .. 1 = the darkest.
 var skin_tone: float = 0.25
-## 0.5 = neutral; lower = cooler / pinker, higher = warmer / more olive.
+## How golden the skin is: 0.5 = as most people's of its tone and origins; lower = cooler, bluer, higher = warmer, more olive (own_hue).
 var skin_warmth: float = 0.5
+## How pink the skin is: 0.5 = as most people's of its tone and origins; lower = sallower, higher = redder (own_hue).
+var skin_rose: float = 0.5
 var eye_colour: int = 0
 var hair: int = 0
 var hair_eumelanin: float = 0.6
@@ -338,6 +343,7 @@ func to_bytes() -> PackedByteArray:
 	out[BROW_THICKNESS_AT] = _u8(brow_thickness)
 	out[FOUNDATION_AT] = _u8(foundation)
 	out[BLUSH_AT] = _u8(blush)
+	out[SKIN_ROSE_AT] = _u8(skin_rose)
 	var ids: Array = modifiers.keys()
 	ids.sort()
 	out[HEADER_BYTES - 1] = ids.size()
@@ -429,8 +435,10 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		a.brow_thickness = data[BROW_THICKNESS_AT] / 255.0
 		a.foundation = data[FOUNDATION_AT] / 255.0
 		a.blush = data[BLUSH_AT] / 255.0
+		a.skin_rose = data[SKIN_ROSE_AT] / 255.0
 	else:
 		a.brow_density = BROWS_BEFORE
+		a.wear_warmth_before(a.skin_warmth)
 	a.canonicalise()
 	if data[0] < 8:
 		a.skin_seed = a.seed_before()
@@ -463,6 +471,7 @@ func canonicalise() -> void:
 		origins[i] = _q(origins[i])
 	skin_tone = _q(skin_tone)
 	skin_warmth = _q(skin_warmth)
+	skin_rose = _q(skin_rose)
 	dimples = _q(dimples)
 	foundation = _q(foundation)
 	blush = _q(blush)
@@ -604,6 +613,11 @@ func slider(key: String) -> float:
 	return float(modifiers.get(modifier_id(key), 0.0)) * slider_range(key)
 
 
+## How deep the dimple of their chin is, 0 (none) .. 1 (human_skin_cleft.gdshaderinc: the head has too few points there to fold).
+func chin_cleft() -> float:
+	return clampf(float(modifiers.get(modifier_id(CHIN_CLEFT), 0.0)), 0.0, 1.0)
+
+
 ## [[target key, weight]] of the face and body sliders: each is one shape key, weighted by its value.
 func modifier_stack() -> Array:
 	var sliders: Array = catalogue()["modifiers"]
@@ -613,11 +627,6 @@ func modifier_stack() -> Array:
 	for id: int in ids:
 		if id < sliders.size():
 			var key := String(sliders[id]["key"])
-## How deep the dimple of their chin is, 0 (none) .. 1 (human_skin_cleft.gdshaderinc: the head has too few points there to fold).
-func chin_cleft() -> float:
-	return clampf(float(modifiers.get(modifier_id(CHIN_CLEFT), 0.0)), 0.0, 1.0)
-
-
 			out.append([key, float(modifiers[id]) * slider_range(key)])
 			if key == HumanMacros.ASYMMETRY_KEY:
 				out.append_array(HumanMacros.asymmetry_stack(float(modifiers[id])))
@@ -633,20 +642,30 @@ func is_female() -> bool:
 	return macros["gender"] < 0.5
 
 
-## Tint multiplied over the skin texture: the skin tone, and its warmth.
-func skin_tint() -> Color:
-	var dark := Color(0.2, 0.11, 0.07)
-	var c: Color = Color.WHITE.lerp(dark, pow(skin_tone, 1.3))
-	var w: float = skin_warmth - 0.5
-	return Color(c.r * (1.0 + w * 0.1), c.g * (1.0 + w * 0.02), c.b * (1.0 - w * 0.3))
+## How far skin_rose and skin_warmth go either way (own_hue): three and a half deviations of people's. Of 256 people photographed under one
+## set of lamps (Ava-256), skins of a same lightness and origins vary by 0.051 in red over green and by 0.075 in green over blue; the
+## redder, the less golden (their correlation is -0.23). With the one slider there was, nearly everybody wore the same skin.
+const SKIN_OWN := Vector2(0.18, 0.26)
 
 
-## How much redder than the two painted skins, mixed by the tone, people's skin is (ln of red over green): for anyone, by age
-## (20 years, from 40 on, 18 to 80), by tone (0.56 of it, from 0.2 on, up to SKIN_RED_TONE), by its square, where they are
-## East Asian, by sex (-1 a man, 1 a woman) and by age and sex. What the cheeks and foreheads of 2 300 FFHQ faces show over
-## those of 300 of ours in the creator's light (tools/character/complexion/match_photos.py skin): a black man's skin was a
-## fifth too red, a brick, an East Asian one's nearly so.
-const SKIN_RED: Array[float] = [-0.019, 0.066, -0.094, -0.017, -0.152, 0.041, 0.034]
+## How much redder (x: ln of red over green) and more golden (y: ln of green over blue) this person's skin is than most people's of its
+## tone and origins: what skin_rose and skin_warmth say.
+func own_hue() -> Vector2:
+	return (Vector2(skin_rose, skin_warmth) - Vector2(0.5, 0.5)) * 2.0 * SKIN_OWN
+
+
+## Sets the skin's two hues to what a warmth of [param warmth] was while there was but that one slider (up to version 7, and the documents
+## of that time): less blue, and a little redder.
+func wear_warmth_before(warmth: float) -> void:
+	var w: float = _q(warmth) - 0.5  # (as a look's byte has it, whatever a document rounds it to)
+	var green: float = 1.0 + w * 0.02
+	skin_rose = clampf(0.5 + 0.5 * log((1.0 + w * 0.1) / green) / SKIN_OWN.x, 0.0, 1.0)
+	skin_warmth = clampf(0.5 + 0.5 * log(green / (1.0 - w * 0.3)) / SKIN_OWN.y, 0.0, 1.0)
+## How much redder than the two painted skins, mixed by the tone, people's skin is (ln of red over green): for anyone, by tone (0.56 of it,
+## from 0.2 on, up to SKIN_RED_TONE) and by its square. The foreheads of 256 people photographed under one set of lamps (Ava-256), from fair
+## to dark, against ours in the creator's light. A black man's skin was a fifth too red, a brick, when the painted skins alone told it.
+## Neither age nor sex: learnt on everyday photos (FFHQ), both reddened it -- a woman of sixty was orange beside her own photo.
+const SKIN_RED := Vector3(-0.045, -0.094, -0.017)
 const SKIN_RED_TONE: float = 0.76
 ## How much more golden (ln of green over blue; y) than the two painted skins mixed by the tone (x) people's skin is, straight
 ## between these: brown skins are the most golden of all, fair and dark ones much less. Mixed alone, every tone was nearly as
@@ -654,24 +673,35 @@ const SKIN_RED_TONE: float = 0.76
 ## by a spectrophotometer (Leeds-Liverpool database, Wang et al. 2015: hue angles of 60 and 54 degrees, 53 for African skins),
 ## which FFHQ's photos show too, whatever their light.
 const SKIN_GOLD: Array[Vector2] = [Vector2(0.15, 0.0), Vector2(0.35, 0.025), Vector2(0.55, 0.105), Vector2(0.76, 0.036)]
+## How much redder (x) and more golden (y) than that the skin of people of African, East Asian and South Asian origin is, at the same tone
+## (the same 256: East Asian skins came out too pink, as European ones are).
+const SKIN_OF_KIN: Array[Vector2] = [Vector2(0.0, 0.03), Vector2(-0.11, 0.1), Vector2(-0.07, 0.05)]
 
 
-## What the painted skins are multiplied by (linear), all over the body, for them to be this person's (SKIN_RED, SKIN_GOLD):
-## as light.
-func skin_hue() -> Vector3:
+## How much of someone is of African, of East Asian and of South Asian origin, 0..1 each (the kinds SKIN_OF_KIN and
+## ComplexionMaps.LINES_OF_KIN tell apart).
+func kin() -> Vector3:
 	var total: float = 0.0
-	for weight: float in origins:
-		total += weight
-	var age: float = (clampf(years(), 18.0, 80.0) - 40.0) / 20.0
+	var south: float = 0.0
+	for i in origins.size():
+		total += origins[i]
+		south += origins[i] if i > ORIGIN_MIDDLE_EASTERN else 0.0
+	return Vector3(origins[ORIGIN_AFRICAN], origins[ORIGIN_EAST_ASIAN], south) / maxf(total, 1.0)
+
+
+## What the painted skins are multiplied by (linear), all over the body, for them to be this person's (SKIN_RED, SKIN_GOLD,
+## SKIN_OF_KIN, own_hue): as light.
+func skin_hue() -> Vector3:
 	var tone: float = (minf(skin_tone, SKIN_RED_TONE) - 0.2) / 0.56
-	var sex: float = 1.0 - 2.0 * float(macros["gender"])
-	var red: float = SKIN_RED[0] + SKIN_RED[1] * age + SKIN_RED[2] * tone + SKIN_RED[3] * tone * tone \
-			+ SKIN_RED[4] * float(origins[ORIGIN_EAST_ASIAN]) / maxf(total, 1.0) + SKIN_RED[5] * sex + SKIN_RED[6] * sex * age
 	var gold: float = SKIN_GOLD[0].y
 	for i in range(1, SKIN_GOLD.size()):
 		gold = lerpf(gold, SKIN_GOLD[i].y, clampf(inverse_lerp(SKIN_GOLD[i - 1].x, SKIN_GOLD[i].x, skin_tone), 0.0, 1.0))
-	var green: float = exp(-0.27 * red + 0.06 * gold)  # (ComplexionNative's: red and blue count for that much of the light)
-	return Vector3(green * exp(red), green, green * exp(-gold))
+	var hue: Vector2 = Vector2(SKIN_RED.x + SKIN_RED.y * tone + SKIN_RED.z * tone * tone, gold) + own_hue()
+	var of: Vector3 = kin()
+	for k in SKIN_OF_KIN.size():
+		hue += SKIN_OF_KIN[k] * of[k]
+	var green: float = exp(-0.27 * hue.x + 0.06 * hue.y)  # (ComplexionNative's: red and blue count for that much of the light)
+	return Vector3(green * exp(hue.x), green, green * exp(-hue.y))
 
 
 ## The colours lips may wear (sRGB albedos), lip_colour - 1 their position: append only, a look stores the position.

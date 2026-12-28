@@ -31,8 +31,12 @@ const CUT_SETTINGS: Array[StringName] = [&"length", &"sides", &"volume", &"curl"
 const COLOURS: Array[StringName] = [&"hair_eumelanin", &"hair_pheomelanin", &"hair_grey", &"skin_tone", &"skin_warmth", &"redness",
 	&"brow_density", &"freckles", &"wrinkles", &"eye_bags", &"unevenness"]
 const BEARD_SETTINGS: Array[StringName] = [&"moustache", &"chin", &"cheeks", &"neck", &"length", &"density", &"connect"]
-## How much over what an eye sees on photos it reads the skin's tone: 88 of them (0.10 off, 0.07 with this taken off; the cheeks against
-## the white of the eye and the lips, which told it before, 0.19).
+## The skin's tone: so much for anyone, a share of what the network reads and a share of the usual one of the photo's origins (in
+## PhotoTraits' order), weighed by their odds. On 228 people photographed under one set of lamps (Ava-256), whose tone their lightness
+## tells, 0.094 off; it reads 0.08 too much, and by itself makes Indian people 0.06 too dark and white ones too fair by 0.04. (TONE_OVER:
+## what is taken off where no origin is told.)
+const TONE_LAW := Vector3(-0.028, 0.592, 0.448)
+const TONES_USUAL: Array[float] = [0.16, 0.58, 0.26, 0.19, 0.28, 0.36, 0.21]
 const TONE_OVER: float = 0.08
 ## The hair's pigments that look, drawn on our heads, as photographed hair does of which the network reads so much: x read, y to wear. It
 ## learnt to tell our own characters' hair, which under the creator's light is lighter over the skin than photographed hair of the same
@@ -217,15 +221,28 @@ static func beard_of(read: Dictionary) -> Dictionary:
 	return {"slot": CharacterAppearance.slot_of("beard", id), "cut": cut}
 
 
-## The colours [param read] tells: { field of CharacterAppearance: value }, on hair as likely grey as [param grey] (PhotoTraits' odds).
-static func colours_of(read: Dictionary, grey: float = 1.0) -> Dictionary:
+## The colours [param read] tells: { field of CharacterAppearance: value }, on hair as likely grey as [param grey] and on
+## someone of the origins [param groups] (PhotoTraits' odds).
+static func colours_of(read: Dictionary, grey: float = 1.0, groups := PackedFloat32Array()) -> Dictionary:
 	var told: Dictionary = read["colours"]
 	return {
-		&"skin_tone": clampf(float(told[&"skin_tone"]) - TONE_OVER, 0.0, 1.0),
+		&"skin_tone": _tone(float(told[&"skin_tone"]), groups),
 		&"hair_eumelanin": _worn(EUMELANIN_WORN, told[&"hair_eumelanin"]),
 		&"hair_pheomelanin": _worn(PHEOMELANIN_WORN, told[&"hair_pheomelanin"]),
 		&"hair_grey": GREY_WORN * float(told[&"hair_grey"]) * smoothstep(GREY_ODDS.x, GREY_ODDS.y, grey),
 	}
+
+
+## The skin's tone, read [param read] on someone of the origins [param groups] (their odds; none told: TONE_OVER).
+static func _tone(read: float, groups: PackedFloat32Array) -> float:
+	var usual: float = 0.0
+	var total: float = 0.0
+	for g in mini(groups.size(), TONES_USUAL.size()):
+		usual += groups[g] * TONES_USUAL[g]
+		total += groups[g]
+	if total <= 0.0:
+		return clampf(read - TONE_OVER, 0.0, 1.0)
+	return clampf(TONE_LAW.x + TONE_LAW.y * read + TONE_LAW.z * usual / total, 0.0, 1.0)
 
 
 ## How much of how light a photo's hair is over the skin its pigments are to answer for, 0..1 ([param told]: colours_of()'s).

@@ -172,6 +172,20 @@ func test_the_skin_s_make_up_is_kept_with_it() -> void:
 	assert_eq(Vector2(before.foundation, before.blush), Vector2.ZERO, "a document written before them: none")
 
 
+func test_a_document_of_one_slider_for_the_skins_hue_keeps_its_colour() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(12)
+	var doc: Dictionary = CharacterDocument.to_document(look)
+	assert_almost_eq(float(doc["skin"]["rose"]), look.skin_rose, 0.003)
+	(doc["skin"] as Dictionary).erase("rose")
+	doc["skin"]["warmth"] = 0.9
+	var before: CharacterAppearance = CharacterDocument.from_document(doc)["look"]
+	var as_it_was := CharacterAppearance.new()
+	as_it_was.wear_warmth_before(0.9)
+	as_it_was.canonicalise()
+	assert_eq(Vector2(before.skin_rose, before.skin_warmth), Vector2(as_it_was.skin_rose, as_it_was.skin_warmth))
+	assert_lt(before.skin_warmth, 0.9, "the slider goes further than it did")
+
+
 func test_missing_fields_take_their_defaults() -> void:
 	var back: Dictionary = CharacterDocument.from_document({"format": CharacterDocument.FORMAT, "version": 1})
 	assert_eq(back["error"], "")

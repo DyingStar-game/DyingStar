@@ -228,7 +228,7 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 	var colours: Dictionary = seen["colours"]
 	wear_colours(look, seen, float(lean.get("shade", 0.0)))
 	look.vessels = PhotoTraits.vessels_of(look)  # (they show on the skin's own tone, not on its origins')
-	var estimate: Dictionary = PhotoAppearance.estimate(colours, look.skin_tone, seen["traits"]["groups"])
+	var estimate: Dictionary = PhotoAppearance.estimate(colours, look.skin_tone, seen["traits"])
 	for key: String in estimate:
 		look.set(key, estimate[key])
 	if base.is_female():
@@ -261,7 +261,7 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 ## Gives [param look] the skin's tone and the hair's colours the photo's network reads ([param seen]: see()'s), the hair [param lighter]
 ## than that over the skin (as a logarithm: what PhotoMirror finds it lacks).
 static func wear_colours(look: CharacterAppearance, seen: Dictionary, lighter: float = 0.0) -> void:
-	var told: Dictionary = PhotoLook.colours_of(seen["traits"]["look"], float(seen["traits"]["hair"][&"grey"]))
+	var told: Dictionary = PhotoLook.colours_of(seen["traits"]["look"], float(seen["traits"]["hair"][&"grey"]), seen["traits"]["groups"])
 	for key: StringName in told:
 		look.set(key, told[key])
 	PhotoLook.lighten_hair(look, lighter)

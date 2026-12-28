@@ -176,6 +176,7 @@ static func look_of(seed_value: int, rng: RandomNumberGenerator) -> CharacterApp
 	if rng.randf() < 0.4:
 		look.skin_tone = clampf(look.skin_tone + rng.randfn(0.0, 0.12), 0.0, 1.0)
 		look.skin_warmth = rng.randf_range(0.15, 0.85)
+		look.skin_rose = rng.randf_range(0.15, 0.85)
 		look.redness = rng.randf()
 	if look.is_female() and rng.randf() < 0.3:
 		look.lip_colour = rng.randi_range(0, CharacterAppearance.LIP_TINTS.size())

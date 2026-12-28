@@ -57,11 +57,17 @@ cd ~/datasets/ffhq
    blotches are set on. On 184 pairs in the creator's light, 0.6-1.3 / 1.3-2.5 / 2.5-5 / 5-10 mm (2026-12-24): forehead
    0.87 / 0.88 / 0.70 / 0.67, cheeks 1.25 / 0.97 / 0.85 / 0.75, chin 0.96 / 0.83 / 0.83 / 0.80, nose 0.91 / 0.85 / 0.86 /
    1.02 (before: forehead 0.51 / 0.47 / 0.44 / 0.55). A photo's widest band also holds its light and its folds.
-   `relief_by_light.py`: the same relief by how light the skin is, against people of the same sex and age (few photos show a dark skin
-   past forty): what `ComplexionMaps.LINES_BY_TONE` is set on.
-   `lines_measure.py`: the same where a face has its lines (crow's feet, under the eyes, frown, forehead, from the nose to the
-   mouth, under its corners), by sex and age, on photos of people at rest: what `ComplexionMaps.LINES_MAN` and `LINES_WOMAN` are
-   set on. Not of the same people, so any of ours will do (`photo_pairs.tscn --looks`).
+   `skin_patches.py`: how a skin's lightness, its red and its gold vary from place to place, each by itself, by the size of the patch
+   (0.7 mm to 2 cm). What tells a mottled skin: on studio photos alone, for a photo's grain is told as spots. On a forehead of twenty the
+   red varies by 5 thousandths from 1.3 to 2.5 mm in a studio, by 6 on ours (17 while the pores and the lines were set on everyday
+   photos). The picture's own tone curve deepens it: a man's forehead varies as a studio's does once drawn without it
+   (`TONE_MAPPER_LINEAR`), by half as much again with it, as on any camera's photo.
+   `skin_hue.py`: what of a photo's skin colour is its lamp's (the white of the eyes tells): `PhotoAppearance.SKIN_LAW`; with `--studio`,
+   how much redder and more golden our skins are than the same people's: `CharacterAppearance.SKIN_RED` and `SKIN_OF_KIN`.
+   `lines_stats.py`, `lines_train.py` and `lines_law.py`: the lines of a face. The first counts and measures those traced by hand on 601
+   photos (FFHQ-Wrinkle), what the layouts of `../skin_detail/make_face_lines.py` are drawn from; the second learns to trace them on any
+   photo (81 % of the strokes of photos held out, 86 % of its own being true) and traces FFHQ's adults; the third turns that ink, by way
+   of our own faces drawn with lines of known depths, into how deep people's are by age, sex and origin: `ComplexionMaps.LINES_*`.
    `shade_measure.py`: what colour a face takes in its own shade, on photos and on our renders: what `SHADE_TINT`
    (`human_skin_light.gdshaderinc`) is set on. Where the skin is a third as light as the lit cheek, ln(r/g) is 0.17 over it
    on 300 photos and 0.12 on ours (0.46 before: the picture's tone curve and saturation deepen what is dark).

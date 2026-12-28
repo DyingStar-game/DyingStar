@@ -48,7 +48,7 @@ $PY match_photos.py measure $W/round1/lm.npz $W/round1/colours.npz --texture $W/
 $PY match_photos.py lips $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv --model $W/start.npz $W/next.npz --gain 1
 $PY match_photos.py lids $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv     # then --model too
 $PY match_photos.py cheeks $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv   # then --model too
-$PY match_photos.py skin $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv     # for SKIN_RED (below)
+$PY match_photos.py skin $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv     # how red the whole skin is (below)
 ```
 
 The model shipped on 2026-12-25 went through these steps: one round on the cheeks, one on the lids (gain 0.6), then the lips, from
@@ -128,12 +128,17 @@ made-up eyes and painted lips at each age (`PhotoMakeup.SKIN_WITH_BOTH`...). The
 ### How red and how golden a skin is
 
 The maps are told over the cheeks and the forehead of the painted skin they are laid on, so they cannot say how red the whole skin
-is. The painted skins, seen as the game draws them, were redder than the photos' on dark and on East Asian skins, and did not
-redden with age. `match_photos.py skin` compares cheeks and forehead by themselves and prints what is to be added to
-`CharacterAppearance.SKIN_RED`, which multiplies the skin all over the body. Two rounds. A photo's exposure is its photographer's,
-and so is much of its yellow: only r/g is taken from them, neither the lightness nor b/g.
+is. The painted skins, seen as the game draws them, are redder than people's, dark and East Asian ones the most.
+`CharacterAppearance.SKIN_RED` (by tone) and `SKIN_OF_KIN` (by origin) are what is missing; they multiply the skin all over the body.
+They are set on 256 people photographed under one set of lamps (Ava-256), 30 of whom we have the look of:
+`../face_survey/skin_hue.py --studio` prints how far ours are, by origin (European foreheads within 0.015 of red and 0.03 of gold).
+Everyday photos do not tell it, their lamps and their cameras being in it: learnt on them (`match_photos.py skin`, which still prints
+the comparison), the red grew with age and in women, and a woman of sixty was orange beside her own photo.
 
-The yellow comes from people measured with a spectrophotometer. In the Leeds-Liverpool database (Wang et al., "Measuring human skin
+At one tone and one origin people still differ, by 0.051 in red and 0.075 in gold, the redder the less golden (-0.23): that is
+`skin_rose` and `skin_warmth`, the creator's two sliders, which a photo tells once its lamp is taken off it (`PhotoAppearance.own_hue`).
+
+The yellow by tone comes from people measured with a spectrophotometer. In the Leeds-Liverpool database (Wang et al., "Measuring human skin
 colour", 2015: 188 people) the hue angle is 54 degrees on European skins, 60 on South Asian and East Asian ones, 53 on African ones:
 brown skins are the most golden, ln(b/g) 0.17 under fair ones, where the painted skins had them 0.07 under.
 `CharacterAppearance.SKIN_GOLD` is what was missing, by tone. The photos show the same, more strongly (0.25).

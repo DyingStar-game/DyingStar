@@ -831,7 +831,7 @@ func _dress(instance: MeshInstance3D, assets: Array) -> void:
 func _paint(instance: MeshInstance3D) -> void:
 	var wrinkles: float = clampf(inverse_lerp(HumanMacros.OLD_FROM_YEARS, HumanMacros.OLD_AT_YEARS, appearance.years()), 0.0, 1.0)
 	var male: float = clampf(2.0 * float(appearance.macros["gender"]) - 1.0, 0.0, 1.0)
-	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, appearance.skin_warmth, wrinkles, male))
+	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, 0.0, wrinkles, male))
 	instance.set_instance_shader_parameter(&"skin_hue", appearance.skin_hue())
 	var hair: Color = appearance.hair_colour().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))

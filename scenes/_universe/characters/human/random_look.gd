@@ -80,6 +80,9 @@ const BALD_SHAVEN: Array[float] = [0.25, 0.36, 0.27, 0.17]
 const BALD_CLIPPED: Array[float] = [0.8, 0.7, 0.5, 0.35]
 ## The longest such a clipped cut (HairCut.length).
 const BALD_CLIPPED_LENGTH: float = 0.04
+## How far people's skins differ in hue from most of their tone and origins' (one deviation, of the travel of skin_rose and of skin_warmth),
+## and how much the redder go with the less golden: 256 people under one set of lamps (CharacterAppearance.SKIN_OWN).
+const HUES := Vector3(0.142, 0.144, -0.23)
 ## Coiled hair for most people of African origin, straight for most of East Asian origin.
 const COILED_CHANCE: float = 0.8
 const STRAIGHT_CHANCE: float = 0.85
@@ -266,7 +269,9 @@ static func person(seed_value: int) -> CharacterAppearance:
 	if d.chance(MIXED_CHANCE) and other != main:
 		a.origins[other] = d.bell(0.1, 0.35)
 	a.skin_tone = clampf(a.origin_tone() + d.bell(-0.12, 0.12), 0.0, 1.0)
-	a.skin_warmth = d.bell(0.38, 0.62)
+	var rose: float = d.normal()
+	a.skin_rose = clampf(0.5 + HUES.x * rose, 0.0, 1.0)
+	a.skin_warmth = clampf(0.5 + HUES.y * (HUES.z * rose + sqrt(1.0 - HUES.z * HUES.z) * d.normal()), 0.0, 1.0)
 	return a
 
 

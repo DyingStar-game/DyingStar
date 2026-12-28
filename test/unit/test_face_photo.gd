@@ -140,10 +140,46 @@ func test_a_photos_colours_are_read_back_on_the_creators_scales() -> void:
 	var seen: Dictionary = PhotoAppearance.measure(image, detector.call("Detect", image, true))
 	var estimate: Dictionary = PhotoAppearance.estimate(seen, 0.2)
 	gut.p("estimate on our render: %s" % estimate)
-	for key in ["skin_warmth", "redness", "eye_colour"]:
+	for key in ["skin_rose", "skin_warmth", "redness", "eye_colour"]:
 		assert_true(estimate.has(key), "the render tells " + key)
 	for key in ["hair", "lips"]:
 		assert_true(seen.get(key, Vector3.ZERO) != Vector3.ZERO, "and the colour of its " + key)
+
+
+# Was (2026-12-28): under a warm lamp and a cold one a same person's skin went from golden to pink, further than two people are apart.
+func test_a_lamp_moves_a_skins_hue_little() -> void:
+	var who: Dictionary = {"groups": PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), "years": 30.0, "male": 0.0}
+	var own := func(skin: Vector3, lamp: Vector3) -> Vector2:
+		return PhotoAppearance.own_hue(_colours(skin * lamp, BROWN_IRIS * lamp, EYE_WHITE * lamp), who)
+	var plain: Vector2 = own.call(FAIR, Vector3.ONE)
+	var warm: Vector2 = own.call(FAIR, Vector3(1.25, 1.0, 0.7))
+	var cold: Vector2 = own.call(FAIR, Vector3(0.85, 1.0, 1.3))
+	gut.p("own hue: %s, warm lamp %s, cold lamp %s" % [plain, warm, cold])
+	assert_lt(absf(warm.y - cold.y), 0.12, "the lamps are 0.6 apart in gold, their skin is not")
+	assert_lt(absf(warm.x - cold.x), 0.08, "0.4 apart in red")
+	var pinker: Vector2 = own.call(FAIR * Vector3(1.15, 1.0, 1.0), Vector3.ONE)
+	assert_gt(pinker.x, plain.x + 0.02, "a pinker skin beside the same white is one")
+	var golden: Vector2 = own.call(FAIR * Vector3(1.0, 1.0, 0.85), Vector3.ONE)
+	assert_gt(golden.y, plain.y + 0.04, "and a more golden one")
+	for lamp: Vector3 in [Vector3(4.0, 1.0, 0.1), Vector3(0.3, 1.0, 4.0)]:
+		var odd: Vector2 = own.call(FAIR * lamp, Vector3.ONE).abs()
+		assert_true(odd.x <= PhotoAppearance.SKIN_FURTHEST.x + 1e-6 and odd.y <= PhotoAppearance.SKIN_FURTHEST.y + 1e-6, "no skin of nobody's")
+
+
+# The network reads everybody's skin too dark, and Indian people's more so: 228 people of a known tone.
+func test_a_skins_tone_leans_on_its_origins() -> void:
+	var tone := func(read: float, origin: int) -> float:
+		var odds := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+		if origin >= 0:
+			odds[origin] = 1.0
+		var told: Dictionary = {}
+		for field: StringName in PhotoLook.COLOURS:
+			told[field] = read
+		return PhotoLook.colours_of({"colours": told}, 1.0, odds)[&"skin_tone"]
+	assert_almost_eq(tone.call(0.3, -1), 0.3 - PhotoLook.TONE_OVER, 1e-4, "nobody told: what is read, less what it reads too much")
+	assert_lt(tone.call(0.3, 0), tone.call(0.3, 1), "the same reading, on a white face and on a black one")
+	assert_gt(tone.call(0.6, 0), tone.call(0.3, 0) + 0.15, "but what is read counts the most")
+	assert_eq(tone.call(0.0, 0) >= 0.0 and tone.call(1.0, 1) <= 1.0, true)
 
 
 # Was (2026-12-13, 184 FFHQ photos remade): the tone came from the cheeks' lightness, the camera's exposure as much as
@@ -179,7 +215,7 @@ func test_a_black_and_white_photo_tells_no_hue() -> void:
 	var brown_eyed: Dictionary = _colours(grey.call(0.4), grey.call(0.03), grey.call(0.5))
 	assert_true(PhotoAppearance.is_colourless(brown_eyed), "no colour at all")
 	var told: Dictionary = PhotoAppearance.estimate(brown_eyed, 0.2)
-	assert_false(told.has("skin_warmth") or told.has("redness"), "the skin's hue is left as it was")
+	assert_false(told.has("skin_warmth") or told.has("skin_rose") or told.has("redness"), "the skin's hue is left as it was")
 	assert_has(PhotoAppearance.EYE_FAMILIES[0], told["eye_colour"], "a dark iris is a brown one")
 	var light_eyed: Dictionary = PhotoAppearance.estimate(_colours(grey.call(0.4), grey.call(0.1), grey.call(0.5)), 0.2)
 	assert_does_not_have(PhotoAppearance.EYE_FAMILIES[0], light_eyed["eye_colour"], "a light one is not")
@@ -205,7 +241,7 @@ func test_hazel_eyes_are_told() -> void:
 	seen["iris_radius"] = 4.7
 	var colours: Array = CharacterAppearance.catalogue()["eye_colours"]
 	var groups := PackedFloat32Array([0.95, 0.0, 0.05, 0.0, 0.0, 0.0, 0.0])
-	assert_eq(colours[PhotoAppearance.estimate(seen, 0.19, groups)["eye_colour"]], "hazel", "as that photo has them")
+	assert_eq(colours[PhotoAppearance.estimate(seen, 0.19, {"groups": groups})["eye_colour"]], "hazel", "as that photo has them")
 
 
 # Was: on a small photo every eye was brown or grey, its iris a few pixels its lids and its skin are mixed in.

@@ -52,7 +52,8 @@ static func to_document(look: CharacterAppearance) -> Dictionary:
 	for i in CharacterAppearance.ORIGINS:
 		if look.origins[i] > 0.0 and i < (cat["origins"] as Array).size():
 			origins[String(cat["origins"][i])] = _r(look.origins[i])
-	var skin: Dictionary = {"tone": _r(look.skin_tone), "warmth": _r(look.skin_warmth), "dimples": _r(look.dimples)}
+	var skin: Dictionary = {"tone": _r(look.skin_tone), "warmth": _r(look.skin_warmth), "rose": _r(look.skin_rose),
+			"dimples": _r(look.dimples)}
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		skin[String(detail)] = _r(look.get(detail))
 	skin["foundation"] = _r(look.foundation)
@@ -121,7 +122,11 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 		look.origins[i] = _f(origins, origin, 0.0)
 	var skin: Dictionary = _dict(d, "skin")
 	look.skin_tone = _f(skin, "tone", look.skin_tone)
-	look.skin_warmth = _f(skin, "warmth", look.skin_warmth)
+	if skin.has("rose"):
+		look.skin_warmth = _f(skin, "warmth", look.skin_warmth)
+		look.skin_rose = _f(skin, "rose", look.skin_rose)
+	else:  # written while there was but one slider for the skin's hue
+		look.wear_warmth_before(_f(skin, "warmth", 0.5))
 	look.dimples = _f(skin, "dimples", look.dimples)
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		look.set(detail, _f(skin, String(detail), look.get(detail)))

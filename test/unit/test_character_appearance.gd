@@ -317,6 +317,44 @@ func test_a_foundation_and_a_blusher_travel_in_the_look() -> void:
 			assert_eq(a.shape_hash(), bare.shape_hash(), "a colour, never another mesh")
 
 
+# There was one slider, and everybody's skin was nearly one skin: people's differ as much in how pink they are.
+func test_a_skin_is_pinker_or_more_golden_than_the_next() -> void:
+	var a := CharacterAppearance.new()
+	a.canonicalise()
+	var usual: Vector3 = a.skin_hue()
+	var light := Vector3(0.2126, 0.7152, 0.0722)
+	var fair := Vector3(0.55, 0.30, 0.22)
+	for hue: String in ["skin_rose", "skin_warmth"]:
+		for much: float in [0.2, 0.9]:
+			var b: CharacterAppearance = a.duplicate_appearance()
+			b.set(hue, much)
+			var back: CharacterAppearance = CharacterAppearance.decode(b.encode())
+			assert_almost_eq(float(back.get(hue)), much, 0.5 / 255.0, "%s travels in the look" % hue)
+			var own: Vector3 = back.skin_hue() / usual
+			assert_eq(own.x > own.y, (much > 0.5) if hue == "skin_rose" else (own.x > own.y), "pinker is redder")
+			assert_eq(own.y > own.z, (much > 0.5) if hue == "skin_warmth" else (own.y > own.z), "warmer is more golden")
+			assert_almost_eq((fair * own).dot(light) / fair.dot(light), 1.0, 0.02, "as light")
+			back.set(hue, 0.5)
+			assert_eq(back.encode(), a.encode(), "on a byte of its own")
+			assert_eq(b.shape_hash(), a.shape_hash(), "a colour, never another mesh")
+
+
+# The looks saved while there was but the warmth: drawn with it as they were.
+func test_an_older_look_keeps_its_skins_colour() -> void:
+	for told: float in [0.0, 0.3, 0.5, 0.62, 1.0]:
+		var a: CharacterAppearance = CharacterAppearance.random(3)
+		a.skin_rose = 0.5
+		a.skin_warmth = 0.5
+		var w: float = roundf(told * 255.0) / 255.0 - 0.5
+		var was: Vector3 = a.skin_hue() * Vector3(1.0 + w * 0.1, 1.0 + w * 0.02, 1.0 - w * 0.3)
+		var bytes: PackedByteArray = _before_the_skins_seed(a)
+		bytes[0] = 7
+		bytes[17] = roundi(told * 255.0)
+		var now: Vector3 = CharacterAppearance.from_bytes(bytes).skin_hue()
+		for c in 3:
+			assert_almost_eq(now[c] / was[c], 1.0, 0.02, "a warmth of %.2f, channel %d" % [told, c])
+
+
 func test_eyebrows_have_as_many_hairs_as_told() -> void:
 	var a: CharacterAppearance = CharacterAppearance.new()
 	assert_eq(a.brow_density, 1.0, "whole unless told")
@@ -351,9 +389,10 @@ func test_eyebrows_are_as_thick_as_told() -> void:
 		assert_almost_eq((told - floorf(told)) / 0.99, look.brow_thickness, 1e-3)
 
 
-# Skins were two painted ones, mixed: photos (FFHQ, 6 500 faces) show a woman's redder than a man's, the more so with
-# age, an East Asian's and a dark one's less so.
-func test_a_skins_hue_goes_by_sex_age_tone_and_origin() -> void:
+# Skins were two painted ones, mixed: people's show an East Asian's and a dark one's less red.
+# Was (2026-12-28): a woman's was redder than a man's, the more so with age, as everyday photos have it: under one light (256 people)
+# neither age nor sex tells, and women of sixty came out orange.
+func test_a_skins_hue_goes_by_tone_and_origin() -> void:
 	var a: CharacterAppearance = CharacterAppearance.new()
 	a.skin_tone = 0.2
 	a.macros = {"gender": 0.0, "age": HumanMacros.age_of(40.0), "height": 0.5}
@@ -361,13 +400,11 @@ func test_a_skins_hue_goes_by_sex_age_tone_and_origin() -> void:
 	var woman: Vector3 = a.skin_hue()
 	assert_almost_eq(woman.x, 1.0, 0.12, "most people's is close to the painted ones")
 	a.macros["gender"] = 1.0
-	assert_lt(a.skin_hue().x / a.skin_hue().y, woman.x / woman.y, "a man's is less red")
-	a.macros["gender"] = 0.0
 	a.macros["age"] = HumanMacros.age_of(75.0)
-	assert_gt(a.skin_hue().x / a.skin_hue().y, woman.x / woman.y, "an older woman's is redder")
-	a.macros["age"] = HumanMacros.age_of(40.0)
+	assert_eq(a.skin_hue(), woman, "an old man's is a young woman's")
 	a.origins[CharacterAppearance.ORIGIN_EAST_ASIAN] = 1.0
-	assert_lt(a.skin_hue().x / a.skin_hue().y, woman.x / woman.y, "an East Asian woman's is less so")
+	assert_lt(a.skin_hue().x / a.skin_hue().y, woman.x / woman.y, "an East Asian's is less red")
+	assert_gt(a.skin_hue().y / a.skin_hue().z, woman.y / woman.z, "and more golden")
 	a.origins[CharacterAppearance.ORIGIN_EAST_ASIAN] = 0.0
 	a.skin_tone = 0.76
 	var dark: Vector3 = a.skin_hue()
