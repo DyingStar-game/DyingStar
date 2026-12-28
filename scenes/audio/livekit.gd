@@ -45,6 +45,9 @@ const NATIVE_LIBRARY_PROBE_SCRIPT := "res://tools/native/NativeLibraryProbe.cs"
 
 var livekit_url: String = ""
 var livekit_token: String = ""
+## False while a sanction takes our voice away. Our microphone must not even be offered then: refused by the room, it
+## makes the extension close the game.
+var may_speak: bool = true
 var room: LiveKitRoom
 
 ## Room connection state, kept HERE rather than read off the extension (a native binary whose
@@ -199,7 +202,8 @@ func _on_connected():
 	_set_link_state(LinkState.CONNECTED, "")
 	_connected_ms = Time.get_ticks_msec()
 	_refresh_identities()  # those already in the room never fire participant_connected
-	_start_microphone_publish()
+	if may_speak:
+		_start_microphone_publish()
 
 func _on_connection_failed(reason: String) -> void:
 	_set_link_state(LinkState.FAILED, reason)
@@ -250,6 +254,23 @@ func _set_link_state(next: int, detail: String) -> void:
 	link_state = next
 	link_error = detail
 	link_state_changed.emit(next, detail)
+
+## Horizon gave us another token: our voice was taken away, or given back ([param speak]). Join again with it. False when
+## nothing changed.
+func use_token(token: String, speak: bool) -> bool:
+	livekit_token = token
+	if speak == may_speak:
+		return false
+	may_speak = speak
+	VoiceMeter.own_level = 0.0
+	if room != null:
+		# We leave this one ourselves: what it says of it later is not about the next.
+		room.disconnected.disconnect(_on_disconnected)
+		room.connection_failed.disconnect(_on_connection_failed)
+		_set_link_state(LinkState.CONNECTING, "")
+		_rejoin_later()
+	return true
+
 
 func _rejoin(lost: LiveKitRoom) -> void:
 	lost.disconnect_from_room()

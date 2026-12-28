@@ -1936,8 +1936,13 @@ func player_update(message: Dictionary) -> void:
 
 
 func vocal_manage(event: Dictionary) -> void:
-	if get_node_or_null("LiveKitAudio") != null:
-		print("[livekit] Already connected, ignoring duplicate token")
+	var may_speak: bool = bool(event.get("can_publish", true))
+	var joined: Node = get_node_or_null("LiveKitAudio")
+	if joined != null:
+		if joined.use_token(event["token"], may_speak):
+			# Social's sanctions say why and until when (the DataPad's reputation page).
+			ChatNetwork.notification_received.emit({"type": "voice",
+					"body": tr("%%VOICE_GIVEN_BACK" if may_speak else "%%VOICE_TAKEN_AWAY")})
 		return
 	var missing: Array[String] = LIVEKIT_SCRIPT.missing_system_libraries()
 	if not missing.is_empty():
@@ -1954,6 +1959,7 @@ func vocal_manage(event: Dictionary) -> void:
 	livekit_node.name = "LiveKitAudio"
 	livekit_node.livekit_url = event["livekit_url"]
 	livekit_node.livekit_token = event["token"]
+	livekit_node.may_speak = may_speak
 	add_child(livekit_node)
 
 ## Horizon lets us hear a player it had forbidden (livekit.gd hears everybody near us otherwise).

@@ -193,6 +193,9 @@ func _beat() -> void:
 				"presence batch")
 		if sent:
 			_note_presence_ok(entries.size(), _unknown_ids_of(_last_response))
+			var report: Dictionary = silenced_report(entries, _last_response)
+			if not report.is_empty():
+				ServerNetwork.send_message({"namespace": "players", "event": "silenced", "data": report}, "silenced")
 
 	# Playtime: one delta per player, computed and re-checked here — a player who quit while the
 	# batch above was in flight has already had their leaving flush from on_player_left().
@@ -284,6 +287,20 @@ func _note_presence_ok(count: int, unknown: String) -> void:
 	if unknown != "":
 		push_warning("[SocialHeartbeat] presence batch accepted but these ids are UNKNOWN to "
 				+ "social (they stay offline until their profile is known): %s" % unknown)
+
+
+## What Horizon is told after a batch: all the players of [param entries], and those of them [param response]
+## says may not speak (a mute, a suspension, a ban), whose voice it takes away. Empty with an older service
+## that says nothing of it: then nothing changes.
+static func silenced_report(entries: Array, response: Variant) -> Dictionary:
+	var data: Variant = (response as Dictionary).get("data") if response is Dictionary else null
+	var silenced: Variant = (data as Dictionary).get("silenced") if data is Dictionary else null
+	if not (silenced is Array):
+		return {}
+	return {
+		"players": entries.map(func(entry: Dictionary) -> String: return str(entry["playerId"])),
+		"silenced": silenced,
+	}
 
 
 ## The "unknown" ids of a presence-batch answer, sorted and joined — or "" when the response
