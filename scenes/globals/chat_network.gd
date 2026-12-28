@@ -140,10 +140,16 @@ static func mission_step_text(data: Dictionary) -> String:
 	return TranslationServer.translate("%%NOTIF_MISSION_PROGRESS") % title
 
 
+## The currency of a notification, in the player's language when it has a name there.
+static func _currency(data: Dictionary) -> String:
+	var code := str(data.get("currency", ""))
+	return TranslationServer.translate("%%CURRENCY_CREDITS") if code == "credits" else code
+
+
 ## A fine for damage, or the compensation of a repair mission somebody else did first (services ADR 0022). Pure.
 static func infra_text(type: String, data: Dictionary) -> String:
 	var village := str(data.get("village", ""))
-	var currency := str(data.get("currency", ""))
+	var currency := _currency(data)
 	var amount := int(float(data.get("amount", 0)))
 	if type == "infra.compensation":
 		return TranslationServer.translate("%%NOTIF_INFRA_COMPENSATION") % [amount, currency, village]
@@ -159,7 +165,7 @@ static func infra_text(type: String, data: Dictionary) -> String:
 static func law_text(type: String, data: Dictionary) -> String:
 	var title := ServiceTypes.in_language(data.get("title"), TranslationServer.get_locale())
 	var place := str(data.get("place", ""))
-	var currency := str(data.get("currency", ""))
+	var currency := _currency(data)
 	var amount := int(float(data.get("amount", 0)))
 	match type:
 		"law.warning":
@@ -206,7 +212,7 @@ static func sale_text(data: Dictionary) -> String:
 		return TranslationServer.translate("%%NOTIF_WAREHOUSE_FULL") % [village, refused, name]
 	var sold: String = TranslationServer.translate("%%NOTIF_WAREHOUSE_SALE") % [village,
 			ServiceTypes.quantity_text(bought, data.get("unit")), name,
-			int(float(data.get("amount", 0))), str(data.get("currency", ""))]
+			int(float(data.get("amount", 0))), _currency(data)]
 	if int(float(data.get("refused", 0))) > 0:
 		return TranslationServer.translate("%%NOTIF_WAREHOUSE_SALE_REST") % [sold, refused]
 	return sold

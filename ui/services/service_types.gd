@@ -544,11 +544,16 @@ static func law_line(law: Dictionary) -> String:
 					parts.append(text("%%SVC_FMT_LAW_FINE_FROM") % int(float(sanction.get("amount", 0))))
 				else:
 					parts.append(text("%%SVC_FMT_LAW_FINE") % int(float(sanction.get("amount", 0))))
+			"reward":
+				parts.append(text("%%SVC_FMT_LAW_REWARD_FROM" if sanction.get("per") is Dictionary else "%%SVC_FMT_LAW_REWARD")
+						% int(float(sanction.get("amount", 0))))
 			"standing":
 				parts.append(text("%%NOTIF_LAW_STANDING") % int(float(sanction.get("points", 0))))
+			"praise":
+				parts.append(text("%%NOTIF_LAW_PRAISE") % int(float(sanction.get("points", 0))))
 			"warning":
 				parts.append(text("%%SVC_LBL_LAW_WARNING"))
-	if steps.size() > 1:
+	if steps.size() > 1 and str(law.get("act", "")) != "return":
 		parts.append(text("%%SVC_LBL_LAW_REPEAT"))
 	if int(float(law.get("graceMinutes", 0))) > 0:
 		parts.append(text("%%SVC_FMT_LAW_GRACE") % int(float(law.get("graceMinutes", 0))))
@@ -572,7 +577,11 @@ static func offence_line(offence: Dictionary) -> String:
 		"pardoned":
 			outcome = text("%%SVC_LBL_OFFENCE_PARDONED")
 		_:
-			outcome = text("%%SVC_FMT_LAW_FINE") % int(float(offence.get("fineDebited", 0)))
+			var paid := int(float(offence.get("fineDebited", 0)))
+			var unpaid := int(float(offence.get("fineDue", paid))) - paid
+			outcome = text("%%SVC_FMT_LAW_FINE") % (paid + maxi(unpaid, 0))
+			if unpaid > 0:
+				outcome += " · " + text("%%SVC_FMT_LAW_UNPAID") % unpaid
 			var lost: Dictionary = offence.get("standingLost") if offence.get("standingLost") is Dictionary else {}
 			var points := 0
 			for domain: String in lost:
