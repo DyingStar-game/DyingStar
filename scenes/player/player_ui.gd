@@ -18,9 +18,8 @@ const TALKING_HOLD_S : float = 0.3
 var speaker_status := true
 var bus_master_index := 0
 var _talking_s := 0.0
-var _reach_text: String = ""
 var _shown_radio: int = VoiceRadio.NONE
-var _reach_label: Label = null
+var _voice_reach: VoiceReachIndicator = null
 
 # Reticle manager: draws the permanent small dot (base) AND the on-demand
 # aim/overlay crosshairs. Single place responsible for all crosshair drawing.
@@ -92,31 +91,26 @@ func toggle_microphone() -> void:
 	SettingsManager.set_microphone_muted(not SettingsManager.is_microphone_muted())
 
 
-## Beside the microphone: how far our voice carries ([param reach], VoiceReach).
-func show_voice_reach(reach: int) -> void:
-	if _reach_label == null:
-		_reach_label = Label.new()
-		_reach_label.position = Vector2(94.0, 3.0)
-		_reach_label.add_theme_font_size_override("font_size", 18)
-		_reach_label.add_theme_color_override("font_outline_color", Color.BLACK)
-		_reach_label.add_theme_constant_override("outline_size", 4)
-		_reach_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		button_microphone.get_parent().get_parent().add_child(_reach_label)
-	_reach_text = VoiceReach.TABLE[VoiceReach.valid(reach)].label
-	_shown_radio = VoiceRadio.NONE
-	_reach_label.text = _reach_text
+## Beside the microphone: how far our voice carries, as [param reach] (VoiceReach) and in metres where we stand.
+func show_voice_reach(reach: int, range_m: float = VoiceReach.TABLE[VoiceReach.SPEAK].range_m) -> void:
+	var first: bool = _voice_reach == null
+	if first:
+		_voice_reach = VoiceReachIndicator.new()
+		_voice_reach.position = Vector2(96.0, 2.0)
+		button_microphone.get_parent().get_parent().add_child(_voice_reach)
+	_voice_reach.show_reach(reach, range_m, not first and reach != _voice_reach.reach)
 
 
-## While the key of a radio channel is held, that channel takes the place of the voice's reach.
+## While the key of a radio channel is held, that channel is named above the voice's reach.
 func _show_radio(channel: int) -> void:
-	if channel == _shown_radio or _reach_label == null:
+	if channel == _shown_radio or _voice_reach == null:
 		return
 	_shown_radio = channel
 	if channel == VoiceRadio.NONE:
-		_reach_label.text = _reach_text
+		_voice_reach.show_radio("")
 	else:
 		var on_it: bool = VoiceRadio.current().has(channel)
-		_reach_label.text = VoiceRadio.CHANNELS[channel].label if on_it else VoiceRadio.CHANNELS[channel].none
+		_voice_reach.show_radio(VoiceRadio.CHANNELS[channel].label if on_it else VoiceRadio.CHANNELS[channel].none)
 
 
 func _on_button_speaker_pressed() -> void:
