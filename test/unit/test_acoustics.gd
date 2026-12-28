@@ -170,3 +170,11 @@ func test_steps_ring_in_the_place_they_are_made_in() -> void:
 	assert_true(AudioServer.is_bus_effect_enabled(at, AcousticBus.REVERB), "a hall")
 	place.free()
 	assert_eq(AudioServer.bus_count, before)
+
+
+func test_the_garage_has_a_roof_to_ring_under() -> void:
+	var garage := (load("res://scenes/_universe/structures/industrial/garage.tscn") as PackedScene).instantiate() as Node3D
+	_world.add_child(garage)
+	for _i in 3:
+		await get_tree().physics_frame
+	assert_gt(AcousticProbe.place(garage, Vector3(-8, 1.6, -14)).wet, 0.05)
