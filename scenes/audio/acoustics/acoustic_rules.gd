@@ -11,7 +11,7 @@ const OPEN_CUTOFF_HZ: float = 20000.0
 ## a crate): 1 = as good as a wall.
 const CORNER_MUFFLE: float = 0.55
 const POST_MUFFLE: float = 0.15
-## A closed cab, for whoever is on its other side.
+## A closed cab of sheet metal, for whoever is on its other side.
 const CAB_MUFFLE: float = 0.55
 ## Walls this far on average (m) make the smallest and the largest room.
 const ROOM_SMALL_M: float = 1.5
@@ -31,6 +31,25 @@ const SEALED_UNTIL: int = 6
 ## In a cave, a voice this far (m) is wholly round a bend.
 const CAVE_BENDS_FROM_M: float = 12.0
 const CAVE_BENDS_TO_M: float = 60.0
+## How much of a wall each family of material makes (SurfaceProbe: the families of the material library), 1 =
+## as much as can be. A new material is a line here. Named simplification: nobody knows how thick a wall is, so
+## a family stands for its usual thickness: a sheet of metal, a pane of glass, a poured wall. A family left out
+## is a full wall.
+const WALL_OF_FAMILY: Dictionary = {
+	&"metal": 0.72, &"glass": 0.66, &"plastic": 0.62, &"composite": 0.72, &"energy": 0.62,
+	&"vegetation": 0.82, &"fabric": 0.35, &"rubber": 0.6, &"organic": 0.6,
+}
+## What a room of each family does to the sound it sends back: (how much of it, bright, ring), see SoundPath.
+## A family left out is PLAIN_ROOM.
+const ROOM_OF_FAMILY: Dictionary = {
+	&"metal": Vector3(1.2, 1.0, 1.0), &"glass": Vector3(1.1, 0.8, 0.4), &"concrete": Vector3(1.35, 0.5, 0.0),
+	&"stone": Vector3(1.3, 0.6, 0.0), &"rock": Vector3(1.2, 0.8, 0.0), &"mineral": Vector3(1.2, 0.8, 0.0),
+	&"plastic": Vector3(0.9, 0.1, 0.0), &"composite": Vector3(0.9, 0.0, 0.0),
+	&"vegetation": Vector3(0.6, -0.6, 0.0), &"fabric": Vector3(0.4, -1.0, 0.0), &"rubber": Vector3(0.5, -1.0, 0.0),
+	&"organic": Vector3(0.5, -0.8, 0.0), &"sand": Vector3(0.5, -0.8, 0.0), &"snow": Vector3(0.3, -1.0, 0.0),
+	&"ground": Vector3(0.6, -0.5, 0.0),
+}
+const PLAIN_ROOM := Vector3(1.0, 0.0, 0.0)
 
 
 ## The low-pass cut-off (Hz) of a voice muffled by [param muffle], in octaves.
@@ -79,3 +98,21 @@ static func holds_air(density: float, roofed: bool, walls: int, was_carried: boo
 	if density >= SILENT_AIR * (1.0 if was_carried else 1.5):
 		return true
 	return roofed and walls >= (SEALED_UNTIL if was_carried else SEALED_FROM)
+
+
+## How much of a wall [param family] makes, 0..1.
+static func wall_of(family: StringName) -> float:
+	return WALL_OF_FAMILY.get(family, 1.0)
+
+
+## A closed cab made of [param family]; one that does not say is sheet metal.
+static func cab_of(family: StringName) -> float:
+	return minf(CAB_MUFFLE * wall_of(family) / wall_of(&"metal"), 1.0) if family != &"" else CAB_MUFFLE
+
+
+## The colour of a room from the family of each wall met: the mean of (share sent back, bright, ring).
+static func colour_of(families: Array[StringName]) -> Vector3:
+	var sum := Vector3.ZERO
+	for family: StringName in families:
+		sum += ROOM_OF_FAMILY.get(family, PLAIN_ROOM)
+	return sum / families.size() if not families.is_empty() else PLAIN_ROOM

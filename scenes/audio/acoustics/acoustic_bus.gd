@@ -21,8 +21,8 @@ var _low_pass := AudioEffectLowPassFilter.new()
 var _echo := AudioEffectDelay.new()
 var _reverb := AudioEffectReverb.new()
 var _target := SoundPath.new()
-# What is heard now, on its way to _target: muffle, wet, room, hard, gain.
-var _now := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
+# What is heard now, on its way to _target: muffle, wet, room, hard, gain, bright, ring.
+var _now := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 var _settled: bool = false
 var _ringing: bool = false
 
@@ -36,9 +36,6 @@ func _init(bus_name: StringName, send: StringName, own_effects: Array[AudioEffec
 	AudioServer.set_bus_name(at, name)
 	AudioServer.set_bus_send(at, send)
 	_reverb.spread = 1.0
-	_reverb.hipass = 0.15  # the lows do not boom
-	_reverb.predelay_feedback = 0.0
-	_reverb.predelay_msec = 25.0
 	_echo.tap1_delay_ms = 190.0
 	_echo.tap1_pan = -0.4
 	_echo.tap2_delay_ms = 410.0
@@ -80,7 +77,8 @@ func level_db() -> float:
 func advance(delta: float) -> bool:
 	if _settled:
 		return false
-	var goal := PackedFloat32Array([_target.muffle, _target.wet, _target.room, _target.hard, _target.gain_db])
+	var goal := PackedFloat32Array([_target.muffle, _target.wet, _target.room, _target.hard, _target.gain_db,
+			_target.bright, _target.ring])
 	var step: float = 1.0 - exp(-delta / SMOOTH_S)
 	_settled = true
 	for i in goal.size():
@@ -91,6 +89,11 @@ func advance(delta: float) -> bool:
 			_settled = false
 	_apply()
 	return true
+
+
+## How fast the highs die in a place [param bright] (-1..1), 0..1: 0.2 in bare rock (0.8).
+static func damping_of(bright: float) -> float:
+	return lerpf(0.65, 0.0875, bright) if bright >= 0.0 else lerpf(0.65, 0.95, -bright)
 
 
 func _apply() -> void:
@@ -109,7 +112,11 @@ func _apply() -> void:
 		_reverb.wet = _now[1]
 		_reverb.dry = 1.0 - 0.5 * _now[1]
 		_reverb.room_size = lerpf(0.2, 0.92, _now[2])
-		_reverb.damping = lerpf(0.65, 0.2, _now[3])
+		_reverb.damping = damping_of(_now[5])
+		# Between sheets of metal the first returns come close together, again and again: thin and high.
+		_reverb.predelay_msec = lerpf(25.0, 14.0, _now[6])
+		_reverb.predelay_feedback = 0.55 * _now[6]
+		_reverb.hipass = lerpf(0.15, 0.4, _now[6])  # and nowhere do the lows boom
 	AudioServer.set_bus_effect_enabled(at, REVERB, rings)
 	_ringing = rings
 	var echo: float = smoothstep(ECHO_FROM, 1.0, _now[3]) * _now[2] if rings else 0.0

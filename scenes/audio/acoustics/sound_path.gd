@@ -11,6 +11,10 @@ var wet: float = 0.0
 var room: float = 0.0
 ## Bare rock around, 0 .. 1: it sends a sound back whole (an echo).
 var hard: float = 0.0
+## Colour of the place, from what its walls are made of: -1 (dull: wood, cloth) .. 1 (bright: sheet metal).
+var bright: float = 0.0
+## Metal around, 0 .. 1: the sound flutters between the sheets.
+var ring: float = 0.0
 ## What the air takes off, or whoever plays the sound (dB, usually <= 0).
 var gain_db: float = 0.0
 ## Whether there is air at both ends to carry it. False: nothing is heard but by other means (a radio).

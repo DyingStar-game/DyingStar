@@ -18,7 +18,11 @@ const SEALED_REACH_M: float = 150.0
 ## Our own place is asked for once for all the voices heard from it, this often (ms).
 const OWN_ROCK_MS: int = 250
 
+## Bodies whose families are remembered, at most (all forgotten past it).
+const FAMILIES_KEPT: int = 2048
+
 static var _ray := ReusableRay.new()
+static var _families: Dictionary = {}  # collider id -> {shape: family}
 static var _own_rock: float = 0.0
 static var _own_rock_ms: int = -OWN_ROCK_MS
 
@@ -43,7 +47,7 @@ static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3,
 			out.muffle = obstacle(space, ear, from, _up_of(source), seen_through)
 			for vehicle: Node3D in [source_vehicle, own_vehicle]:
 				if is_closed_cab(vehicle):
-					out.muffle = AcousticRules.through(out.muffle, AcousticRules.CAB_MUFFLE)
+					out.muffle = AcousticRules.through(out.muffle, AcousticRules.cab_of(_family_of_vehicle(vehicle)))
 	var rock: float = rock_at(source, from)
 	var own_rock: float = _rock_around_us(listener, ear) if listener != null else rock
 	_ring(out, null if together and boxed_in else space, from, _up_of(source), seen_through, rock)
@@ -76,10 +80,14 @@ static func place(body: Node3D, at: Vector3, skip: Array[RID] = []) -> SoundPath
 static func _ring(out: SoundPath, space: PhysicsDirectSpaceState3D, from: Vector3, up: Vector3, skip: Array[RID],
 		rock: float) -> void:
 	var room := Vector2.ZERO
+	var families: Array[StringName] = []
 	if space != null:
-		var walls: Vector2 = _walls(space, from, up, skip, ROOM_REACH_M)
+		var walls: Vector2 = _walls(space, from, up, skip, ROOM_REACH_M, families)
 		room = AcousticRules.room_of(int(walls.x), 9, walls.y)
-	out.wet = maxf(room.x, 0.5 * rock)
+	var colour: Vector3 = AcousticRules.colour_of(families)
+	out.bright = lerpf(colour.y, 0.8, rock)
+	out.ring = colour.z * (1.0 - rock)
+	out.wet = maxf(room.x * colour.x, 0.5 * rock)
 	out.room = maxf(room.y, 0.85 * rock)
 	out.hard = rock
 
@@ -163,18 +171,20 @@ static func obstacle(space: PhysicsDirectSpaceState3D, ear: Vector3, from: Vecto
 		return 0.0
 	# By the obstacle itself, where the way around it is the shortest.
 	var at: Vector3 = _ray.hit.position
+	var wall: float = AcousticRules.wall_of(_family_hit())
 	var side: Vector3 = (from - ear).cross(up).normalized() * DETOUR_M
 	var ways: int = 0
 	for aside: Vector3 in [side, -side, up * DETOUR_M]:
 		if not _ray.cast(space, ear, at + aside, Globals.MASK_OBSTACLE, skip) \
 				and not _ray.cast(space, at + aside, from, Globals.MASK_OBSTACLE, skip):
 			ways += 1
-	return AcousticRules.around(ways, 3)
+	return AcousticRules.around(ways, 3) * wall
 
 
 ## (how many of nine rays meet a wall within [param reach], how far they are on average); the ground left out.
+## What each is made of goes into [param families], when given.
 static func _walls(space: PhysicsDirectSpaceState3D, from: Vector3, up: Vector3, skip: Array[RID],
-		reach: float) -> Vector2:
+		reach: float, families: Variant = null) -> Vector2:
 	var a: Vector3 = up.cross(Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
 	var b: Vector3 = up.cross(a)
 	var hits: int = 0
@@ -184,4 +194,32 @@ static func _walls(space: PhysicsDirectSpaceState3D, from: Vector3, up: Vector3,
 		if _ray.cast(space, from, from + dir * reach, Globals.MASK_OBSTACLE, skip):
 			hits += 1
 			total_m += from.distance_to(_ray.hit.position)
+			if families != null:
+				families.append(_family_hit())
 	return Vector2(hits, total_m / maxf(hits, 1.0))
+
+
+## The family of what the last ray met. Asked for once per shape: a wall does not change, and looking through
+## the meshes of a building at each ray would cost more than all the rest.
+static func _family_hit() -> StringName:
+	var known: Dictionary = _known(_ray.hit.collider_id)
+	var shape: int = _ray.hit.collider_shape
+	if not known.has(shape):
+		known[shape] = SurfaceProbe.family_of_hit(_ray.hit.collider, _ray.hit.position)
+	return known[shape]
+
+
+## What most of [param vehicle] is made of.
+static func _family_of_vehicle(vehicle: Node) -> StringName:
+	var known: Dictionary = _known(vehicle.get_instance_id())
+	if not known.has("whole"):
+		known["whole"] = SurfaceProbe.dominant_family(vehicle)
+	return known["whole"]
+
+
+static func _known(id: int) -> Dictionary:
+	if not _families.has(id):
+		if _families.size() >= FAMILIES_KEPT:
+			_families.clear()
+		_families[id] = {}
+	return _families[id]
