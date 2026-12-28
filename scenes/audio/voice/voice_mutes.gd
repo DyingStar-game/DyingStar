@@ -79,6 +79,8 @@ static func aimed(bodies: Dictionary, eye: Vector3, gaze: Vector3, up: Vector3) 
 		var body: Variant = bodies[id]
 		if not is_instance_valid(body) or not (body is Node3D) or not (body as Node3D).is_inside_tree():
 			continue
+		if body.get("is_npc") == true:
+			continue  # no voice to silence, and it would hide the player beside it
 		var to: Vector3 = (body as Node3D).global_position + up * CHEST_M - eye
 		if to.length() > AIM_M:
 			continue

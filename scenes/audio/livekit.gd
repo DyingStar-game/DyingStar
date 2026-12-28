@@ -40,6 +40,9 @@ const REJOIN_FIRST_S: float = 2.0
 const REJOIN_MAX_S: float = 30.0
 ## A room that held this long (s) before it was lost is joined again after the first wait.
 const REJOIN_STABLE_S: float = 30.0
+## A room that has been resuming for this long (s) is lost. LiveKit gives up without a word: its ten tries are over
+## within a second when its server is down for a moment, and the room says "reconnecting" for ever after.
+const RESUME_MAX_S: float = 30.0
 ## System libraries LiveKit's library loads by itself when it joins a room (Linux, VA-API video
 ## encoding). Its loader stubs abort the whole game when one is missing -- the client closed as the
 ## player entered the game on NixOS through appimage-run (2026-10-25) -- so voice is left off instead.
@@ -120,6 +123,7 @@ var _someone_near: bool = true
 var _lines: Dictionary = {}
 var _rejoin_after: float = REJOIN_FIRST_S
 var _connected_ms: int = -1
+var _resuming_ms: int = -1  # since when the room has been resuming, -1 when it is not
 var _blip: AudioStreamPlayer = null
 var _mic: VoiceMic = null
 var _talk_tail_s: float = 0.0
@@ -228,9 +232,22 @@ func _on_disconnected(reason: String = "") -> void:
 
 ## Seen from the room's own state too: `disconnected` is not emitted each time the server puts us out.
 func _check_room_lost() -> void:
-	if room != null and link_state == LinkState.CONNECTED \
-			and room.get_connection_state() == LiveKitRoom.STATE_DISCONNECTED:
+	if room == null or link_state != LinkState.CONNECTED:
+		_resuming_ms = -1
+		return
+	var state: int = room.get_connection_state()
+	if state != LiveKitRoom.STATE_RECONNECTING:
+		_resuming_ms = -1
+	elif _resuming_ms < 0:
+		_resuming_ms = Time.get_ticks_msec()
+	if is_lost(state, (Time.get_ticks_msec() - _resuming_ms) / 1000.0 if _resuming_ms >= 0 else 0.0):
 		_on_disconnected("room lost")
+
+
+## Whether a room in [param state], resuming for [param resuming_s] seconds, will not come back by itself.
+static func is_lost(state: int, resuming_s: float) -> bool:
+	return state == LiveKitRoom.STATE_DISCONNECTED \
+			or (state == LiveKitRoom.STATE_RECONNECTING and resuming_s > RESUME_MAX_S)
 
 
 ## The room is gone for good (LiveKit has already tried to resume it): drop what came from it and join

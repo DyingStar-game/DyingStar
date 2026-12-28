@@ -96,8 +96,8 @@ func toggle_microphone() -> void:
 func show_voice_reach(reach: int) -> void:
 	if _reach_label == null:
 		_reach_label = Label.new()
-		_reach_label.position = Vector2(84.0, 6.0)
-		_reach_label.add_theme_font_size_override("font_size", 15)
+		_reach_label.position = Vector2(94.0, 3.0)
+		_reach_label.add_theme_font_size_override("font_size", 18)
 		_reach_label.add_theme_color_override("font_outline_color", Color.BLACK)
 		_reach_label.add_theme_constant_override("outline_size", 4)
 		_reach_label.mouse_filter = Control.MOUSE_FILTER_IGNORE

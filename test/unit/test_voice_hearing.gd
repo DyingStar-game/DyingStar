@@ -96,3 +96,11 @@ func test_a_delayed_voice_keeps_its_delay() -> void:
 	assert_almost_eq(waiting, 2.0 + VoiceSpeaker.LEAD_S, 0.05, "as much silence first")
 	assert_gt(speaker._capacity / 48000.0, waiting + 0.1, "with room for a stall")
 	assert_eq(VoiceSpeaker.catch_up(waiting, speaker._lead_s), 1.0, "and does not hurry to lose it")
+
+
+func test_a_room_that_resumes_for_ever_is_lost() -> void:
+	# LiveKit's server stopped for a second (2026-12-28): the room said "reconnecting" from then on, without a voice.
+	assert_true(LIVEKIT_AUDIO.is_lost(LiveKitRoom.STATE_DISCONNECTED, 0.0))
+	assert_false(LIVEKIT_AUDIO.is_lost(LiveKitRoom.STATE_CONNECTED, 0.0))
+	assert_false(LIVEKIT_AUDIO.is_lost(LiveKitRoom.STATE_RECONNECTING, LIVEKIT_AUDIO.RESUME_MAX_S - 1.0), "it may resume")
+	assert_true(LIVEKIT_AUDIO.is_lost(LiveKitRoom.STATE_RECONNECTING, LIVEKIT_AUDIO.RESUME_MAX_S + 1.0))
