@@ -47,10 +47,9 @@ static func play_pitched(host: Node3D, stream: AudioStream, db: float, falloff: 
 	player.position = offset
 	player.finished.connect(player.queue_free)
 	host.add_child(player)
+	player.play()
 	if in_world:
-		WorldSounds.play(player)
-	else:
-		player.play()
+		WorldSounds.follow(player)
 
 ## Apply a sound's four knobs to a 3D player. unit_size is Godot's reference distance (the sound is at
 ## its nominal volume there, and fades past it); max_distance is the hard cut-off.
