@@ -143,7 +143,6 @@ var _puppet_meshes: Array[MeshInstance3D] = []  # the puppet's meshes, whose cas
 ## False until the first replicated update has been digested: the state a REMOTE player arrives with
 ## (torch already on…) is a snapshot, not something that just happened, and must stay silent.
 var _sfx_live: bool = false
-var _place: PlaceBus = null  # our own steps ring in the place we walk in
 var _step_distance: float = 0.0    # metres walked since the last footstep
 var _loco_last_position: Vector3 = Vector3.ZERO  # previous body position, to derive per-frame movement
 var _smooth_speed: float = 0.0    # low-passed planar speed (m/s), fed to the animator AND the footsteps
@@ -3429,19 +3428,10 @@ func _play_footstep() -> void:
 	_step_last_sample = sample
 	Sfx3D.play_pitched(player, sample, player.sfx_footstep_db, player.sfx_footstep_falloff,
 			player.sfx_footstep_distance, player.sfx_footstep_attenuation,
-			player.sfx_footsteps.random_pitch(), Vector3.ZERO, _step_bus())
+			player.sfx_footsteps.random_pitch(), Vector3.ZERO, true)
 	# The foot scuffs harder at a run: from a light puff at a walk to a full one at sprint speed.
 	var pace: float = float(player.locomotion_sample.get("planar_speed", 0.0)) / maxf(player.sprint_speed, 0.1)
 	_kick_dust(lerpf(0.35, 1.0, clampf(pace, 0.0, 1.0)), STEP_DUST_GRAINS)
-
-## Our own steps ring in the place we stand in; the others' are left dry (PlaceBus).
-func _step_bus() -> StringName:
-	if player.remote_player:
-		return Sfx3D.SFX_BUS
-	if _place == null:
-		_place = PlaceBus.new()
-		player.add_child(_place)
-	return _place.take()
 
 ## A puff of the ground under the feet (see DustEmitter): the step's and the landing's, on the surface
 ## the footsteps already sampled. Nothing while floating: there is no ground to stir.
@@ -3488,10 +3478,10 @@ func _remote_surface_wanted() -> bool:
 func _play_torch_sfx(on: bool) -> void:
 	if on:
 		Sfx3D.play(player, player.sfx_torch_on, player.sfx_torch_on_db, player.sfx_torch_on_falloff,
-				player.sfx_torch_on_distance, player.sfx_torch_on_attenuation)
+				player.sfx_torch_on_distance, player.sfx_torch_on_attenuation, true)
 	else:
 		Sfx3D.play(player, player.sfx_torch_off, player.sfx_torch_off_db, player.sfx_torch_off_falloff,
-				player.sfx_torch_off_distance, player.sfx_torch_off_attenuation)
+				player.sfx_torch_off_distance, player.sfx_torch_off_attenuation, true)
 
 ## The body starts an action: its clothes rustle, a [param whole_body] move (into or out of a seat, a
 ## stance change) with a long take, a quick one (a crate, a tool, a door) with a short take.
@@ -3504,7 +3494,8 @@ func _play_clothes_sfx(whole_body: bool) -> void:
 	var jitter: float = player.sfx_clothes_pitch_jitter
 	var db: float = player.sfx_clothes_long_db if whole_body else player.sfx_clothes_short_db
 	Sfx3D.play_pitched(player, take, db, player.sfx_clothes_falloff,
-			player.sfx_clothes_distance, player.sfx_clothes_attenuation, 1.0 + randf_range(-jitter, jitter))
+			player.sfx_clothes_distance, player.sfx_clothes_attenuation, 1.0 + randf_range(-jitter, jitter),
+			Vector3.ZERO, true)
 
 ## The EVA thrusters' hiss follows [param on] (built on first use, never without a stream).
 func _update_thruster(on: bool, delta: float) -> void:
@@ -3520,7 +3511,7 @@ func _update_thruster(on: bool, delta: float) -> void:
 ## The jump effort (not the landing).
 func _play_jump_sfx() -> void:
 	Sfx3D.play(player, player.sfx_jump, player.sfx_jump_db, player.sfx_jump_falloff,
-			player.sfx_jump_distance, player.sfx_jump_attenuation)
+			player.sfx_jump_distance, player.sfx_jump_attenuation, true)
 
 ## The vault effort, one sound per type (SafetyVault / ClimbUp_1m / ClimbUp_2m). `key` comes from
 ## the replicated "vault:<key>:<height>:<n>" event, so every body plays it.
@@ -3528,13 +3519,13 @@ func _play_vault_sfx(key: String) -> void:
 	match key:
 		"climb_1m":
 			Sfx3D.play(player, player.sfx_climb_1m, player.sfx_climb_1m_db, player.sfx_climb_1m_falloff,
-					player.sfx_climb_1m_distance, player.sfx_climb_1m_attenuation)
+					player.sfx_climb_1m_distance, player.sfx_climb_1m_attenuation, true)
 		"climb_2m":
 			Sfx3D.play(player, player.sfx_climb_2m, player.sfx_climb_2m_db, player.sfx_climb_2m_falloff,
-					player.sfx_climb_2m_distance, player.sfx_climb_2m_attenuation)
+					player.sfx_climb_2m_distance, player.sfx_climb_2m_attenuation, true)
 		_:
 			Sfx3D.play(player, player.sfx_vault, player.sfx_vault_db, player.sfx_vault_falloff,
-					player.sfx_vault_distance, player.sfx_vault_attenuation)
+					player.sfx_vault_distance, player.sfx_vault_attenuation, true)
 
 
 ## The wind's sound at the owner (WeatherListener), made on first use.

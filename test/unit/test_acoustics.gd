@@ -162,21 +162,83 @@ func test_a_wall_says_what_it_is_made_of() -> void:
 		body.free()
 
 
+## A step made by a new body at [param at], heard from the origin: its player, once started.
+func _step(at: Vector3) -> AudioStreamPlayer3D:
+	if get_viewport().get_camera_3d() == null:
+		var camera := Camera3D.new()
+		camera.position = Vector3.UP * 1.6
+		_world.add_child(camera)
+		camera.make_current()
+	var body := StaticBody3D.new()
+	body.position = at
+	_world.add_child(body)
+	for _i in 3:
+		await get_tree().physics_frame
+	var tone := AudioStreamGenerator.new()
+	Sfx3D.play(body, tone, 0.0, 2.0, 100.0, Sfx3D.Attenuation.REALISTIC, true)
+	for _i in 3:
+		await get_tree().physics_frame
+	return body.get_child(0) as AudioStreamPlayer3D
+
+
+func _bus(step: AudioStreamPlayer3D) -> int:
+	return AudioServer.get_bus_index(step.bus)
+
+
 func test_steps_ring_in_the_place_they_are_made_in() -> void:
 	for side: Vector3 in [Vector3.UP, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
 		_wall(side * 12.0, Vector3(0.3, 0.3, 0.3) + (Vector3.ONE - side.abs()) * 30.0)
+	var step: AudioStreamPlayer3D = await _step(Vector3(3, 0, 0))
+	assert_true(step.playing)
+	assert_eq(AudioServer.get_bus_send(_bus(step)), Sfx3D.SFX_BUS, "the slider still holds them")
+	assert_true(AudioServer.is_bus_effect_enabled(_bus(step), AcousticBus.REVERB), "a hall")
+	assert_false(AudioServer.is_bus_effect_enabled(_bus(step), AcousticBus.LOW_PASS), "in plain view")
+
+
+func test_someone_behind_a_wall_is_muffled_from_the_first_step() -> void:
+	_wall(Vector3(5, 0, 0), Vector3(0.2, 60, 60))
+	var step: AudioStreamPlayer3D = await _step(Vector3(10, 0, 0))
+	assert_true(AudioServer.is_bus_effect_enabled(_bus(step), AcousticBus.LOW_PASS))
+	assert_lt(AudioServer.get_bus_volume_db(_bus(step)), -5.0)
+
+
+func test_a_crowd_shares_a_few_buses() -> void:
 	var before: int = AudioServer.bus_count
-	var body := CharacterBody3D.new()
-	_world.add_child(body)
-	var place := PlaceBus.new()
-	body.add_child(place)
-	var at: int = AudioServer.get_bus_index(place.take())
-	assert_eq(AudioServer.get_bus_send(at), Sfx3D.SFX_BUS, "the slider still holds them")
-	for _i in 40:
+	var last: AudioStreamPlayer3D = null
+	for i in WorldSounds.SLOTS + 3:
+		last = await _step(Vector3(2.0 + i, 0, 0))
+	assert_true(last.playing, "heard all the same")
+	assert_eq(last.bus, Sfx3D.SFX_BUS, "as recorded")
+	assert_true(AudioServer.bus_count <= before + WorldSounds.SLOTS)
+
+
+func test_a_loop_stopped_at_once_stays_stopped() -> void:
+	var loop := AudioStreamPlayer3D.new()
+	loop.stream = AudioStreamGenerator.new()
+	_world.add_child(loop)
+	loop.play()
+	WorldSounds.follow(loop)
+	loop.stop()
+	for _i in 3:
 		await get_tree().physics_frame
-	assert_true(AudioServer.is_bus_effect_enabled(at, AcousticBus.REVERB), "a hall")
-	place.free()
-	assert_eq(AudioServer.bus_count, before)
+	assert_false(loop.playing)
+
+
+func test_a_truck_door_is_no_sound_from_inside_its_cab() -> void:
+	var truck := (load("res://scenes/_universe/vehicles/ground/trucks/truck.tscn") as PackedScene).instantiate() as Vehicle
+	_world.add_child(truck)
+	truck.freeze = true
+	var door := Node3D.new()
+	truck.add_child(door)
+	for _i in 3:
+		await get_tree().physics_frame
+	var ear := door.global_position + Vector3(0, 1.6, 12)
+	var outside := Node3D.new()
+	_world.add_child(outside)
+	assert_eq(WorldSounds.path_of(door, outside, ear).muffle, 0.0, "shut, and heard from the yard")
+	var seated := Node3D.new()
+	truck.add_child(seated)
+	assert_eq(WorldSounds.path_of(door, seated, ear).muffle, 0.0, "and by who sits in it")
 
 
 func test_the_garage_has_a_roof_to_ring_under() -> void:

@@ -170,7 +170,7 @@ func on_carry_changed(carried: bool) -> void:
 	if not carried or Sfx3D.muted():
 		return
 	Sfx3D.play(self, sfx_pick_up, sfx_pick_up_db, sfx_pick_up_falloff,
-		sfx_pick_up_distance, sfx_pick_up_attenuation)
+		sfx_pick_up_distance, sfx_pick_up_attenuation, true)
 
 
 ## Called by PropSync once a dropped prop has come to rest (see its landing watch). The sample depends
@@ -201,4 +201,4 @@ func _physics_process(_delta: float) -> void:
 	if family == &"" and get_parent() is Vehicle:
 		family = &"metal"
 	Sfx3D.play_pitched(self, sfx_landing.pick(family), sfx_landing_db, sfx_landing_falloff,
-		sfx_landing_distance, sfx_landing_attenuation, sfx_landing.random_pitch())
+		sfx_landing_distance, sfx_landing_attenuation, sfx_landing.random_pitch(), Vector3.ZERO, true)

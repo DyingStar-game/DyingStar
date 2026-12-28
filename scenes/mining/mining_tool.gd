@@ -661,7 +661,7 @@ func _play_sfx(stream: AudioStream, db: float, falloff: float, distance: float,
 		attenuation: Sfx3D.Attenuation) -> void:
 	if _sfx_muted():
 		return
-	Sfx3D.play(self, stream, db, falloff, distance, attenuation)
+	Sfx3D.play(self, stream, db, falloff, distance, attenuation, true)
 
 ## Start/stop the held perforation loop: one reused AudioStreamPlayer3D (same pattern as the vehicle
 ## engine idle). Configured with a loop-enabled copy of the stream so it keeps going until stopped.
@@ -678,6 +678,7 @@ func _start_or_stop_perforate_sfx(on: bool) -> void:
 	Sfx3D.configure(_perforate_player, Sfx3D.as_looping(sfx_perforate), sfx_perforate_db,
 			sfx_perforate_falloff, sfx_perforate_distance, sfx_perforate_attenuation)
 	_perforate_player.play()
+	WorldSounds.follow(_perforate_player)
 
 ## Audio is silent on the headless game server and in the editor. The rule itself lives in Sfx3D, with
 ## the sounds it governs; this stays only because callers read better with a local name.

@@ -14,8 +14,8 @@ const BACK_DB: float = -5.0
 ## How [param speaker] (a player's body, its mouth at [param mouth]) is heard by [param own], from
 ## [param ear]. [param was_on_air]: they were heard through air until now. Physics frame only.
 static func probe(speaker: Node3D, mouth: Vector3, own: Node3D, ear: Vector3, was_on_air: bool = false) -> SoundPath:
-	var skip: Array[RID] = carried_bodies(speaker)
-	skip.append_array(carried_bodies(own))
+	var skip: Array[RID] = AcousticProbe.bodies_on(speaker)
+	skip.append_array(AcousticProbe.bodies_on(own))
 	var out: SoundPath = AcousticProbe.probe(speaker, mouth, own, ear, skip, was_on_air, is_seated(speaker))
 	var distance_m: float = ear.distance_to(mouth)
 	if out.carried and distance_m > 0.1:
@@ -30,17 +30,6 @@ static func facing_db(facing: float) -> float:
 
 static func is_seated(body: Node) -> bool:
 	return body != null and not str(body.get(&"seated_role")) in ["", "<null>"]
-
-
-## What [param body] holds, which keeps its collision while carried: a crate in one's arms is no wall.
-static func carried_bodies(body: Node) -> Array[RID]:
-	var out: Array[RID] = []
-	if body == null:
-		return out
-	for child: Node in body.get_children():
-		if child is CollisionObject3D:
-			out.append((child as CollisionObject3D).get_rid())
-	return out
 
 
 ## How high (m) above its feet the mouth of [param body] is: standing, crouched, lying down.

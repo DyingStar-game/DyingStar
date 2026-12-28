@@ -55,7 +55,7 @@ func test_a_crate_in_ones_arms_is_no_wall() -> void:
 	var mouth := speaker.position + Vector3.UP * 1.6
 	assert_gt(AcousticProbe.obstacle(space, Vector3.UP * 1.6, mouth, Vector3.UP, []), 0.0, "a crate by itself")
 	assert_eq(AcousticProbe.obstacle(space, Vector3.UP * 1.6, mouth, Vector3.UP,
-			VoiceAcoustics.carried_bodies(speaker)), 0.0)
+			AcousticProbe.bodies_on(speaker)), 0.0)
 
 
 func test_the_mouth_follows_the_stance() -> void:

@@ -131,6 +131,19 @@ static func vehicle_of(body: Node) -> Node3D:
 	return walk as Node3D
 
 
+## [param body] and what it holds, which keeps its collision while carried: a crate in one's arms is no wall.
+static func bodies_on(body: Node) -> Array[RID]:
+	var out: Array[RID] = []
+	if body == null:
+		return out
+	if body is CollisionObject3D:
+		out.append((body as CollisionObject3D).get_rid())
+	for child: Node in body.get_children():
+		if child is CollisionObject3D:
+			out.append((child as CollisionObject3D).get_rid())
+	return out
+
+
 ## A cab with doors, all of them shut. The hatches of its lockers, opened from outside only, are none of its doors.
 static func is_closed_cab(vehicle: Node) -> bool:
 	if vehicle == null:

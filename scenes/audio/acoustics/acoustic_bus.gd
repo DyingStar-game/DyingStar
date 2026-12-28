@@ -60,6 +60,14 @@ func follow(path: SoundPath) -> void:
 	_settled = false
 
 
+## Heard as [param path] at once: for a sound that begins.
+func snap(path: SoundPath) -> void:
+	_target = path
+	_now = _goal()
+	_settled = true
+	_apply()
+
+
 func enable_own(on: bool) -> void:
 	var at: int = AudioServer.get_bus_index(name)
 	if at == -1:
@@ -77,8 +85,7 @@ func level_db() -> float:
 func advance(delta: float) -> bool:
 	if _settled:
 		return false
-	var goal := PackedFloat32Array([_target.muffle, _target.wet, _target.room, _target.hard, _target.gain_db,
-			_target.bright, _target.ring])
+	var goal: PackedFloat32Array = _goal()
 	var step: float = 1.0 - exp(-delta / SMOOTH_S)
 	_settled = true
 	for i in goal.size():
@@ -89,6 +96,11 @@ func advance(delta: float) -> bool:
 			_settled = false
 	_apply()
 	return true
+
+
+func _goal() -> PackedFloat32Array:
+	return PackedFloat32Array([_target.muffle, _target.wet, _target.room, _target.hard, _target.gain_db,
+			_target.bright, _target.ring])
 
 
 ## How fast the highs die in a place [param bright] (-1..1), 0..1: 0.2 in bare rock (0.8).

@@ -3349,7 +3349,7 @@ func _play_sfx(stream: AudioStream, db: float, falloff: float, distance: float,
 		attenuation: Sfx3D.Attenuation, at: Node3D = null) -> void:
 	if _sfx_muted():
 		return
-	Sfx3D.play(at if at != null else self, stream, db, falloff, distance, attenuation)
+	Sfx3D.play(at if at != null else self, stream, db, falloff, distance, attenuation, true)
 
 ## True where SFX must not be heard: editor tooling and the game server (the clients play the sounds).
 func _sfx_muted() -> bool:

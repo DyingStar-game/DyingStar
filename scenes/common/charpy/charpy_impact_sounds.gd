@@ -52,4 +52,4 @@ func play(host: Node3D, family: StringName, strength: float, local: Vector3) -> 
 	var index: int = VehicleSuspensionShocks.pick_sample(strength, list.size(), int(host.get_meta(LAST_META, -1)), randf())
 	host.set_meta(LAST_META, index)
 	Sfx3D.play_pitched(host, list[index] as AudioStream, lerpf(soft_db, hard_db, strength), falloff_m, distance_m,
-			attenuation, random_pitch(), local)
+			attenuation, random_pitch(), local, true)
