@@ -13,7 +13,29 @@ const MIC_CHANNELS := 1
 ## 0 is the SDK's real-time capture mode, recommended for a microphone: frames are forwarded
 ## synchronously and the call returns at once. The audio thread already paces the capture ring.
 const MIC_QUEUE_SIZE := 0
-const _DEBUG_INTERVAL: float = 5.0
+## How often who we hear is brought in line with who is near (s).
+const HEARING_INTERVAL_S: float = 0.25
+## A voice is asked for under the first distance (m) and let go past the second: the gap keeps a player
+## walking along the edge from being subscribed and dropped over and over. The first is the range the
+## speaker fades to silence at (SPEAKER_RANGE_M).
+const HEAR_WITHIN_M: float = 150.0
+const HEAR_UNTIL_M: float = 165.0
+const SPEAKER_RANGE_M: float = 150.0
+## Height of the mouth above a player's origin, its feet (m).
+const MOUTH_HEIGHT_M: float = 1.6
+## Longest voice kept waiting in a speaker (s): a stall of the game shorter than this loses nothing.
+const SPEAKER_BUFFER_S: float = 0.3
+## Silence a speaker starts with (s): the delay every voice is heard with, and the longest frame that
+## leaves no hole in it.
+const SPEAKER_LEAD_S: float = 0.1
+## A speaker with more than its lead waiting plays a little faster until it has caught up, or each stall
+## would leave the voice later than before: the most it speeds up (4 % is not heard as a change of voice),
+## and the voice waiting beyond the lead (s) that calls for it.
+const CATCH_UP_MAX: float = 0.04
+const CATCH_UP_OVER_S: float = 0.1
+## Wait before joining the room again after losing it (s): doubled at each failure, up to the maximum.
+const REJOIN_FIRST_S: float = 2.0
+const REJOIN_MAX_S: float = 30.0
 ## System libraries LiveKit's library loads by itself when it joins a room (Linux, VA-API video
 ## encoding). Its loader stubs abort the whole game when one is missing -- the client closed as the
 ## player entered the game on NixOS through appimage-run (2026-10-25) -- so voice is left off instead.
@@ -72,19 +94,18 @@ static func missing_system_libraries(names: Array[String] = SYSTEM_LIBRARIES) ->
 			missing.append(library)
 	return missing
 
-## Set to true to force non-spatial AudioStreamPlayer (bypasses 3D attenuation/listener).
-## Use to isolate whether silence is a 3D positioning issue vs. mic/stream issue.
-var debug_force_2d_audio: bool = false
-
+## Who we may hear: participant identity -> player uuid, as told by Horizon (livekit_subscribe). Kept when
+## the participant leaves the room: one that lost its connection comes back, and Horizon, which saw
+## nothing, does not tell us again.
 var mapping_participant_player: Dictionary = {}
 
-# Active audio bridges: track_sid -> { "lk_stream": LiveKitAudioStream, "playback": AudioStreamGeneratorPlayback }
+# Voices received: track sid -> { "participant_id", "lk_stream": LiveKitAudioStream, "mix_rate",
+# "player": its AudioStreamPlayer3D or null while its body is not there, "playback" }
 var _audio_bridges: Dictionary = {}
-
-# Debug: track frame counts per bridge to detect live audio flow
-var _debug_timer: float = 0.0
-var _debug_frames_pushed: Dictionary = {}  # track_name -> frame count
-var _debug_mic_peak: float = 0.0  # peak mic sample seen since last report
+# Participants whose tracks we asked the room for: identity -> true.
+var _subscribed: Dictionary = {}
+var _hearing_in: float = 0.0
+var _rejoin_after: float = REJOIN_FIRST_S
 
 # Mic publishing state
 var _mic_capture: AudioEffectCapture = null
@@ -103,9 +124,6 @@ const PUSH_TO_TALK_ACTION := &"voice_push_to_talk"
 # Set by shutdown() so it stays idempotent (reachable from _exit_tree AND from the network client).
 var _shut_down: bool = false
 
-# UUIDs requested by Horizon before participant_connected fired — retried on join.
-var _pending_subscriptions: Array = []
-
 # participant instance id -> identity, read from the KEYS of room.get_remote_participants(). Never
 # ask the participant itself: the extension's wrapper holds a raw pointer to the SDK participant, and
 # events are emitted later on the main thread, by which time a participant who left has been destroyed
@@ -119,6 +137,11 @@ func _ready():
 	# (back to menu -> new game): a player who muted stays muted, with no restore code here.
 	_mic_enabled = not SettingsManager.is_microphone_muted()
 	SettingsManager.microphone_muted_changed.connect(_on_microphone_muted_changed)
+	_join_room()
+
+
+## Join the room: at start, and again each time it is lost.
+func _join_room() -> void:
 	room = LiveKitRoom.new()
 	room.connected.connect(_on_connected)
 	room.participant_connected.connect(_on_participant_connected)
@@ -137,17 +160,45 @@ func _ready():
 func _on_connected():
 	# print("[livekit] Connected as: ", room.get_local_participant().get_identity())
 	_set_link_state(LinkState.CONNECTED, "")
+	_rejoin_after = REJOIN_FIRST_S
 	_refresh_identities()  # those already in the room never fire participant_connected
 	_start_microphone_publish()
 
 func _on_connection_failed(reason: String) -> void:
 	_set_link_state(LinkState.FAILED, reason)
-	push_error("[livekit] Connection failed: " + reason)
+	push_warning("[livekit] Connection failed: " + reason)
+	_rejoin_later()
 
 func _on_disconnected(reason: String) -> void:
 	_set_link_state(LinkState.DISCONNECTED, reason)
 	push_warning("[livekit] Disconnected: " + reason)
-	_free_all_bridges()  # dropped from the room: nothing will ever arrive on these again
+	_rejoin_later()
+
+
+## Seen from the room's own state: the extension does not emit `disconnected` when the server puts us out.
+func _check_room_lost() -> void:
+	if room != null and link_state == LinkState.CONNECTED \
+			and room.get_connection_state() == LiveKitRoom.STATE_DISCONNECTED:
+		_on_disconnected("room lost")
+
+
+## The room is gone for good (LiveKit has already tried to resume it): drop what came from it and join
+## again in a while. Without this a player stayed without voice until they restarted the game.
+func _rejoin_later() -> void:
+	if _shut_down or room == null:
+		return
+	_free_all_bridges()
+	_subscribed.clear()
+	_identity_by_participant.clear()
+	_mic_publication = null
+	_mic_track = null
+	_mic_source = null
+	# The lost room is held until the next one is joined: this runs inside one of its own signals, and its
+	# connection thread may still be at work after it gave up. Freed here, it crashed the game.
+	var lost: LiveKitRoom = room
+	room = null
+	get_tree().create_timer(_rejoin_after).timeout.connect(_rejoin.bind(lost))
+	_rejoin_after = minf(_rejoin_after * 2.0, REJOIN_MAX_S)
 
 
 ## Record (and announce) a room link transition. Emitted only on a real change: the Diagnostics
@@ -159,13 +210,13 @@ func _set_link_state(next: int, detail: String) -> void:
 	link_error = detail
 	link_state_changed.emit(next, detail)
 
+func _rejoin(lost: LiveKitRoom) -> void:
+	lost.disconnect_from_room()
+	if not _shut_down and room == null:
+		_join_room()
+
 func _on_participant_connected(participant):
-	# print("[livekit] Joined: ", participant.get_identity())
-	var identity: String = _identity_of(participant)
-	if identity in _pending_subscriptions:
-		# print("[livekit] Retrying pending subscription for ", identity)
-		_pending_subscriptions.erase(identity)
-		_subscribe_all_audio(participant)
+	_identity_of(participant)  # learnt now, while it can be asked
 
 func _on_participant_disconnected(participant):
 	# print("[livekit] Left: ", participant.get_identity())
@@ -178,8 +229,7 @@ func _on_participant_disconnected(participant):
 	# that silences a departed player and frees their speaker. It used to be an empty handler, which
 	# is why a player who left was still heard.
 	_free_bridges_of(identity)
-	mapping_participant_player.erase(identity)
-	_pending_subscriptions.erase(identity)
+	_subscribed.erase(identity)
 
 ## Identity of a participant handed over by a room signal, WITHOUT calling into it (see
 ## _identity_by_participant). "" when the room does not know it.
@@ -200,78 +250,65 @@ func _refresh_identities() -> void:
 	for identity in remotes:
 		_identity_by_participant[remotes[identity].get_instance_id()] = str(identity)
 
-func _on_track_published(_publication, _participant):
-	# print("[livekit] Track published by ", _participant.get_identity(), ": ", _publication.get_name())
-	# Do not auto-subscribe — Horizon sends explicit livekit_subscribe events.
-	pass
+## A new track of someone we hear is not covered by what we asked for: ask again.
+func _on_track_published(_publication, participant):
+	_subscribed.erase(_identity_of(participant))
 
-func _subscribe_all_audio(participant) -> void:
-	if participant == null or not participant.has_method("get_track_publications"):
+
+## Horizon says we may hear [param participant_id], who plays [param player_uuid].
+func allow_participant(participant_id: String, player_uuid: String) -> void:
+	mapping_participant_player[participant_id] = player_uuid
+
+
+## Horizon says we may no longer hear [param participant_id].
+func forbid_participant(participant_id: String) -> void:
+	if _subscribed.has(participant_id):
+		_set_subscribed(participant_id, false)
+	mapping_participant_player.erase(participant_id)
+
+
+## Whether a voice [param distance_m] away is wanted, given whether it is heard now.
+static func wants_voice(distance_m: float, heard: bool) -> bool:
+	return distance_m <= (HEAR_UNTIL_M if heard else HEAR_WITHIN_M)
+
+
+## Ask the room for the voices of the players near us, and let go of the others.
+##
+## Looked at again and again rather than on events: a voice needs our room joined, the other one's too,
+## their microphone published, Horizon's word and their body in our world. These come in any order and
+## any of them can go away and come back, and each order missed was somebody nobody heard.
+func _update_hearing() -> void:
+	if room == null or link_state != LinkState.CONNECTED:
 		return
-	var pubs = participant.get_track_publications()
-	var count := 0
-	if pubs is Dictionary:
-		for sid in pubs.keys():
-			_try_subscribe_publication(pubs[sid], participant)
-			count += 1
-	elif pubs is Array:
-		for pub in pubs:
-			_try_subscribe_publication(pub, participant)
-			count += 1
-	# print("[livekit]     enumerated ", count, " publication(s) for ", participant.get_identity())
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	for participant_id: String in mapping_participant_player:
+		var body: Node3D = _find_player_node(participant_id)
+		var heard: bool = _subscribed.has(participant_id)
+		var wanted: bool = body != null and camera != null \
+				and wants_voice(camera.global_position.distance_to(body.global_position), heard)
+		if wanted != heard:
+			_set_subscribed(participant_id, wanted)
 
-func _get_remote_participant(participant_uuid: String):
-	var remotes = room.get_remote_participants()
-	# print("[livekit] Looking up participant UUID ", participant_uuid, " among ", remotes.size(), " remote(s)")
-	if remotes is Dictionary:
-		# print("[livekit] Remote participants: ", remotes.keys())
-		return remotes.get(participant_uuid, null)
-	if remotes is Array:
-		for p in remotes:
-			# print("[livekit] Checking participant: ", p.get_identity() if typeof(p) == TYPE_OBJECT and p.has_method("get_identity") else "?")
-			if typeof(p) == TYPE_OBJECT and p.has_method("get_identity") and p.get_identity() == participant_uuid:
-				return p
-	return null
 
-func subscribe_participant(participant_uuid: String) -> void:
-	# print("[livekit] subscribe_participant: ", participant_uuid)
-	var participant = _get_remote_participant(participant_uuid)
+## The speed a speaker with [param waiting_s] seconds of voice waiting plays at.
+static func catch_up(waiting_s: float) -> float:
+	return 1.0 + CATCH_UP_MAX * clampf((waiting_s - SPEAKER_LEAD_S) / CATCH_UP_OVER_S, 0.0, 1.0)
+
+
+func _set_subscribed(participant_id: String, on: bool) -> void:
+	if not on:
+		_subscribed.erase(participant_id)
+		_free_bridges_of(participant_id)
+	if room == null:
+		return
+	var participant = room.get_remote_participants().get(participant_id, null)
 	if participant == null:
-		push_warning("[livekit] subscribe_participant: participant not found yet, queuing for retry: " + participant_uuid)
-		if participant_uuid not in _pending_subscriptions:
-			_pending_subscriptions.append(participant_uuid)
-		return
-	_subscribe_all_audio(participant)
-
-func unsubscribe_participant(participant_uuid: String) -> void:
-	# print("[livekit] unsubscribe_participant: ", participant_uuid)
-	var participant = _get_remote_participant(participant_uuid)
-	if participant == null:
-		push_warning("[livekit] unsubscribe_participant: participant not found in room: " + participant_uuid)
-		return
-	if not participant.has_method("get_track_publications"):
-		return
-	var pubs = participant.get_track_publications()
-	if pubs is Dictionary:
-		for sid in pubs.keys():
-			var pub = pubs[sid]
-			if pub != null and pub.has_method("set_subscribed"):
-				pub.set_subscribed(false)
-				# print("[livekit]     -> set_subscribed(false) on ", participant_uuid)
-	elif pubs is Array:
-		for pub in pubs:
-			if pub != null and pub.has_method("set_subscribed"):
-				pub.set_subscribed(false)
-				# print("[livekit]     -> set_subscribed(false) on ", participant_uuid)
-
-
-func _try_subscribe_publication(publication, _participant) -> void:
-	if publication == null:
-		return
-	if publication.has_method("set_subscribed"):
-		# print("[livekit]     -> set_subscribed(true) on ", participant.get_identity(),
-		# 	" pub=", publication.get_name() if publication.has_method("get_name") else "?")
-		publication.set_subscribed(true)
+		return  # not in the room yet: asked again at the next look
+	for publication in participant.get_track_publications().values():
+		if publication != null:
+			publication.set_subscribed(on)
+			if on:
+				_subscribed[participant_id] = true
 
 ## Unique key for one subscribed audio track. The SID is unique room-wide, unlike get_name(), which
 ## is "microphone" for EVERYONE — that collision made two remote voices overwrite each other in
@@ -294,7 +331,6 @@ func _free_bridge(key: String) -> void:
 		return
 	var bridge: Dictionary = _audio_bridges[key]
 	_audio_bridges.erase(key)
-	_debug_frames_pushed.erase(key)
 	var lk_stream = bridge.get("lk_stream", null)
 	if lk_stream != null and lk_stream.has_method("close"):
 		lk_stream.close()  # stops the extension's reader thread for this track
@@ -314,148 +350,99 @@ func _free_all_bridges() -> void:
 	for key in _audio_bridges.keys():
 		_free_bridge(key)
 	_audio_bridges.clear()
-	_debug_frames_pushed.clear()
 
 func _on_track_unsubscribed(track, _publication, participant):
 	# print("[livekit] Track unsubscribed from ", participant.get_identity())
 	_free_bridge(_bridge_key(track, participant))
 
 func _on_track_subscribed(track, _publication, participant):
-	# print("[livekit] Track subscribed: ", track.get_name())
-	# print("[livekit] Track (publication) subscribed: ", publication.get_name())
-	# print("[livekit] Track (participant) subscribed: ", participant.get_identity())
-
 	if track.get_kind() != LiveKitTrack.KIND_AUDIO:
 		return
-
+	var participant_id: String = _identity_of(participant)
+	if not _subscribed.has(participant_id):
+		return  # let go of meanwhile
 	var lk_stream := LiveKitAudioStream.from_track(track)
 	if lk_stream == null:
 		push_warning("[livekit] Failed to create audio stream for track: " + track.get_name())
 		return
-
-	var sample_rate: float = float(lk_stream.get_sample_rate())
-	if sample_rate <= 0.0:
-		sample_rate = 48000.0
-
-	var generator := AudioStreamGenerator.new()
-	generator.mix_rate = sample_rate
-	generator.buffer_length = 0.4
-
-	# Attach a positional 3D speaker to the matching player node so the voice
-	# is spatialized in the world. Fall back to a non-spatial player if the
-	# remote player node is not (yet) in the scene.
-	# When debug_force_2d_audio is true, always use non-spatial to bypass
-	# 3D attenuation/listener issues during debugging.
-	var participant_id: String = _identity_of(participant)
 	var key: String = _bridge_key(track, participant)
 	# Re-subscribed with no unsubscribe in between: never leave two speakers on one track.
 	_free_bridge(key)
-	var speaker_name: String = "LKAudio_" + key
-	var player_node: Node = _find_player_node(participant_id)
-	var player: Node
-	if not debug_force_2d_audio and player_node != null and player_node is Node3D:
-		var p3d := AudioStreamPlayer3D.new()
-		p3d.name = speaker_name
-		p3d.stream = generator
-		p3d.bus = "VoIP"  # so the Audio settings VoIP slider controls voice-chat volume
-		# Inverse-distance model: volume = unit_size / max(distance, unit_size)
-		# Full volume within ~2 m, half at 4 m, barely audible at ~80 m, silent beyond 150 m.
-		p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-		p3d.unit_size = 2.0
-		p3d.max_distance = 150.0
-		p3d.max_db = 0.0
-		player_node.add_child(p3d)
-		player = p3d
-	else:
-		if debug_force_2d_audio:
-			print("[livekit] debug_force_2d_audio=true — using non-spatial AudioStreamPlayer for '%s'" % participant_id)
-		else:
-			push_warning("[livekit] No player node found for participant '%s' — using non-spatial audio" % participant_id)
-		var p2d := AudioStreamPlayer.new()
-		p2d.name = speaker_name
-		p2d.stream = generator
-		p2d.bus = "VoIP"  # so the Audio settings VoIP slider controls voice-chat volume
-		add_child(p2d)
-		player = p2d
-	player.play()
-
-	var playback: AudioStreamGeneratorPlayback = player.get_stream_playback()
-	if playback == null:
-		push_warning("[livekit] Failed to get generator playback for track: " + track.get_name())
-		player.queue_free()
-		return
-
-	# Pre-fill the buffer with silence so the generator starts without an
-	# immediate underrun while the first LiveKit frames arrive.
-	var silence := PackedVector2Array()
-	silence.resize(playback.get_frames_available())
-	silence.fill(Vector2.ZERO)
-	playback.push_buffer(silence)
-
+	var sample_rate: float = float(lk_stream.get_sample_rate())
 	_audio_bridges[key] = {
 		"participant_id": participant_id,  # so a leaving participant's bridges can be found
 		"lk_stream": lk_stream,
-		"playback": playback,
-		"player": player,
+		"mix_rate": sample_rate if sample_rate > 0.0 else 48000.0,
+		"player": null,
+		"playback": null,
+		"capacity": 0,
 	}
-	_debug_frames_pushed[key] = 0
-	# print("[livekit] Bridge created for '%s' (participant: %s) — player type: %s, bus: %s" % [
-	# 	track.get_name(), participant_id,
-	# 	"AudioStreamPlayer3D" if player is AudioStreamPlayer3D else "AudioStreamPlayer",
-	# 	player.bus
-	# ])
+	_attach_speaker(key)
 
-func _find_player_node(participant_id: String) -> Node:
-	if NetworkOrchestrator == null or NetworkOrchestrator.network_agent == null:
-		return null
+
+## Give the voice [param key] a speaker on its player's body. False while there is no such body: a voice
+## is never played from nowhere.
+func _attach_speaker(key: String) -> bool:
+	var bridge: Dictionary = _audio_bridges[key]
+	var body: Node3D = _find_player_node(bridge["participant_id"])
+	if body == null:
+		return false
+	var generator := AudioStreamGenerator.new()
+	generator.mix_rate = bridge["mix_rate"]
+	generator.buffer_length = SPEAKER_BUFFER_S
+	var speaker := AudioStreamPlayer3D.new()
+	speaker.name = "LKAudio_" + key  # FaceLife finds it by this prefix
+	speaker.stream = generator
+	speaker.bus = "VoIP"  # so the Audio settings VoIP slider controls voice-chat volume
+	# Inverse-distance model: volume = unit_size / max(distance, unit_size)
+	# Full volume within ~2 m, half at 4 m, barely audible at ~80 m, silent at SPEAKER_RANGE_M.
+	speaker.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	speaker.unit_size = 2.0
+	speaker.max_distance = SPEAKER_RANGE_M
+	speaker.max_db = 0.0
+	speaker.position = Vector3(0.0, MOUTH_HEIGHT_M, 0.0)
+	body.add_child(speaker)
+	speaker.play()
+	var playback: AudioStreamGeneratorPlayback = speaker.get_stream_playback()
+	if playback == null:
+		speaker.queue_free()
+		return false
+	bridge["capacity"] = playback.get_frames_available()
+	var silence := PackedVector2Array()
+	silence.resize(mini(int(generator.mix_rate * SPEAKER_LEAD_S), playback.get_frames_available()))
+	playback.push_buffer(silence)
+	bridge["player"] = speaker
+	bridge["playback"] = playback
+	return true
+
+
+## The body of the player behind [param participant_id], or null while it is not in our world.
+func _find_player_node(participant_id: String) -> Node3D:
 	var agent = NetworkOrchestrator.network_agent
-	if not ("players_list" in agent):
+	if agent == null or not ("players_list" in agent):
 		return null
-	var players: Dictionary = agent.players_list
-	if mapping_participant_player.has(participant_id):
-		var player_uuid: String = mapping_participant_player[participant_id]
-		if players.has(player_uuid):
-			var n = players[player_uuid]
-			if is_instance_valid(n):
-				return n
-	return null
+	var body = agent.players_list.get(mapping_participant_player.get(participant_id, ""), null)
+	# Checked before any cast: a freed node held by the list would abort it.
+	return body if is_instance_valid(body) and body is Node3D and body.is_inside_tree() else null
+
 
 func _process(delta: float) -> void:
 	var _poll_token: int = ClientPerf.scope_begin()
+	_hearing_in -= delta
+	if _hearing_in <= 0.0:
+		_hearing_in = HEARING_INTERVAL_S
+		_check_room_lost()
+		_update_hearing()
 	for key in _audio_bridges.keys():
 		var bridge: Dictionary = _audio_bridges[key]
-		if not is_instance_valid(bridge["player"]):
-			# Speaker was freed (e.g. its parent player node despawned).
-			_free_bridge(key)
+		# Its speaker goes with the body it hangs on; the voice goes on from the next body.
+		if not is_instance_valid(bridge["player"]) and not _attach_speaker(key):
 			continue
-		var frames_before: int = bridge["playback"].get_frames_available()
-		bridge["lk_stream"].poll(bridge["playback"])
-		var frames_after: int = bridge["playback"].get_frames_available()
-		var pushed: int = frames_before - frames_after
-		if pushed > 0:
-			_debug_frames_pushed[key] = _debug_frames_pushed.get(key, 0) + pushed
+		var playback: AudioStreamGeneratorPlayback = bridge["playback"]
+		bridge["lk_stream"].poll(playback)
+		var waiting_s: float = (bridge["capacity"] - playback.get_frames_available()) / float(bridge["mix_rate"])
+		bridge["player"].pitch_scale = catch_up(waiting_s)
 	ClientPerf.scope_end("livekit_poll", _poll_token)
-
-	_debug_timer += delta
-	if _debug_timer >= _DEBUG_INTERVAL:
-		_debug_timer = 0.0
-		if _audio_bridges.is_empty():
-			print("[livekit][debug] No active audio bridges (no remote audio subscribed)")
-		else:
-			for key in _audio_bridges.keys():
-				# var bridge: Dictionary = _audio_bridges[key]
-				# var player = bridge["player"]
-				# var is_playing: bool = is_instance_valid(player) and player.playing
-				# var frames_pushed: int = _debug_frames_pushed.get(key, 0)
-				# print("[livekit][debug] Bridge '%s': playing=%s, frames_pushed_last_%ds=%d" % [
-				# 	key, is_playing, int(_DEBUG_INTERVAL), frames_pushed
-				# ])
-				_debug_frames_pushed[key] = 0
-		# print("[livekit][debug] Mic peak amplitude last %ds: %.4f %s" % [
-		# 	int(_DEBUG_INTERVAL), _debug_mic_peak,
-		# 	"(SILENCE — mic may be muted or unavailable)" if _debug_mic_peak < 0.001 else "(signal OK)"
-		# ])
-		_debug_mic_peak = 0.0
 
 	# Pump local mic frames from the Record bus → LiveKit.
 	if _mic_capture == null or _mic_source == null:
@@ -477,8 +464,6 @@ func _process(delta: float) -> void:
 				var f := frames[i]
 				var mono: float = (f.x + f.y) * 0.5
 				_mic_pending[base + i] = mono
-				if absf(mono) > _debug_mic_peak:
-					_debug_mic_peak = absf(mono)
 				mic_peak = maxf(mic_peak, absf(mono))
 		VoiceMeter.own_level = mic_peak
 
@@ -530,7 +515,7 @@ func shutdown() -> void:
 	# Stop receiving: close each reader thread and free each speaker.
 	_free_all_bridges()
 	mapping_participant_player.clear()
-	_pending_subscriptions.clear()
+	_subscribed.clear()
 	_identity_by_participant.clear()
 
 	# Leave the room. disconnect_from_room() is ASYNCHRONOUS (the extension does it on its own
@@ -649,6 +634,3 @@ func _apply_microphone_state() -> void:
 		_mic_capture.clear_buffer()
 	if _mic_source != null and _mic_source.has_method("clear_queue"):
 		_mic_source.clear_queue()
-
-func map_participant_to_player(participant_id: String, player_uuid: String) -> void:
-	mapping_participant_player[participant_id] = player_uuid

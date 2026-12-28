@@ -1956,26 +1956,16 @@ func vocal_manage(event: Dictionary) -> void:
 	livekit_node.livekit_token = event["token"]
 	add_child(livekit_node)
 
+## Horizon names a player near us whose voice we may hear; livekit.gd subscribes while they are in range.
 func vocal_subscribe_manage(event: Dictionary) -> void:
 	var lk: Node = get_node_or_null("LiveKitAudio")
-	if lk == null:
-		return
-	var uuid: String = event.get("participant_uuid", event.get("player_id", ""))
-	if uuid == "":
-		push_warning("[client] livekit_subscribe: missing participant_uuid")
-		return
-	lk.map_participant_to_player(event["participant_uuid"], event["player_id"])
-	lk.subscribe_participant(uuid)
+	if lk != null and event.has("participant_uuid") and event.has("player_id"):
+		lk.allow_participant(event["participant_uuid"], event["player_id"])
 
 func vocal_unsubscribe_manage(event: Dictionary) -> void:
 	var lk: Node = get_node_or_null("LiveKitAudio")
-	if lk == null:
-		return
-	var uuid: String = event.get("participant_uuid", event.get("player_id", ""))
-	if uuid == "":
-		push_warning("[client] livekit_unsubscribe: missing participant_uuid")
-		return
-	lk.unsubscribe_participant(uuid)
+	if lk != null and event.has("participant_uuid"):
+		lk.forbid_participant(event["participant_uuid"])
 
 func _standardize_object(event: Dictionary) -> Dictionary:
 	var channel = 0
