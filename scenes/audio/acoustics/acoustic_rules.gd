@@ -34,6 +34,8 @@ const SEALED_UNTIL: int = 6
 ## In a cave, a voice this far (m) is wholly round a bend.
 const CAVE_BENDS_FROM_M: float = 12.0
 const CAVE_BENDS_TO_M: float = 60.0
+## Wholly in the rock, the line between two people underground is this muffled: the galleries still lead round.
+const ROCK_BETWEEN_MUFFLE: float = 0.85
 ## How much of a wall each family of material makes (SurfaceProbe: the families of the material library), 1 =
 ## as much as can be. A new material is a line here. Named simplification: nobody knows how thick a wall is, so
 ## a family stands for its usual thickness: a sheet of metal, a pane of glass, a poured wall. A family left out
@@ -119,3 +121,8 @@ static func colour_of(families: Array[StringName]) -> Vector3:
 	for family: StringName in families:
 		sum += ROOM_OF_FAMILY.get(family, PLAIN_ROOM)
 	return sum / families.size() if not families.is_empty() else PLAIN_ROOM
+
+
+## The muffling of a bend underground: [param share] (0..1) of the straight line between the two is rock.
+static func bend_muffle(share: float) -> float:
+	return lerpf(CORNER_MUFFLE, ROCK_BETWEEN_MUFFLE, clampf(share, 0.0, 1.0)) if share > 0.0 else 0.0

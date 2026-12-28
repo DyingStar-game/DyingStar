@@ -178,3 +178,9 @@ func test_the_garage_has_a_roof_to_ring_under() -> void:
 	for _i in 3:
 		await get_tree().physics_frame
 	assert_gt(AcousticProbe.place(garage, Vector3(-8, 1.6, -14)).wet, 0.05)
+
+
+func test_a_bend_underground() -> void:
+	assert_eq(AcousticRules.bend_muffle(0.0), 0.0, "straight down the gallery")
+	assert_gt(AcousticRules.bend_muffle(0.2), 0.5, "round the bend")
+	assert_lt(AcousticRules.bend_muffle(1.0), 1.0, "the galleries lead round")

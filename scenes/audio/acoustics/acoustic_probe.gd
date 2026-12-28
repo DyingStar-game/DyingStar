@@ -15,6 +15,9 @@ const DETOUR_M: float = 1.6
 const ROOM_REACH_M: float = 40.0
 ## How far (m) those walls are looked for: a station's hall is wide.
 const SEALED_REACH_M: float = 150.0
+## Points of a line asked for rock (25 us each), and the shortest line (m) worth asking.
+const ROCK_POINTS: int = 5
+const ROCK_FROM_M: float = 5.0
 ## Our own place is asked for once for all the voices heard from it, this often (ms).
 const OWN_ROCK_MS: int = 250
 
@@ -53,6 +56,8 @@ static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3,
 	_ring(out, null if together and boxed_in else space, from, _up_of(source), seen_through, rock)
 	if not together:
 		out.muffle = AcousticRules.through(out.muffle, AcousticRules.rock_muffle(own_rock, rock, distance_m))
+		if rock > 0.0 and own_rock > 0.0 and out.muffle < AcousticRules.CORNER_MUFFLE:
+			out.muffle = maxf(out.muffle, AcousticRules.bend_muffle(_rock_between(ear, from)))
 	# Further away less of the sound itself reaches us, and as much of the room.
 	out.wet = minf(out.wet * (1.0 + distance_m / 25.0), 0.75)
 
@@ -142,6 +147,19 @@ static func _rock_around_us(own: Node, ear: Vector3) -> float:
 		_own_rock_ms = now
 		_own_rock = rock_at(own, ear)
 	return _own_rock
+
+
+## The share of the line from [param ear] to [param from] that runs through a mine's rock, which no ray meets on
+## a client: a few points of it, asked of the mine they are both in. A cave's bends are told by the distance alone.
+static func _rock_between(ear: Vector3, from: Vector3) -> float:
+	var mine: MineSite = MineSite.mine_at(from)
+	if mine == null or ear.distance_to(from) < ROCK_FROM_M:
+		return 0.0
+	var solid: int = 0
+	for i in range(1, ROCK_POINTS + 1):
+		if not mine.contains_global(ear.lerp(from, float(i) / (ROCK_POINTS + 1))):
+			solid += 1
+	return float(solid) / ROCK_POINTS
 
 
 ## The density of the air (kg/m3) at [param point]: the planet's at that height, none in space.
