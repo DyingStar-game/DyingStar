@@ -213,6 +213,7 @@ func _ready() -> void:
 	# The dust walls and the smoke in one pass after this one, where they overlap on the screen (MediumPass).
 	if player.camera != null:
 		MediumPassScript.attach(player.camera)
+		UnderwaterView.attach(player.camera)
 	if ClientConfig.get_bool("debug_no_aerial_lut", false):
 		print("[Atmosphere] !! debug_no_aerial_lut=true — the aerial pass marches every pixel, no table.")
 	else:
