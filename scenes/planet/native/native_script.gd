@@ -43,6 +43,10 @@ const CHUNK_SCRIPTS: PackedStringArray = [
 	"res://scenes/planet/native/RockImpurityNative.cs",
 	"res://scenes/planet/native/ShoreCliffNative.cs",
 	"res://scenes/planet/native/TileFrameNative.cs",
+	"res://scenes/planet/sea/SeaFftNative.cs",
+	"res://scenes/planet/water/FloatNative.cs",
+	"res://scenes/planet/water/FloatReelNative.cs",
+	"res://scenes/planet/water/SeaSwellNative.cs",
 ]
 
 ## CHUNK_SCRIPTS once loaded: kept, so that no task loads one again.

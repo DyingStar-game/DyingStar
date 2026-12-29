@@ -10,7 +10,8 @@ extends Node
 ## body it stands on when the terrain opened none (no Nova data, or Nova turned off): the dock still learns
 ## the game is up and on which body.
 ##
-## Editor → game:  nova:profile [path, values]   one settings file as the dock holds it in memory
+## Editor → game:  nova:profile [path, values]   one settings file as the dock holds it in memory (the sea's
+##                                               material swapped at once, its level at the next body load)
 ##                 nova:goto [dir, above]        put the player over ground point dir, above metres up
 ##                 nova:hour [hours]             local time of day to keep where the player is (12 = noon)
 ## Game → editor:  nova:hello [body]             the line is up for this body
@@ -53,10 +54,14 @@ func _on_message(message: String, data: Array) -> bool:
 				return true  # a body without Nova data: no settings to show
 			var profile := nova.profile_for_edit(str(data[0]))
 			var scatter_before := _scatter_of(profile.values)
+			var sea_before := _sea_of(nova)
 			profile.values = (data[1] as Dictionary).duplicate(true)
 			nova.refresh_ground()
 			if _scatter_of(profile.values) != scatter_before:
 				_scatter_due = SCATTER_DELAY
+			# The water technique of the level sea and its optics, swapped on the chunks shown (no rebuild).
+			if _sea_of(nova) != sea_before and _terrain.level_sea != null:
+				_terrain.level_sea.refresh_material()
 		"goto":
 			var scene := get_tree().current_scene
 			if scene != null and scene.has_method("nova_goto"):
@@ -68,6 +73,16 @@ func _on_message(message: String, data: Array) -> bool:
 		_:
 			return false
 	return true
+
+
+## The level sea's settings that change without a rebuild (every body/sea_* but its level, which is baked).
+static func _sea_of(nova: NovaBody) -> Array:
+	var out := []
+	for f: Array in NovaSchema.BODY:
+		var key: String = f[0]
+		if key.begins_with("body/sea_") and key != "body/sea_level_m":
+			out.append(nova.resolve(1, key))
+	return out
 
 
 ## The scatter settings among [param values].

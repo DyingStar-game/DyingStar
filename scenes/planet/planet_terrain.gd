@@ -299,6 +299,8 @@ var _speed_lod_off: int = -1
 var _desired_count: int = 0
 
 var _chunks_node: Node3D
+## CLIENT: the level sea of a body that has one (PlanetData.sea_surface), null elsewhere.
+var level_sea: PlanetSea
 var _collision_body: StaticBody3D
 var _chunk_cache: ChunkDiskCache
 
@@ -888,6 +890,14 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 	# Nova: before any chunk is built or keyed, the body's variants and its ground material.
 	_nova_setup(data, server_mode)
 	_pl = _pl_mark("nova", _pl)
+	# The shore profile (ShoreProfile), once Nova's body/shore_* are read: before the key and the first chunk.
+	data.prepare_shore()
+	# The level sea's materials, loaded here on the main thread rather than by the first mesh task.
+	if data.sea_surface and not server_mode:
+		if level_sea == null:
+			level_sea = PlanetSea.new(self)
+		level_sea.read_settings()
+	_pl = _pl_mark("sea", _pl)
 	# The POIs the crack network keeps whole. Those listed in the planet's <planet>_poi.json are given to
 	# the sampler here, before the key (they are baked geometry), before the bridge spans walk the chasms
 	# and before any chunk carves — in the editor too: without them the editor's ground differed from the
@@ -1023,6 +1033,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		_mt += data.shore_signature()
 		# The pack's canyon lines: their part's fingerprint and CanyonLines.ALGO_VERSION, "" without any.
 		_mt += data.pack_canyon_signature()
+		# The computed beach (shore_profile) and nothing else: "" on a body without it.
+		_mt += data.beach_signature()
 		# Rocky terrain: same rule, its algorithm keyed only where it is.
 		if data.rocky_fingerprint() != "" or data.debug_rock_enabled:
 			_mt += "_rk%d" % RockFieldRelief.ALGO_VERSION
@@ -1280,6 +1292,11 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 			if data.nova != null:
 				_cache_base = NOVA_CACHE_BASE_DIR
 				_cache_version += "_nv" + data.nova.fingerprint()
+			# The level sea is baked geometry (PlanetChunk.add_sea_surface): its level, its shore band and how it
+			# is built. A body without it keeps its key byte for byte. Its material is not baked: set at assembly.
+			if data.sea_surface:
+				_cache_version += "_sea%d_%.3f_%.2f" % [PlanetChunk.SEA_BAKE_VERSION, data.sea_level(),
+						data.sea_shore_band_m]
 		# An exported build starts from an empty cache: a change no field above captures (a road
 		# re-export, a forgotten vNN bump) cannot reach players through a mesh baked by the build
 		# before. Not in relief_signature: the persisted pad altitudes survive a deploy. Empty in
@@ -2665,6 +2682,8 @@ func _exit_tree() -> void:
 	if _editor_ground_task >= 0:
 		join_task(_editor_ground_task)
 		_editor_ground_task = -1
+	if level_sea != null:
+		level_sea.shutdown()
 	_reap_volcano_grounds(true)
 	_assemble_queue.clear()
 	CHUNK_WORK.join_all()
@@ -2953,7 +2972,7 @@ func _update_atmosphere_lod() -> void:
 
 func _set_far_air(mi: MeshInstance3D, params: Dictionary) -> void:
 	for param: String in params:
-		mi.set_instance_shader_parameter(param, params[param])
+		_set_chunk_param(mi, param, params[param])
 
 
 ## World-space unit direction from this planet's centre to the system star, in DOUBLE precision (exact
@@ -3106,6 +3125,8 @@ func _update_terrain() -> void:
 						(cmi.get_meta(&"canyon_shadow") as MeshInstance3D).layers = layer
 					cmi.set_instance_shader_parameter("star_dir_world", _star_dir_world)
 					if layer_changed:
+						if level_sea != null:
+							level_sea.dress(cmi, want_celestial or bool(_active_chunks[ck].get("sea_far", false)))
 						FAR_GROUND.apply(cmi, want_celestial)  # native distant materials
 						cmi.set_instance_shader_parameter("chunk_sunlight", _sunlight())
 
@@ -4502,6 +4523,13 @@ func _traverse(p: LodPass, nside: int, ipix: int, depth: int) -> void:
 			if PlanetLod.wants_split(dist_full, chunk_diag) and _children_known(p, nside, ipix):
 				should_subdivide = true
 				p.known_splits += 1
+	elif depth == planet_data.max_quadtree_depth and not is_server and planet_data.shore_fine_mesh_on():
+		# The shore profile's extra level (PlanetData.shore_fine_mesh): a finest chunk holding the shoreline splits
+		# once more by the same distance rule, so its beach face and berm get twice the vertices.
+		p.gap(dist - chunk_diag * SUBDIVIDE_FACTOR)
+		if PlanetLod.wants_split(dist, chunk_diag) and _shore_split_wanted(p, nside, ipix):
+			should_subdivide = true
+
 
 	if should_subdivide:
 		var child_nside := nside * 2
@@ -4530,6 +4558,33 @@ func _traverse(p: LodPass, nside: int, ipix: int, depth: int) -> void:
 			"center": PlanetChunk.snap_to_f32(center_pos),
 			"lod": lod,
 		}
+
+
+## Does the finest chunk (nside, ipix) split once more for the shore (PlanetData.shore_holds_waterline)? Memoised in
+## the pass's geometry dictionary (bit 62 of the node id), the answer once known; not where a profiled line, a pad or
+## a cave opening is carved — those are cut into the finest grid only (GradeBed.carve_enabled, CaveRefine).
+func _shore_split_wanted(p: LodPass, nside: int, ipix: int) -> bool:
+	var memo_id := (1 << 62) | (nside << 32) | ipix
+	var memo: Variant = p.geom.get(memo_id)
+	if memo != null:
+		return bool(memo)
+	var holds := planet_data.shore_holds_waterline(nside, ipix)
+	if holds < 0:
+		return false  # a tile not there yet: asked again next pass
+	var want := holds == 1
+	if want:
+		var pitch := HEALPix.pixel_side_length(nside, planet_data.radius) / float(planet_data.chunk_resolution)
+		if GradeBed.has_work(planet_data) and not GradeBed.make_ctx(planet_data, nside, ipix, pitch).is_empty():
+			want = false
+		elif not CaveRefine.zones(planet_data, nside, ipix, pitch).is_empty():
+			want = false
+	p.geom[memo_id] = want
+	return want
+
+
+## The finest HEALPix level a visual chunk may be drawn at: the quadtree's, one more with the shore's extra level.
+func _finest_drawn_nside() -> int:
+	return 1 << (planet_data.max_quadtree_depth + (1 if planet_data.shore_fine_mesh_on() else 0))
 
 
 ## Are the four children of (nside, ipix) all in the mesh disk cache, at the tier they would get
@@ -4588,7 +4643,7 @@ func active_chunk_count() -> int:
 ## One key lookup a level, finest first: a walk of every active chunk cost one HEALPix lookup each
 ## (1 500 of them), 60 ms a second while the menu stage put its 40 props back on the ground.
 func drawn_mesh_at(dir: Vector3) -> MeshInstance3D:
-	var nside: int = 1 << planet_data.max_quadtree_depth
+	var nside: int = _finest_drawn_nside()
 	while nside >= 1:
 		var rec: Dictionary = _active_chunks.get(_chunk_key_hp(nside, HEALPix.vec2pix_nest(nside, dir)), {})
 		var mi: MeshInstance3D = rec.get("mesh_instance")
@@ -5069,7 +5124,22 @@ func _draw_as_stand_in(key: String, on: bool) -> void:
 		return
 	var ground: Material = mi.get_active_material(0)
 	for surface in range(1, mi.mesh.get_surface_count()):
+		if mi.mesh.surface_get_name(surface) == PlanetChunk.SEA_SURFACE:
+			continue  # the level sea stays water: it is level, no coarser shape of it stands over the ground
 		mi.set_surface_override_material(surface, ground if on else null)
+
+
+## An instance uniform of a chunk, set on its ground and on its level sea alike (PlanetSea).
+static func _set_chunk_param(mi: MeshInstance3D, param: StringName, value: Variant) -> void:
+	mi.set_instance_shader_parameter(param, value)
+	var sea := PlanetSea.of_chunk(mi)
+	if sea != null:
+		sea.set_instance_shader_parameter(param, value)
+
+
+func _process(delta: float) -> void:
+	if level_sea != null:
+		level_sea.update(delta)
 
 
 ## Returns true when the area of chunk (nside, ipix) is FULLY covered by
@@ -5085,7 +5155,7 @@ func _covered_by_active_descendants(nside: int, ipix: int, max_depth: int = 4) -
 	var child_nside := nside * 2
 	# No chunks exist finer than the quadtree's max depth — stop descending
 	# (also keeps child ipix values inside int32 for HEALPix.child_pixels).
-	if child_nside > (1 << planet_data.max_quadtree_depth):
+	if child_nside > _finest_drawn_nside():
 		return false
 	for child_ipix: int in HEALPix.child_pixels(ipix):
 		if _active_chunks.has(_chunk_key_hp(child_nside, child_ipix)):
@@ -5457,7 +5527,7 @@ func _lod_morph_edges(info: Dictionary) -> Array:
 
 ## A LOD morph uniform of a chunk, set on its ground and on a canyon chunk's shadow twin alike (_canyon_shadow_twin).
 static func _set_morph_param(mi: MeshInstance3D, param: StringName, value: Variant) -> void:
-	mi.set_instance_shader_parameter(param, value)
+	_set_chunk_param(mi, param, value)
 	if mi.has_meta(&"canyon_shadow"):
 		var twin: Variant = mi.get_meta(&"canyon_shadow")
 		if is_instance_valid(twin):
@@ -6815,6 +6885,10 @@ var _nova_farthest_m := 0.0
 func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	data.nova = null
 	data.nova_relief = null
+	data.sea_level_override = NAN
+	data.sea_material_path_override = ""
+	data.sea_material_far_path_override = ""
+	data.shore_overrides = {}
 	_nova_descs = []
 	if not NovaBody.is_enabled_for(data.planet_name) or data.chunk_heightmaps_dir == "":
 		return
@@ -6829,6 +6903,15 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	var body := kept if kept != null else NovaBody.open_body(data.planet_name)
 	tk = _pl_mark("nova_open", tk)
 	data.nova_relief = body
+	# The sea: PlanetData.water_level is its datum; a body whose Nova file sets body/sea_level_m moves it for the
+	# session (before the chunk cache is keyed), and the wet band follows the planet's level when it does not.
+	body.planet_sea_level_m = data.water_level
+	if body.sets_sea_level():
+		data.sea_level_override = body.sea_level_m()
+	data.sea_material_path_override = body.sea_material_path()
+	data.sea_material_far_path_override = body.sea_material_path(true)
+	# The shore profile's settings the body's file sets (body/shore_*): the shape of the ground, server too.
+	data.shore_overrides = body.shore_overrides()
 	if server_mode:
 		# The shape of the ground, and the colliders of the rocks big enough to bump into: no material, no
 		# scatter drawn, no link to the dock.
@@ -7592,6 +7675,9 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounte
 	# Nova: the chunk's palette of variant ids (PlanetChunk.nova_palette), one for the whole chunk.
 	if mesh.has_meta("nova_palette"):
 		mi.set_instance_shader_parameter("nova_palette", mesh.get_meta("nova_palette"))
+		# And the chunk centre's altitude, from doubles: the shader's wet band needs centimetres, which the
+		# float32 centre (chunk_center_local) cannot give at a planet's radius.
+		mi.set_instance_shader_parameter("nova_center_alt", chunk_center.length() - planet_data.radius)
 	if _lod_morph_starts(info):
 		var edges := _lod_morph_edges(info)
 		mi.set_instance_shader_parameter("lod_morph", 1.0)
@@ -7872,6 +7958,8 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounte
 	_perf_end("asm:cache", _tk)
 	_tk = _perf_begin()
 	_split_road_surfaces(info, mi, mesh, _roads_mesh)
+	if level_sea != null:
+		level_sea.split_from(info, mi, mesh)
 	_active_chunks[key] = info
 	_count_active_descendant(info.nside, info.ipix, 1)
 	_refresh_road_visibility_around(info.nside, info.ipix)

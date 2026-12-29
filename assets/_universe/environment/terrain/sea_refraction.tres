@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/_universe/environment/terrain/sea_refraction.gdshader" id="1"]
+
+[resource]
+resource_name = "SeaRefraction"
+render_priority = -99
+shader = ExtResource("1")
+shader_parameter/radial_blend_near = 80000.0
+shader_parameter/radial_blend_far = 200000.0
