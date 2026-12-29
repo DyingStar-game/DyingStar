@@ -398,9 +398,11 @@ const PREFETCH_LEAD := 8.0
 ## refaire les anneaux sans bouger coûtait 9-19 ms toutes les 0,25 s dans le
 ## pas physique (`terrain_prefetch` du relevé du 2026-09-16) — onze niveaux,
 ## deux directions, neuf tuiles, deux verrous et un réveil du fil de
-## téléchargement par tuile déjà en cache. Le passage est refait quand la
-## direction change de pixel au niveau le plus fin, quand une carte de
-## présence manquait, ou au plus tard toutes les PREFETCH_REFRESH_MS.
+## téléchargement par tuile déjà en cache. Un niveau est refait quand la
+## direction y change de pixel, quand une carte de présence y manquait, ou
+## quand il a plus de PREFETCH_REFRESH_MS : un seul par passage dans ce
+## dernier cas, tous ensemble prenaient 5 ms d'une image toutes les 5 s
+## (jungle de Tarsis 4, 2026-12-26).
 static var _prefetch_memo: Dictionary = {}
 const PREFETCH_REFRESH_MS := 5000
 
@@ -432,32 +434,34 @@ static func prefetch(data: PlanetData, local_cam: Vector3, cam_history: PackedVe
 		var ahead := local_cam + (cam_history[-1] - cam_history[0]) * PREFETCH_LEAD
 		if ahead.length_squared() > 0.0:
 			dirs.append(ahead.normalized())
-	var stamp := PackedInt64Array()
-	for d in dirs:
-		stamp.append(HEALPix.vec2pix_nest(data.export_nside, d))
 	var now := Time.get_ticks_msec()
-	var memo: Dictionary = _prefetch_memo.get(data.get_instance_id(), {})
-	if not memo.is_empty() and bool(memo["complete"]) and memo["stamp"] == stamp \
-			and now - int(memo["msec"]) < PREFETCH_REFRESH_MS:
-		return 0
-	var complete := true
+	var memo: Dictionary = _prefetch_memo.get_or_add(data.get_instance_id(), {})
+	var aged := false
 	var queued := 0
-	var seen := {}
 	# export_nside_min vaut 0 tant que le manifeste n'est pas lu, et ns *= 2 y bouclerait
 	# indéfiniment.
 	var ns: int = maxi(data.export_nside_min, 1)
 	while ns <= data.export_nside:
+		var stamp := PackedInt64Array()
 		for d in dirs:
-			var centre := HEALPix.vec2pix_nest(ns, d)
+			stamp.append(HEALPix.vec2pix_nest(ns, d))
+		var level: Dictionary = memo.get(ns, {})
+		if not level.is_empty() and bool(level["complete"]) and level["stamp"] == stamp:
+			if aged or now - int(level["msec"]) < PREFETCH_REFRESH_MS:
+				ns *= 2
+				continue
+			aged = true
+		var complete := true
+		var seen := {}
+		for centre in stamp:
 			var ring: Array[int] = [centre]
 			for nb: int in HEALPix.get_neighbors_nest(ns, centre).values():
 				if nb >= 0:
 					ring.append(nb)
 			for ip in ring:
-				var k := "%d/%d" % [ns, ip]
-				if seen.has(k):
+				if seen.has(ip):
 					continue
-				seen[k] = true
+				seen[ip] = true
 				if mods != null:
 					mods.prefetch_tile(ns, ip)
 				if src == null:
@@ -470,6 +474,6 @@ static func prefetch(data: PlanetData, local_cam: Vector3, cam_history: PackedVe
 					queued += 1
 				elif state == RemoteTileSource.PRESENCE_UNKNOWN:
 					complete = false
+		memo[ns] = {"stamp": stamp, "complete": complete, "msec": now}
 		ns *= 2
-	_prefetch_memo[data.get_instance_id()] = {"stamp": stamp, "complete": complete, "msec": now}
 	return queued
