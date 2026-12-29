@@ -129,12 +129,26 @@ def label(image, text):
     cv2.putText(image, text, at, cv2.FONT_HERSHEY_SIMPLEX, 0.6, LABEL, 1, cv2.LINE_AA)
 
 
-def encoder(path, size, fps):
-    """ffmpeg waiting for raw pictures; it encodes on the graphics card where there is one that can."""
-    on_card = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "21"]
+ON_CARD = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "21"]
+# Godot and the two encoders; a game running leaves less, and an encoder without room dies on its first picture.
+ROOM_TO_ENCODE_MB = 2000
+
+
+def card_encodes():
+    """Whether the graphics card can encode, and has the room for it."""
+    try:
+        free = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                              capture_output=True, text=True, check=True).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        return False
     trial = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "lavfi", "-i", "color=size=320x240:duration=0.1",
-                            *on_card, "-f", "null", "-"])
-    codec = on_card if trial.returncode == 0 else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19"]
+                            *ON_CARD, "-f", "null", "-"])
+    return trial.returncode == 0 and int(free[0]) >= ROOM_TO_ENCODE_MB
+
+
+def encoder(path, size, fps, on_card):
+    """ffmpeg waiting for raw pictures."""
+    codec = ON_CARD if on_card else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19"]
     return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
                              "-s", f"{size[0]}x{size[1]}", "-r", f"{fps:g}", "-i", "-", *codec, "-pix_fmt", "yuv420p",
                              "-movflags", "+faststart", path], stdin=subprocess.PIPE)
@@ -237,8 +251,9 @@ def main():
         cell = (max(s[1] for s in shapes), max(s[0] for s in shapes))
         whole_path, hands_path = (os.path.join(take_dir, f"{session['take']}_{kind}_overlay{args.suffix}.mp4")
                                   for kind in ("model", "hands"))
-        whole_out = encoder(whole_path, (columns * cell[0], rows * cell[1]), fps)
-        hands_out = encoder(hands_path, (len(views) * HAND_TILE, 2 * HAND_TILE), fps)
+        on_card = card_encodes()
+        whole_out = encoder(whole_path, (columns * cell[0], rows * cell[1]), fps, on_card)
+        hands_out = encoder(hands_path, (len(views) * HAND_TILE, 2 * HAND_TILE), fps, on_card)
         with ThreadPoolExecutor(len(views) + 1) as pool:
             for frame, source in enumerate(sources):
                 sheet_read = pool.submit(sheet_of, godot, log, folder, frame)
@@ -263,7 +278,8 @@ def main():
                 hands_out.stdin.write(hand_sheet.tobytes())
         for process in (whole_out, hands_out):
             process.stdin.close()
-            process.wait()
+            if process.wait() != 0:
+                sys.exit("ffmpeg could not write the videos")
         godot.wait()
         log.seek(0)
         print("".join(line for line in log if line.startswith("MOCAP")), end="")
