@@ -66,6 +66,10 @@ static func scatter_trees_hp(
 				break
 		if not _has_biome:
 			return null
+		if hp_mode:
+			populate_zones = forests_over(populate_zones, hp_nside, hp_ipix)
+			if populate_zones.is_empty():
+				return null
 	elif hp_mode:
 		if not biome_query.chunk_overlaps_biome_hp(hp_nside, hp_ipix,
 				ForestTemperateForestTerrain.BIOME_TYPE):
@@ -269,6 +273,35 @@ static func scatter_trees_hp(
 		mm.set_instance_transform(i, transforms[i])
 
 	return mm
+
+
+## The temperate forests of [param zones] that touch the pixel. The zones are those of an export tile, much wider than a near
+## chunk: without this, every chunk of a tile that a forest enters somewhere tried its thousands of places against all the
+## tile's outlines, on the main thread (35 ms a chunk in flight over the jungle of tarsis_4, for no tree, 2026-12-22).
+static func forests_over(zones: Array, nside: int, ipix: int) -> Array:
+	var middle := BiomeQuery._dir_to_lonlat(HEALPix.pix2vec_nest(nside, ipix))
+	var pixel := PackedVector2Array()
+	var wide := 0.0
+	for corner in HEALPix.get_pixel_corners(nside, ipix):
+		var p := (BiomeQuery._dir_to_lonlat(corner) - middle) * 1.1  # its sides bulge
+		pixel.append(p)
+		wide = maxf(wide, maxf(absf(p.x), absf(p.y)))
+	var whole := wide > 45.0  # over a pole or the date line: no telling here
+	var to_units := Transform2D(0.0, Vector2.ONE * (1000.0 / wide), 0.0, Vector2.ZERO)  # the clipper rounds to 1e-5
+	pixel = to_units * pixel
+	var out: Array = []
+	for zone: Dictionary in zones:
+		if zone.get("biome_type", "") != ForestTemperateForestTerrain.BIOME_TYPE:
+			continue
+		if whole or zone.get("coverage", "") == "full":
+			out.append(zone)
+			continue
+		var outline := PlanetChunk._zone_outline(zone)
+		for i in outline.size():
+			outline[i] -= middle
+		if outline.size() >= 3 and not Geometry2D.intersect_polygons(pixel, to_units * outline).is_empty():
+			out.append(zone)
+	return out
 
 
 # ==================================================================
