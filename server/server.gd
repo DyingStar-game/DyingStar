@@ -255,6 +255,7 @@ func _ready() -> void:
 		var body: Variant = players_list.get(uuid)
 		return body as Node3D if is_instance_valid(body) else null
 	crowd_borrow.bodies = func() -> Array: return players_list.values().filter(func(b: Variant) -> bool: return is_instance_valid(b))
+	crowd_borrow.frame_of = _search_parent_node
 	add_child(crowd_borrow)
 	lava_eruptions.planets = func() -> Dictionary: return props_list["planets"]
 	lava_eruptions.viewers = func() -> Dictionary: return LavaEruptions.viewer_positions(players_list.values())
@@ -2513,6 +2514,8 @@ func activate_object(event: Dictionary) -> void:
 	node.remove_meta(DORMANT_META)
 	node.process_mode = Node.PROCESS_MODE_INHERIT
 	_register_player(node, player_uuid, adopted)
+	if bool(node.get("is_npc")) and od.get("lent") is Dictionary:
+		crowd_borrow.adopt(node, od["lent"])
 	print("[zone] player %s woken for the hand-over" % player_uuid)
 
 

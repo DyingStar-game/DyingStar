@@ -39,6 +39,12 @@ const GUARD_HEARS_M := 12.0
 ## A citizen becomes an NPC for good ([method settle]) only with no player this near (m): nobody sees the exchange.
 const SETTLE_UNSEEN_M := 25.0
 
+## What `lent` says for the next server ([method adopt]): the place held in the crowd, and where a parleur goes back to.
+const PLACE_KEY := "n"
+const ORIGIN_KEY := "x"
+## A village this server has had for less than this (s) keeps hidden those it came with: who stands for them may still be on the way.
+const VILLAGE_SETTLES_S := 5.0
+
 ## Hooks into the server, bound by server.gd (a group scan by default, for tests and tools).
 ## func(uuid: String) -> Node3D: the body of a player or NPC, null when it is not on this server.
 var body_of: Callable = func(uuid: String) -> Node3D:
@@ -49,6 +55,9 @@ var body_of: Callable = func(uuid: String) -> Node3D:
 ## func() -> Array: every body (players and NPCs) on this server.
 var bodies: Callable = func() -> Array: return get_tree().get_nodes_in_group("player")
 
+## func(uuid: String) -> Node: what a body may hang from, null when it is not on this server.
+var frame_of: Callable = func(uuid: String) -> Node: return _village(uuid)
+
 var _table := CrowdBorrows.new()
 ## npc uuid -> where it was, to put it back: { parent: Node, local: Vector3 }.
 var _origin: Dictionary = {}
@@ -58,6 +67,8 @@ var _said: Dictionary = {}
 var _walks: Dictionary = {}
 ## npc uuid -> the citizen it has become for good: { village: uuid, citizen: int, body: instance id }.
 var _settled: Dictionary = {}
+## village uuid -> { node: instance id, since: when this server got it, is_new: bool }.
+var _villages: Dictionary = {}
 var _answers := 0
 var _known: Dictionary = {}  # the parleurs seen at the last look
 
@@ -131,6 +142,47 @@ func settle(npc: Node, data: Dictionary) -> void:
 	print("[CrowdBorrow] citizen %d of %s is %s for good" % [citizen, village.name, npc.get("player_display_name")])
 
 
+## [param npc] was just handed over by another server, standing for the citizen [param lent] tells of: it still does, and a talk
+## goes on with those who are near it.
+func adopt(npc: Node3D, lent: Dictionary) -> void:
+	var id := str(npc.get("client_uuid"))
+	var uuid := str(lent.get("v", ""))
+	var citizen := int(lent.get(PLACE_KEY, -1))
+	var village := _village(uuid)
+	if village == null or citizen < 0:
+		npc.call("server_send_properties_to_client", { "lent": null })
+		return
+	if not _is_parleur(npc):
+		_settled[id] = { "village": uuid, "citizen": citizen, "body": npc.get_instance_id() }
+	elif _table.adopt(id, uuid, citizen, _talkers_near(npc), _now()):
+		_origin[id] = _origin_from(lent.get(ORIGIN_KEY))
+		_said[id] = -1
+	else:
+		npc.call("server_send_properties_to_client", { "lent": null })
+		return
+	_hold(village, uuid)
+	print("[CrowdBorrow] citizen %d of %s came with %s from another server" % [citizen, village.name, npc.get("player_display_name")])
+
+
+func _talkers_near(npc: Node3D) -> Array:
+	return bodies.call().filter(func(b: Node) -> bool:
+		return not bool(b.get("is_npc")) and (b as Node3D).global_position.distance_to(npc.global_position) <= TALK_REACH_M) \
+				.map(func(b: Node) -> String: return str(b.get("client_uuid")))
+
+
+## Where a parleur stands, as another server can read it; {} when it hangs from nothing they share.
+func _origin_wire(npc: Node3D) -> Dictionary:
+	var sync := PropSync.of(npc.get_parent())
+	var frame := sync.uuid if sync != null else str(npc.get_parent().get("uuid"))
+	return { "p": frame, "at": [npc.position.x, npc.position.y, npc.position.z] }
+
+
+func _origin_from(wire: Variant) -> Dictionary:
+	var frame: Node = frame_of.call(str(wire["p"])) if wire is Dictionary else null
+	var at: Array = wire["at"] if wire is Dictionary else []
+	return { "parent": frame, "local": Vector3(at[0], at[1], at[2]) } if frame != null else {}
+
+
 func _is_watched(at: Vector3) -> bool:
 	return bodies.call().any(func(b: Node) -> bool:
 		return not bool(b.get("is_npc")) and (b as Node3D).global_position.distance_to(at) < SETTLE_UNSEEN_M)
@@ -149,8 +201,39 @@ func _sync_settled() -> void:
 
 ## Tell the clients who of [param village] the crowd does not draw: the lent and the settled.
 func _hold(village: Node3D, uuid: String) -> void:
-	if village != null:
-		village.call("server_set_crowd_held", CrowdBorrows.wire_of(_held(uuid)))
+	if village == null or village.has_meta(CharpyBody.ZONE_FROZEN_META):
+		return  # another server's to say
+	var held := _held(uuid)
+	var was_new: bool = _villages.get(uuid, {}).get("is_new", true)
+	var is_new := _is_new_here(village, uuid)
+	if is_new:
+		for citizen in CrowdBorrows.held_from_wire(str(village.get("crowd_held"))):
+			if not held.has(citizen):
+				held.append(citizen)
+		held.sort()
+	village.call("server_set_crowd_held", CrowdBorrows.wire_of(held), was_new and not is_new)
+
+
+func _is_new_here(village: Node3D, uuid: String) -> bool:
+	var known: Dictionary = _villages.get(uuid, {})
+	if known.get("node") != village.get_instance_id():
+		known = { "node": village.get_instance_id(), "since": _now() }
+		_villages[uuid] = known
+	known["is_new"] = _now() < float(known["since"]) + VILLAGE_SETTLES_S
+	return known["is_new"]
+
+
+## A village that came from another server hides those who stood in for its citizens there: only those who came along stay so.
+func _sync_villages() -> void:
+	var here := {}
+	for node: Node in get_tree().get_nodes_in_group(POI_VILLAGES.GROUP):
+		var sync := PropSync.of(node)
+		if sync != null and sync.uuid != "":
+			here[sync.uuid] = true
+			_hold(node as Node3D, sync.uuid)
+	for uuid: String in _villages.keys():
+		if not here.has(uuid):
+			_villages.erase(uuid)
 
 
 func _held(uuid: String) -> PackedInt32Array:
@@ -176,6 +259,7 @@ func _nearest_first(at: Vector3) -> Array:
 func _tick() -> void:
 	_sync_parleurs()
 	_sync_settled()
+	_sync_villages()
 	var now := _now()
 	# Words and walking away.
 	for npc_id: String in _origin.keys():
@@ -262,11 +346,13 @@ func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: in
 	if npc == null:
 		return false
 	_origin[npc_id] = { "parent": npc.get_parent(), "local": npc.position }
+	var origin := _origin_wire(npc)
 	_stand.call_deferred(npc, village, seen["local"], yaw if is_finite(yaw) else 0.0, village.to_local(player.global_position))
 	_said[npc_id] = -1
 	var lent := _lent(village, snapshot, citizen)
 	lent.merge(_around(village, snapshot, seen["local"]))
 	lent.merge(convoy_of(snapshot, citizen))
+	lent[ORIGIN_KEY] = origin
 	npc.call("server_send_properties_to_client", { "lent": lent })
 	return true
 
@@ -283,7 +369,7 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int, who: int = -1
 	var plan := CrowdPlan.profile(seed_value, citizen, places, routes, snapshot.day_s, snapshot.rules)
 	if who < 0:
 		who = snapshot.holder(citizen, places, routes)
-	var lent := { "c": who, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
+	var lent := { "c": who, PLACE_KEY: citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
 			"k": scene, "r": CrowdStatus.of(seed_value, citizen, scene, snapshot.statuses) }
 	lent.merge(day_of(plan))
 	var known: Array = []
@@ -426,7 +512,7 @@ func _where(village: Node3D, snapshot: CrowdSnapshot, citizen: int, hidden_too: 
 func _sync_parleurs() -> void:
 	var here: Dictionary = {}
 	for node: Node in bodies.call():
-		if bool(node.get("is_npc")) and str(node.get("player_display_name")).begins_with(PARLEUR_PREFIX):
+		if _is_parleur(node):
 			here[str(node.get("client_uuid"))] = true
 	for id: String in here:
 		_table.add_parleur(id)
@@ -440,6 +526,10 @@ func _sync_parleurs() -> void:
 			if village != "":
 				_hold(_village(village), village)  # nobody stands for the citizen any more: the crowd draws them again
 	_known = here
+
+
+static func _is_parleur(node: Node) -> bool:
+	return bool(node.get("is_npc")) and str(node.get("player_display_name")).begins_with(PARLEUR_PREFIX)
 
 
 ## How many lines [param npc] and the players it talks with have said: it moves for as long as somebody speaks.

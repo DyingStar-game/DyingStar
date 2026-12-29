@@ -19,7 +19,7 @@ class Body extends Node3D:
 class Village extends Node3D:
 	var alarm := "off"
 	var held := ""
-	func server_set_crowd_held(wire: String) -> void:
+	func server_set_crowd_held(wire: String, _again: bool = false) -> void:
 		held = wire
 
 
