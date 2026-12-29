@@ -74,7 +74,7 @@ func _sample_both(pd: PlanetData, dirs: PackedVector3Array, ipix: int, nside: in
 		if a != b:
 			differ += 1
 			if first_diff == "":
-				first_diff = "%s: C# %.17g, GDScript %.17g" % [str(d), a, b]
+				first_diff = "%s: C# %s, GDScript %s" % [str(d), String.num(a, 14), String.num(b, 14)]
 	# Second pass, now that the GDScript has registered every tile: how much would the C# answer?
 	var served: int = 0
 	if fast.native != null:
@@ -130,6 +130,124 @@ func test_synthetic_tiles_sample_identically() -> void:
 	assert_eq(interior[1], dirs.size(), "and the C# answered all of them")
 	var rim: Array = _sample_both(pd, dirs, ipix, NSIDE, 25.0, true)
 	assert_eq(rim[0], 0, "through sample_height_boundary too: %s" % rim[2])
+
+
+## A synthetic body, random tiles stored by the caller.
+func _synthetic(planet_name: String) -> PlanetData:
+	var pd = PlanetDataScript.new()
+	pd.planet_name = planet_name
+	pd.radius = 6356000.0
+	pd.max_height = 10700.0
+	pd.height_offset = -1700.0
+	pd.terrain_exaggeration = 1.0
+	pd.chunk_heightmap_res = TILE_RES
+	pd.chunk_heightmaps_dir = ""
+	pd.export_nside = NSIDE
+	pd.export_nside_min = 1
+	pd.chunk_is_pyramid = true
+	return pd
+
+
+## Tiles on base-face borders, where the kernel reaches into a tile of ANOTHER face whose axes may be turned
+## (2026-11-26: HEALPix.neighbor_axis_bits, in GDScript and in C#): the north pole, a polar–polar edge, a polar–
+## equatorial edge, a vertex of 3 faces (one diagonal missing), the south pole and a southern polar–polar edge.
+const CROSS_NS: int = 64
+const CROSS_TILES: Array = [[0, 63, 63], [1, 63, 20], [4, 63, 30], [4, 63, 63], [9, 0, 0], [8, 0, 41]]
+
+
+func _cross_face_body() -> PlanetData:
+	var pd := _synthetic("native_cross_face")
+	var stored: Dictionary = {}
+	var seed_value: int = 500
+	for t: Array in CROSS_TILES:
+		var ipix: int = int(t[0]) * CROSS_NS * CROSS_NS + HEALPix.xy2nest(int(t[1]), int(t[2]))
+		var around: Array = [ipix]
+		around.append_array(HEALPix.get_neighbors_nest(CROSS_NS, ipix).values())
+		for tile: Variant in around:
+			if int(tile) >= 0 and not stored.has(int(tile)):
+				stored[int(tile)] = true
+				seed_value += 1
+				pd.store_chunk_image("hp_n%d_p%d" % [CROSS_NS, int(tile)], _random_tile(seed_value), [])
+	return pd
+
+
+## Held to a micrometre, not to the bit: on this Windows PC .NET's Math.Atan2 and the engine's atan2 differ in a last
+## bit here and there (the known failure of test_directions_everywhere_sample_identically); a texel read in the wrong
+## axes would be off by hundreds of metres. How many samples are not equal to the bit is in the message.
+func test_cross_face_tiles_sample_identically() -> void:
+	var pd := _cross_face_body()
+	for t: Array in CROSS_TILES:
+		var ipix: int = int(t[0]) * CROSS_NS * CROSS_NS + HEALPix.xy2nest(int(t[1]), int(t[2]))
+		var dirs: PackedVector3Array = _grid_dirs(CROSS_NS, ipix, 64)
+		for boundary: bool in [false, true]:
+			var frames: Array = _frames(pd, CROSS_NS, ipix)
+			var fast: PlanetData.TileFrame = frames[0]
+			var slow: PlanetData.TileFrame = frames[1]
+			for d: Vector3 in dirs:  # through the fast frame first: the GDScript registers every tile the C# needs
+				pd.sample_height_for_direction(d, ipix, -1, Vector2i(-1, -1), null, CROSS_NS, fast, 25.0)
+				pd.sample_height_boundary(d, ipix, -1, Vector2i(-1, -1), null, CROSS_NS, fast, 25.0)
+			var worst: float = 0.0
+			var not_bit: int = 0
+			var served: int = 0
+			for d: Vector3 in dirs:
+				var b: float
+				var c: float
+				if boundary:
+					b = pd.sample_height_boundary(d, ipix, -1, Vector2i(-1, -1), null, CROSS_NS, slow, 25.0)
+					c = fast.native.SampleBoundary(d, ipix, CROSS_NS, 25.0, CrackCarve.AUTO)
+				else:
+					b = pd.sample_height_for_direction(d, ipix, -1, Vector2i(-1, -1), null, CROSS_NS, slow, 25.0)
+					c = fast.native.Sample(d, ipix, CROSS_NS, 25.0, CrackCarve.AUTO)
+				if is_nan(c):
+					continue
+				served += 1
+				not_bit += 1 if c != b else 0
+				worst = maxf(worst, absf(c - b))
+			var label := "face %d (%d, %d)%s" % [t[0], t[1], t[2], ", rim" if boundary else ""]
+			assert_lte(worst, 1.0e-6, "%s: the C# within a micrometre of the GDScript (%d of %d not to the bit)" % [
+					label, not_bit, served])
+			assert_eq(served, dirs.size(), "%s: the C# answered all of them" % label)
+
+
+## The ground is continuous across a base-face edge: a point ON the edge, read through the tile on each side, gives
+## the same height (the kernel there takes the same four texels from both). Before 2026-11-26 the neighbour tile was
+## often the wrong one, and between two polar faces its texels were read in the wrong axes.
+func test_the_ground_is_continuous_across_face_edges() -> void:
+	var pd := _cross_face_body()
+	PlanetData.TileFrame.use_native = false
+	var worst: float = 0.0
+	var where: String = ""
+	var n: int = 0
+	for t: Array in CROSS_TILES:
+		var f: int = int(t[0])
+		var ix: int = int(t[1])
+		var iy: int = int(t[2])
+		var ipix: int = f * CROSS_NS * CROSS_NS + HEALPix.xy2nest(ix, iy)
+		var nb: Dictionary = HEALPix.get_neighbors_nest(CROSS_NS, ipix)
+		# each edge of the tile that is a face edge: [neighbour name, a corner of the edge, the other corner]
+		var edges: Array = []
+		if ix == CROSS_NS - 1:
+			edges.append(["E", Vector2(ix + 1, iy), Vector2(ix + 1, iy + 1)])
+		if ix == 0:
+			edges.append(["W", Vector2(ix, iy), Vector2(ix, iy + 1)])
+		if iy == CROSS_NS - 1:
+			edges.append(["N", Vector2(ix, iy + 1), Vector2(ix + 1, iy + 1)])
+		if iy == 0:
+			edges.append(["S", Vector2(ix, iy), Vector2(ix + 1, iy)])
+		for e: Array in edges:
+			var other: int = int(nb[e[0]])
+			for k: int in range(1, 32):
+				var p: Vector2 = (e[1] as Vector2).lerp(e[2], float(k) / 32.0)
+				var d: Vector3 = HEALPix._face_xy_to_vec(f, p.x, p.y, CROSS_NS)
+				var a: float = pd._base_height_for_direction(d, ipix, -1, Vector2i(-1, -1), null, CROSS_NS)
+				var b: float = pd._base_height_for_direction(d, other, -1, Vector2i(-1, -1), null, CROSS_NS)
+				n += 1
+				if absf(a - b) > worst:
+					worst = absf(a - b)
+					where = "face %d (%d, %d) %s edge at %.3f: %.4f m / %.4f m" % [f, ix, iy, e[0], float(k) / 32.0, a, b]
+	PlanetData.TileFrame.use_native = true
+	assert_gt(n, 200, "points on face edges")
+	assert_lt(worst, 1.0e-3, "the same height from both sides of every face edge (worst %s)" % where)
 
 
 ## The real body: a sparse pack (most fine tiles pruned, read from an ancestor), streamed tiles, and
@@ -223,7 +341,7 @@ func test_directions_everywhere_sample_identically() -> void:
 			if a != b:
 				differ += 1
 				if first_diff == "":
-					first_diff = "%s: C# %.17g, GDScript %.17g" % [str(d), b, a]
+					first_diff = "%s: C# %s, GDScript %s" % [str(d), String.num(b, 14), String.num(a, 14)]
 		assert_eq(differ, 0, "n%d, over the whole sphere: %s" % [level, first_diff])
 
 
@@ -426,6 +544,9 @@ func test_the_crack_zone_rule_samples_identically() -> void:
 ## Voronoi's sine does; see test_crack_voronoi_native.gd). The sampler uses no sine — atan2 and sqrt —
 ## and measured it is bit-identical on GitHub's Ubuntu and on Windows; held to a micrometre so that a
 ## libm's ulp somewhere else does not fail it. Regenerate on purpose only.
+## RE-FROZEN on 2026-11-26 on Windows 11 (UCRT), after the HEALPix neighbour fix: _whole_sphere stores a random tile
+## under each direction's tile AND ITS NEIGHBOURS, so the right neighbours gave 129 of the 300 directions other random
+## tiles (171 still matched the Fedora values to the micrometre).
 func test_the_whole_sphere_gives_the_reference_heights() -> void:
 	var want: PackedFloat64Array = _linux_heights()
 	assert_gt(want.size(), 0, "the reference file is there")

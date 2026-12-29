@@ -757,6 +757,17 @@ public partial class TileFrameNative : RefCounted
             {
                 nbPx = Math.Clamp(nbPx, 0, w - 1);
                 nbPy = Math.Clamp(nbPy, 0, h - 1);
+                // On another base face the neighbour's axes may be turned (HEALPix.neighbor_axis_bits, 2026-11-26).
+                if (nbIpix / (ns * ns) != tile.Face)
+                {
+                    int bits = HealpixNative.NeighbourAxisBits(tile.Face, tile.Ix, tile.Iy, ns, ew, sn);
+                    if ((bits & 1) != 0)
+                        nbPx = w - 1 - nbPx;
+                    if ((bits & 2) != 0)
+                        nbPy = h - 1 - nbPy;
+                    if ((bits & 4) != 0)
+                        (nbPx, nbPy) = (nbPy, nbPx);
+                }
                 value = nb.Floats[nbPy * w + nbPx];
                 return true;
             }
