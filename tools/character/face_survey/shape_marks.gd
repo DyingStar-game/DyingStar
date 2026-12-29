@@ -10,7 +10,7 @@ extends Node
 ##
 ## marks.f32: per photo its number, 1 for a man, the years, the odds of PhotoTraits' seven groups, the landmarks (px; MediaPipe's
 ## depth), those of people alike one after the other: a body is made for each kind.
-## told_*.f32: per photo its number, how surely it is told (70 x 70), what the network reads on it and on its mirror image.
+## told_*.f32: per photo its number, how surely it is told (70 x 70), what the network reads on it (70).
 ## smiles_*.f32: how far off each smile is told as a rule, then, by the photos' numbers, how much of each the network reads.
 ## <dir>/fit_<i>.f32: per photo its number, how much of each of FacePopulation's keys but the first the usual face of people like it has,
 ## how far theirs is from it along the law's own ways, how surely those are told, together (FaceFitNative.Fit's "sure", what is
@@ -37,7 +37,7 @@ func _ready() -> void:
 	var smiling: PackedFloat32Array = _floats(args["smiles"]) if args.has("smiles") else PackedFloat32Array()
 	var at_of: Dictionary = {}  # (per photo's number, where its numbers are in [told])
 	var each: int = FacePopulation.keys().size() - 1 + FaceFitData.SMILES.size()
-	for from in range(0, told.size(), 1 + each * (each + 2)):
+	for from in range(0, told.size(), 1 + each * (each + 1)):
 		at_of[int(told[from])] = from + 1
 	var file := FileAccess.open(String(args["out"]).path_join("fit_%s.f32" % part[0]), FileAccess.WRITE)
 	var count: int = rows.size() / EACH
@@ -68,7 +68,8 @@ func _ready() -> void:
 			var read: PackedFloat32Array = smiling.slice((number + 1) * smiles, (number + 2) * smiles)
 			word = _smile_alone(read, smiling.slice(0, smiles), each)
 			smile = PhotoShape.smile({"ways": read})
-		var solved: Dictionary = FaceFit.solve(FaceFit.model(base), [points] as Array[PackedVector3Array], PackedFloat32Array(), word, smile)
+		var solved: Dictionary = FaceFit.solve(FaceFit.model(base), [points] as Array[PackedVector3Array], PackedFloat32Array(), word, smile,
+				true)
 		var weights: PackedFloat32Array = solved["weights"]
 		var out := PackedFloat32Array([rows[at - 1]])
 		out.append_array(usual)
@@ -102,7 +103,7 @@ static func _floats(path: String) -> PackedFloat32Array:
 ## PhotoShape.read() has it.
 static func _shown(told: PackedFloat32Array, from: int, each: int) -> Dictionary:
 	var ways: int = from + each * each
-	return PhotoShape.of_outputs({"ways": told.slice(ways, ways + each * 2), "sure": told.slice(from, ways)})
+	return {"ways": told.slice(ways, ways + each), "sure": told.slice(from, ways)}
 
 
 ## Writes the landmarks of the model [param m] (FaceFit.model()'s) and how its [param count] first keys move them.

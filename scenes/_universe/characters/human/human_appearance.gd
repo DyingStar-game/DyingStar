@@ -63,6 +63,9 @@ const BEARD_ON_SKIN_ROOTS: float = 0.5
 const TURN_S: float = 0.5
 ## All of a portrait's hairs come in over the shared mesh's by this share of the turn; the shared mesh's go after that.
 const TURN_OVER: float = 0.6
+## How many ways freckles, moles and spots are laid out, by the skin_seed: as many as there were when it was drawn from the look, or
+## everybody's would have moved since (fewer than ComplexionMaps.SEEDS, which a photo's lines are looked for among).
+const MARK_LAYOUTS: int = 997
 ## How many thicknesses of shaven beard men have, by their skin_seed.
 const BEARD_THICKNESSES: int = 613
 const HEAD_NODE_NAME := &"HumanHead"
@@ -829,7 +832,8 @@ func _dress(instance: MeshInstance3D, assets: Array, beard: bool = false) -> voi
 func _paint(instance: MeshInstance3D, beard: bool = false) -> void:
 	var wrinkles: float = clampf(inverse_lerp(HumanMacros.OLD_FROM_YEARS, HumanMacros.OLD_AT_YEARS, appearance.years()), 0.0, 1.0)
 	var male: float = clampf(2.0 * float(appearance.macros["gender"]) - 1.0, 0.0, 1.0)
-	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, 0.0, wrinkles, male))
+	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone,
+			float(appearance.skin_seed % MARK_LAYOUTS) / MARK_LAYOUTS, wrinkles, male))
 	instance.set_instance_shader_parameter(&"skin_hue", appearance.skin_hue())
 	var hair: Color = (appearance.beard_colour() if beard else appearance.hair_colour()).srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
@@ -842,7 +846,7 @@ func _paint(instance: MeshInstance3D, beard: bool = false) -> void:
 	var a: CharacterAppearance = appearance
 	# (Their lines and the shadows under their eyes are in their complexion.)
 	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.chin_cleft(), a.redness))
-	# (z: the seed that places this person's freckles, moles, lines and flaws, and shapes their chin's dimple.)
+	# (z: the seed that places this person's lines and flaws, and shapes their chin's dimple.)
 	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.foundation, a.unevenness,
 			float(a.skin_seed % ComplexionMaps.SEEDS) / ComplexionMaps.SEEDS, a.dimples))
 	# (Freckles, which the body has too, show through a foundation.)

@@ -97,7 +97,8 @@ instance uniform float complexion : instance_index(2) = 0.0;
 instance uniform vec3 skin_hue : instance_index(5) = vec3(1.0);
 // x = freckles, y = moles, z = how deep their chin's dimple is (human_skin_cleft), w = redness; 0..1. Index 12 (the characters own 8..13).
 instance uniform vec4 skin_detail : instance_index(12) = vec4(0.0, 0.3, 0.0, 0.3);
-// x = the foundation they wear, y = uneven tone, z = this person's seed (0..1), w = dimples (0..1).
+// x = the foundation they wear, y = uneven tone, z = this person's seed (0..1: their lines, their flaws; skin_look.y lays out their freckles,
+// moles and spots), w = dimples (0..1).
 instance uniform vec4 skin_marks : instance_index(13) = vec4(0.0, 0.3, 0.0, 0.0);
 // x = how deep a smile folds the cheeks now, 0..1 (HumanAppearance.folds_of), y = how dark this person's shaven
 // beard shows under the skin, 0..1 (HumanAppearance.stubble_of: none on a woman), w = the make-up of their eyes, a whole number:
@@ -347,7 +348,7 @@ vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted
 vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out float lips, out float bearded, out float lined,
 		out vec2 lids, out float painted) {
 	vec4 region = texture(region_texture, uv);
-	float seed = skin_marks.z;
+	float seed = skin_look.y;
 	lips = 0.0;
 	bearded = 0.0;
 	lined = 0.0;

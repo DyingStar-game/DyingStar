@@ -191,6 +191,21 @@ func _outfit_pickers(creator: CharacterCreator) -> Array:
 			func(p: OptionButton) -> bool: return not p.is_queued_for_deletion())
 
 
+# Was (2026-12-29): a shaven man's beard, whose shade shows, stayed as dark or as white as it was when his hair turned grey.
+func test_a_shaven_beard_turns_grey_with_the_hair() -> void:
+	var creator: CharacterCreator = _creator()
+	creator._open_tab(&"hair")
+	var grey := func() -> HSlider:
+		return (creator._row_buttons["prop:hair_grey"][0] as Button).get_parent().find_children("*", "HSlider", true, false)[0]
+	creator.look.beard = 0
+	(grey.call() as HSlider).value = 0.8
+	assert_almost_eq(creator.look.hair_grey, 0.8, 0.01)
+	assert_almost_eq(creator.look.beard_grey, creator.look.hair_grey, 1e-6)
+	creator.look.beard = 1
+	(grey.call() as HSlider).value = 0.2
+	assert_almost_eq(creator.look.beard_grey, 0.8, 0.01, "a beard that is worn has its own slider")
+
+
 func test_a_line_die_draws_that_line_only() -> void:
 	var creator: CharacterCreator = _creator()
 	creator._open_tab(&"face")

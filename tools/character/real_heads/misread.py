@@ -1,11 +1,11 @@
 """How MediaPipe's landmarks lie on photos, off the place of our head where they are supposed to: the photo reader's errors (FaceFit).
 
-    python misread.py <people> <photos.jsonl> <corr.npz> <smiling.jsonl> <smile.npz> <misread.npz>
+    python misread.py <people> <photos.jsonl>,<turned.jsonl> <corr.npz> <smiling.jsonl> <smile.npz> <misread.npz>
 
 A detector reads a whole brow, a jaw or a cheek's edge a few millimetres off, all its landmarks together, and more so on an unusual
 face, which it draws back to a usual one. Taken for noise of each landmark, that went into the faces made from photos. It is learnt
-on the 256 people, whose heads are known and whose photos' cameras are too. Told apart, for the photo of a face, for one turned aside, and
-for one of a face that smiles:
+on the 256 people, whose heads are known and whose photos' cameras are too. Told apart, for the photo of a face, for one turned aside, for
+one of a face that smiles and for one turned a little:
   usual   what it does to everybody: where a photo's landmarks are, off those of their head as the game wears it, stood where it truly
           was before the camera. Laid on the photo's landmarks instead, it hides what looks like another stance: their heads tipped back
           by 2 degrees there, and a head stood so shows a jaw 1.5 mm wider on either side than its photo's outline (2026-12-28)
@@ -16,10 +16,13 @@ A smile is taken off a photo as smiles are as a rule (<smile.npz>), and everyone
 reading, over those of their face at rest, or it goes into the shape of their head. Told so, and the network's word too (../face_survey/
 shape_sure.py), a photo of somebody who smiles tells 0.25 of what sets the relief of their face apart from that of people like them, for
 0.20 (256 people, each judged by what the others taught, 2026-12-28; at rest 0.39 for 0.38).
+The more a head is turned, the more its cheeks and its jaw are misread, and otherwise: a photo turned by 45 degrees read as one from the
+front made a head worse than the mean face of people like it (-0.31 of what sets it apart; 0.27 as what it is), one turned by 30 told
+0.15 of it, 0.28 as what it is (2026-12-29). In between, a photo errs as the two kinds it lies between do (FaceFit.TURNS).
 All in metres on the head, in its own directions. No photo nor anybody's face comes out of here, only how a detector errs over all.
 
 <people>: looks.tscn's <name> for people.json. <photos.jsonl>: dump_landmarks.tscn's on Ava-256's photos, developed
-(../face_survey/ava/develop.py): *_front, *_left, *_right. <smiling.jsonl>: the same of the photos where they were asked for a smile.
+(../face_survey/ava/develop.py): *_front, *_left, *_right; <turned.jsonl>: *_left15, *_right15, *_left28, *_right28. <smiling.jsonl>: the same of the photos where they were asked for a smile.
 <corr.npz>: reader_marks.py's. <smile.npz>: ../face_survey/smile_learn.py's, or smile_seen.py's, which the game has.
 Then: pack_face_fit.tscn --misread=<misread.npz>.
 
@@ -47,6 +50,7 @@ SMILES = 0.3           # a photo smiles from this much of an ordinary smile on
 # Its errors count as this many times what they are here (their squares): few people taught them, each asked for the same smile. (On people
 # left out, both words together tell the most at 1.5: 0.268 of their relief, for 0.262 at 1 and 0.269, with less of the whole face, at 2.5.)
 OWN_SMILE = 1.5
+TURNED = 0.295         # how far the heads turned a little are turned (FaceFit.turn), in the middle
 EYES = (33, 133), (263, 362)  # the corners of each: smiles are told in distances between their middles
 
 
@@ -178,10 +182,16 @@ def learn(e, count, true, both_sides, middle=None):
     return usual, ways.reshape(WAYS, MARKS, 3), np.where(told, np.sqrt(left + FLOOR ** 2), 0.0)
 
 
+def at_turn(e, turn):
+    """The errors [e] of photos turned by [turn], as if all were by TURNED: what of them goes with it taken off."""
+    over = np.c_[np.ones(len(e)), turn - TURNED]
+    return e - np.tensordot(over[:, 1], np.linalg.lstsq(over, e.reshape(len(e), -1), rcond=None)[0][1].reshape(e.shape[1:]), 0)
+
+
 def main():
     global MIRROR
     MIRROR = np.r_[features.mark_mirror(), IRISES]
-    people, photos = sys.argv[1], read(sys.argv[2])
+    people, photos = sys.argv[1], [e for path in sys.argv[2].split(",") for e in read(path)]
     corr = np.load(sys.argv[3])
     sure = np.where(corr["valid"], corr["sureness"], 0).astype(float)
     with open(people + "_looks.json") as f:
@@ -200,7 +210,7 @@ def main():
         folder, name = os.path.split(e["path"])
         frame, camera = os.path.splitext(name)[0].split("_")
         who = os.path.basename(folder)
-        if camera in ("front", "left", "right"):
+        if camera.rstrip("0123456789") in ("front", "left", "right"):
             near = 1 / distance(folder, frame, camera)
             nears.setdefault((who, camera), []).append(near)
             jobs.append((*marks[names.index(who)], sure, np.array(e["points"]).reshape(-1, 3), near, *stood[who], (who, frame, camera)))
@@ -216,11 +226,16 @@ def main():
     print("photos of a face:")
     front = kind == "front"
     readings = [learn(off[front], count[front], true[front], True)]
-    print("turned aside (the nose to the picture's right; the others in a mirror):")
     side = (kind == "left") | (kind == "right")
-    mirrored = (turn[side] < 0)[:, None, None]
-    aside = [np.where(mirrored, x[side][:, MIRROR] * [-1, 1, 1], x[side]) for x in (off, true)]
-    readings.append(learn(aside[0], np.where(mirrored[..., 0], count[side][:, MIRROR], count[side]), aside[1], False))
+    turned_so = []
+    for name, own in (("turned aside", side), ("turned a little", ~side & ~front)):
+        print(name + " (the nose to the picture's right; the others in a mirror):")
+        mirrored = (turn[own] < 0)[:, None, None]
+        e, right = (np.where(mirrored, x[own][:, MIRROR] * [-1, 1, 1], x[own]) for x in (off, true))
+        if own is not side:
+            e, right = (at_turn(x, np.abs(turn[own])) for x in (e, right))
+        turned_so.append(learn(e, np.where(mirrored[..., 0], count[own][:, MIRROR], count[own]), right, False))
+    readings.append(turned_so[0])
     smiles = amounts.sum(1) > SMILES
     print("%d of the %d asked for a smile do smile (%.2f of an ordinary one):" % (
         smiles.sum(), len(smiles), np.median(amounts[smiles].sum(1))))
@@ -228,6 +243,7 @@ def main():
     seen = np.where(readings[0][2] > 0, seen, 0.0)  # (the same landmarks are told of a face, smiling or not)
     _, ways, unsure = learn(worn[smiles], seen[smiles], worn[smiles], True, (rest + rest[MIRROR] * [-1, 1, 1]) / 2)
     readings.append((readings[0][0], np.sqrt(OWN_SMILE) * ways, np.sqrt(OWN_SMILE) * unsure))
+    readings.append(turned_so[1])  # (in FaceFitData.Reading's order)
     usual, ways, unsure = (np.array(x).astype(np.float32) for x in zip(*readings))
     np.savez_compressed(sys.argv[6], usual=usual, ways=ways, unsure=unsure, mirror=MIRROR.astype(np.int32))
 

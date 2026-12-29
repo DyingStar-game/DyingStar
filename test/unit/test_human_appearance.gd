@@ -233,6 +233,8 @@ func test_colour_change_keeps_the_mesh() -> void:
 	assert_same(looks.body_mesh().mesh, mesh, "same shape: no new bake, no new mesh")
 	var look: Vector4 = looks.body_mesh().get_instance_shader_parameter(&"skin_look")
 	assert_almost_eq(look.x, b.skin_tone, 1e-6, "the skin tone is a per-avatar value")
+	# (its moles and freckles: elsewhere, and every character saved so far has them somewhere else)
+	assert_almost_eq(look.y, float(b.skin_seed % 997) / 997.0, 1e-6, "its marks are laid out as version 7 of a look laid them")
 
 
 func test_animator_follows_the_new_rests() -> void:

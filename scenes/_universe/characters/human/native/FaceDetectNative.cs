@@ -41,23 +41,27 @@ public partial class FaceDetectNative : RefCounted
     private InferenceSession _detector;
     private InferenceSession _mesh;
     private InferenceSession _segmenter;
-    private InferenceSession _traits;
-    private InferenceSession _shape;
-    private InferenceSession _lines;
+    /// <summary>Our own three, which weigh more than those and are wanted once a photo is chosen only: opened on a thread (OpenOthers), the
+    /// player's window opens meanwhile.</summary>
+    private Lazy<InferenceSession> _traits, _shape, _lines;
+    private volatile bool _broken;  // one of them did not open
     private float[] _anchors = Array.Empty<float>();
 
-    /// <summary>Loads the five models from a res:// folder (read as bytes: works from a packed export too).</summary>
+    /// <summary>Loads the models from a res:// folder (read as bytes: works from a packed export too).</summary>
     public bool Load(string folder)
     {
         try
         {
             var options = new SessionOptions { InterOpNumThreads = 1, IntraOpNumThreads = Math.Max(1, System.Environment.ProcessorCount / 2) };
-            _detector = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_detector.onnx"), options);
-            _mesh = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_landmarks.onnx"), options);
-            _segmenter = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/selfie_multiclass.onnx"), options);
-            _traits = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_traits.onnx"), options);
-            _shape = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_shape.onnx"), options);
-            _lines = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_lines.onnx"), options);
+            InferenceSession Open(string name) => new(FileAccess.GetFileAsBytes($"{folder}/{name}.onnx"), options);
+            Lazy<InferenceSession> Later(string name) =>
+                FileAccess.FileExists($"{folder}/{name}.onnx") ? new(() => Open(name)) : throw new System.IO.FileNotFoundException(name);
+            _detector = Open("face_detector");
+            _mesh = Open("face_landmarks");
+            _segmenter = Open("selfie_multiclass");
+            _traits = Later("face_traits");
+            _shape = Later("face_shape");
+            _lines = Later("face_lines");
             _anchors = Anchors();
             return true;
         }
@@ -68,7 +72,44 @@ public partial class FaceDetectNative : RefCounted
         }
     }
 
-    public bool IsLoaded() => _detector != null && _mesh != null && _segmenter != null && _traits != null && _shape != null && _lines != null;
+    /// <summary>Opens our own networks, which Load only looks for, or waits for whoever is opening them. Whether all of them are there.</summary>
+    public bool OpenOthers()
+    {
+        foreach (Lazy<InferenceSession> one in new[] { _traits, _lines, _shape })
+            Opened(one);
+        return IsLoaded();
+    }
+
+    /// <summary>Gives back what the networks hold, some 200 MB: this one is of no more use. None of them may be running or opening.</summary>
+    public void Close()
+    {
+        foreach (InferenceSession one in new[] { _detector, _mesh, _segmenter })
+            one?.Dispose();
+        foreach (Lazy<InferenceSession> one in new[] { _traits, _shape, _lines })
+            if (one is { IsValueCreated: true })
+                one.Value.Dispose();
+        _detector = _mesh = _segmenter = null;
+        _traits = _shape = _lines = null;
+    }
+
+    /// <summary>[later]'s network, waited for when it is not open yet; null when it does not open.</summary>
+    private InferenceSession Opened(Lazy<InferenceSession> later)
+    {
+        try
+        {
+            return later?.Value;
+        }
+        catch (Exception e)
+        {
+            _broken = true;
+            GD.PushWarning($"FaceDetectNative: a model does not open ({e.Message})");
+            return null;
+        }
+    }
+
+    /// <summary>Whether its networks are there, as far as is known: those of OpenOthers until one was seen not to open.</summary>
+    public bool IsLoaded() => !_broken && _detector != null && _mesh != null && _segmenter != null && _traits != null && _shape != null
+        && _lines != null;
 
     // --- images as float RGB ---------------------------------------------------------------------------
 
@@ -79,7 +120,7 @@ public partial class FaceDetectNative : RefCounted
 
         public static Rgb From(Image image)
         {
-            Image copy = (Image)image.Duplicate();
+            using Image copy = (Image)image.Duplicate();
             if (copy.IsCompressed())
                 copy.Decompress();
             copy.Convert(Image.Format.Rgb8);
@@ -429,33 +470,33 @@ public partial class FaceDetectNative : RefCounted
     public float[] Traits(Image image, Vector3[] points)
     {
         float[] faces = Framed(image, points, TraitsSize, 2.0, 1.8, 0.1);
-        return faces.Length == 0 || _traits == null ? Array.Empty<float>() : Read(_traits, faces, TraitsSize)[0];
+        InferenceSession traits = Opened(_traits);
+        return faces.Length == 0 || traits == null ? Array.Empty<float>() : Read(traits, faces, TraitsSize)[0];
     }
 
     /// <summary>
-    /// What the shape's network gives for the same face: "ways", how far it is from the mean one along each of the ways real heads differ
-    /// (PhotoShape has their order), then its mirror image's, end to end; and "sure", how surely it tells them, together (the inverse of
-    /// their errors' covariance). Empty without a face. Framed closer than for Traits: shape_crops.py; as large as the network was taught. It
-    /// is given where the landmarks lie on that picture, to look there.
+    /// What the shape's network gives for the same face, from its picture and from its mirror image, together: "ways", the weight of each of
+    /// the ways real heads differ, then of each smile (PhotoShape has their order), and "sure", how surely it tells them, together (the
+    /// inverse of their errors' covariance). Empty without a face. Framed closer than for Traits: shape_crops.py; as large as the network
+    /// was taught. It is given where the landmarks lie on that picture, to look there, and to tell how far the head is turned.
     /// </summary>
     public Godot.Collections.Dictionary Shape(Image image, Vector3[] points)
     {
-        if (_shape == null)
+        InferenceSession shape = Opened(_shape);
+        if (shape == null)
             return new Godot.Collections.Dictionary();
-        int side = _shape.InputMetadata["face"].Dimensions[2];
+        int side = shape.InputMetadata["face"].Dimensions[2];
         float[] faces = Framed(image, points, side, ShapeWide, ShapeTall, ShapeDown);
         if (faces.Length == 0)
             return new Godot.Collections.Dictionary();
         float[] places = Placed(points, SquareOf(points, ShapeWide, ShapeTall, ShapeDown));
-        using var results = _shape.Run(new[]
+        using var results = shape.Run(new[]
         {
             NamedOnnxValue.CreateFromTensor("face", new DenseTensor<float>(faces, new[] { 2, 3, side, side })),
             NamedOnnxValue.CreateFromTensor("points", new DenseTensor<float>(places, new[] { 2, points.Length, 2 })),
         });
-        var told = new Godot.Collections.Dictionary();
-        foreach (DisposableNamedOnnxValue one in results)
-            told[one.Name] = one.AsEnumerable<float>().ToArray();
-        return told;
+        Dictionary<string, float[]> told = results.ToDictionary(one => one.Name, one => one.AsEnumerable<float>().ToArray());
+        return new Godot.Collections.Dictionary { ["ways"] = FaceFitNative.Meant(told["says"], told["sure"]), ["sure"] = told["sure"] };
     }
 
     /// <summary>
@@ -465,7 +506,8 @@ public partial class FaceDetectNative : RefCounted
     /// </summary>
     public Godot.Collections.Dictionary Lines(Image image, Vector3[] points)
     {
-        if (_lines == null || image == null || image.IsEmpty() || points == null || points.Length <= IrisR)
+        InferenceSession lines = Opened(_lines);
+        if (lines == null || image == null || image.IsEmpty() || points == null || points.Length <= IrisR)
             return new Godot.Collections.Dictionary();
         Rgb rgb = Rgb.From(image);
         Vector3 eyes = (points[IrisL] + points[IrisR]) / 2f, chin = (points[ChinMarks[0]] + points[ChinMarks[1]] + points[ChinMarks[2]]) / 3f;
@@ -474,7 +516,7 @@ public partial class FaceDetectNative : RefCounted
         float[] pair = Upright(rgb, points, eyes, EyesWide, EyesHigh, EyesAt, EyesPerMm);
         if (face.Length == 0)
             return new Godot.Collections.Dictionary();
-        using var results = _lines.Run(new[]
+        using var results = lines.Run(new[]
         {
             NamedOnnxValue.CreateFromTensor("face", new DenseTensor<float>(face, new[] { 2, 3, FaceHigh, FaceWide })),
             NamedOnnxValue.CreateFromTensor("chin", new DenseTensor<float>(under, new[] { 2, 3, ChinHigh, ChinWide })),

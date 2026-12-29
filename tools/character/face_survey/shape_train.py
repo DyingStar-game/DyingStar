@@ -346,7 +346,7 @@ def judged(net, drawn, people, metric, among=None):
     out = {}
     if people is not None:
         who = np.arange(len(people["who"])) if among is None else among
-        some = {name: people[name][who] for name in ("who", "camera", "smiling", "shape", "usual", "male")}
+        some = {name: people[name][who] for name in ("who", "camera", "turn", "smiling", "shape", "usual", "male")}
         told = [read(net, torch.from_numpy(people["pictures"][i]).to(DEVICE).float().permute(0, 3, 1, 2) / 255,
                      torch.from_numpy(people["points"][i]).to(DEVICE)) for i in parts_of(who)]
         told = np.concatenate(told)
@@ -354,8 +354,7 @@ def judged(net, drawn, people, metric, among=None):
         for name, k in (("front", front & ~some["smiling"]), ("aside", ~front), ("smiling", some["smiling"])):
             t, r = (over_their_sex(whose[k] - some["usual"][k], some["male"][k]) for whose in (told, some["shape"]))
             worth("Ava's people, %s" % name, t, r, metric)
-        out = {"who": some["who"], "camera": some["camera"], "smiling": some["smiling"], "told": told, "true": some["shape"],
-               "usual": some["usual"]}
+        out = {**{name: some[name] for name in ("who", "camera", "turn", "smiling", "usual")}, "told": told, "true": some["shape"]}
     return out
 
 

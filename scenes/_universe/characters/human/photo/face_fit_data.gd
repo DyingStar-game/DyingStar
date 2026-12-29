@@ -13,8 +13,9 @@ const LANDMARKS: int = 478
 ## The smiles of [member smiles]: an ordinary one, and what showing the teeth adds to it.
 const SMILES: Array[String] = ["Smile_Shut", "Smile_Teeth"]
 ## What is read, each with errors of its own: a photo of a face; one turned aside, the nose to the picture's right (the errors of one turned
-## the other way are its mirror's); one of a face that smiles (everyone has a smile of their own, which [member smiles] cannot be).
-enum Reading { PHOTO, ASIDE, SMILING }
+## the other way are its mirror's); one of a face that smiles (everyone has a smile of their own, which [member smiles] cannot be); one
+## turned a little, the same way (FaceFit.TURNS).
+enum Reading { PHOTO, ASIDE, SMILING, TURNED }
 ## The ways a reading errs from one photo to the next that are told.
 const WAYS: int = 40
 

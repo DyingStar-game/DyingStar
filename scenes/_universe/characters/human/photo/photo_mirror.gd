@@ -304,8 +304,8 @@ func _judge_shade(seen: Dictionary, picture: Image) -> void:
 
 
 ## [param share] of the way from the lean [param a] to [param b].
-static func _between(a: Dictionary, b: Dictionary, share: float) -> Dictionary:
-	var from: PackedVector3Array = a["drawn"] if a.has("drawn") else FaceFitData.load_shared().usual_of(FaceFitData.Reading.PHOTO)
+func _between(a: Dictionary, b: Dictionary, share: float) -> Dictionary:
+	var from: PackedVector3Array = a["drawn"] if a.has("drawn") else FaceFit.usually_off(_photo["front"])
 	var out: Dictionary = b.duplicate()
 	var drawn: PackedVector3Array = b["drawn"].duplicate()
 	for i in drawn.size():
@@ -320,7 +320,7 @@ static func _between(a: Dictionary, b: Dictionary, share: float) -> Dictionary:
 func gap_of(seen: Dictionary, picture: Image, from: Dictionary) -> float:
 	var shown: PackedVector2Array = _on_photo(seen, picture, from)
 	var wanted: PackedVector2Array = _wanted(from)
-	var weights: PackedFloat32Array = FaceFit.landmark_weights()
+	var weights: PackedFloat32Array = FaceFit.landmark_weights(_photo["front"])
 	for i in FaceFit.FACE_OVAL:
 		weights[i] = 0.0
 	var way: Transform2D = _nearest_way(shown, wanted, weights)
@@ -419,7 +419,7 @@ func _wanted(from: Dictionary) -> PackedVector2Array:
 ## where it is read to stand, and taken for its lids' own it closed them.
 func lean(seen: Dictionary, picture: Image, from: Dictionary) -> Dictionary:
 	var shown: PackedVector2Array = _on_photo(seen, picture, from)
-	var weights: PackedFloat32Array = FaceFit.landmark_weights()
+	var weights: PackedFloat32Array = FaceFit.landmark_weights(_photo["front"])
 	for i: int in FaceFit.FACE_OVAL + FaceFit.REST_MARKS:
 		weights[i] = 0.0
 	shown = _nearest_way(shown, _wanted(from), weights) * shown

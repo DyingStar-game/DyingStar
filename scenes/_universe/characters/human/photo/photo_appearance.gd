@@ -258,7 +258,7 @@ static func beard_over_skin(image: Image, points: PackedVector3Array, zones: Arr
 			continue
 		var hairs: Array[Vector3] = []
 		for at: Vector2 in _beard_points(points, zone):
-			var around: Array[Vector3] = _patch(img, null, at, maxf(BEARD_POINT * iod, 0.5), CLASS_FACE_SKIN)
+			var around: Array[Vector3] = _patch(img, null, at, maxf(BEARD_POINT * iod, 1.0), CLASS_FACE_SKIN)  # (a smaller disc has no pixel)
 			if not around.is_empty():
 				hairs.append(_mean(around) / over)
 		if hairs.is_empty():

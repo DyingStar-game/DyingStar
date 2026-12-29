@@ -3,7 +3,7 @@ its zips: per identity two neutral frames (EXP_neutral_peak), seen by the camera
 the two nearest +-45 degrees at eye level, as PNG, with the frames' registered meshes (PLY, head frame, mm), head
 poses and the cameras' calibration (K scaled to the images).
 
-    python3 -I fetch.py ~/datasets/ava256/data --ids <ava-256 clone>/256_ids.csv [--count N] [--threads 8] [--profiles]
+    python3 -I fetch.py ~/datasets/ava256/data --ids <ava-256 clone>/256_ids.csv [--count N] [--threads 8] [--profiles | --between]
 About 2.4 MB and 10 s an identity (626 MB for the 256), not the 4 TB package.
 
 --smiles: instead, and in a folder of their own (~/datasets/ava256/smiles), the front photos alone of the same people as they smile, for
@@ -25,6 +25,8 @@ SCALE = 0.25  # the 4TB package's images are a quarter of the calibration's reso
 TARGETS = {"front": 0.0, "left": -45.0, "right": 45.0}
 # --profiles: the views a profile photo is taken from, 75 (a phone's "profile", NoW's) to 90 degrees.
 PROFILES = {"left75": -75.0, "left90": -92.0, "right75": 75.0, "right90": 92.0}
+# --between: a head turned a little, as on many photos: two views of the first frame, by turns to either side from one identity to the next.
+BETWEEN = ({"left15": -15.0, "right28": 28.0}, {"right15": 15.0, "left28": -28.0})
 # --smiles: the segment, the share of it where people smile, how many frames of that.
 SMILES = ("EXP_cheek002", 0.55, 0.98, 8)
 
@@ -44,8 +46,8 @@ def angles(cam, pose):
     return yaw, pitch
 
 
-def add_views(dest, targets):
-    """Fetch more views of an identity already fetched (the same frames), added to its meta.json."""
+def add_views(dest, targets, count=2):
+    """Fetch more views of an identity already fetched (the first [count] of its frames), added to its meta.json."""
     meta = json.load(open(os.path.join(dest, "meta.json")))
     want = {n: a for n, a in targets.items() if n not in meta["cameras"]}
     if not want:
@@ -64,7 +66,7 @@ def add_views(dest, targets):
                 best = (score, cam["cameraId"], yaw, pitch)
         taken.add(best[1])
         views[name] = best
-    meta["cameras"].update(_images(base, cal, views, meta["frames"], dest))
+    meta["cameras"].update(_images(base, cal, views, meta["frames"][:count], dest))
     json.dump(meta, open(os.path.join(dest, "meta.json"), "w"), indent=1)
     return " ".join(f"{n} {v[2]:+.0f}/{v[3]:+.0f}" for n, v in views.items())
 
@@ -122,11 +124,12 @@ def fetch_smile_meshes(sid, frames, out):
     return sid, f"{len(missing)} meshes"
 
 
-def fetch(row, out, profiles=False):
+def fetch(row, out, more=None):
+    """[more]: the views to add to an identity already fetched, and on how many of its frames."""
     folder = f"{row['mcd']}--{row['mct']}--{row['sid']}"
     dest = os.path.join(out, row["sid"])
     if os.path.exists(os.path.join(dest, "meta.json")):
-        return row["sid"], add_views(dest, PROFILES) if profiles else "done"
+        return row["sid"], add_views(dest, *more) if more else "done"
     base = BASE + folder + "/decoder/"
     frames = [l.split(",") for l in get(base + "frame_list.csv").decode().splitlines()[1:]]
     neutral = [f for s, f in frames if s == "EXP_neutral_peak"] or [f for s, f in frames if s == "EXP_eye_neutral"]
@@ -162,6 +165,7 @@ def main():
     ap.add_argument("--count", type=int, default=256)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--profiles", action="store_true", help="also fetch the profile views (PROFILES), adding them to identities already fetched")
+    ap.add_argument("--between", action="store_true", help="also fetch heads turned a little (BETWEEN), adding them to identities already fetched")
     ap.add_argument("--smiles", action="store_true", help="fetch the front photos of the same people smiling (SMILES), alone")
     ap.add_argument("--smile-meshes", help="fetch the registered meshes of the smiles that this file names")
     ap.add_argument("--ids", required=True, help="256_ids.csv of github.com/facebookresearch/ava-256")
@@ -181,7 +185,8 @@ def main():
             if args.smile_meshes:
                 sid, note = fetch_smile_meshes(row["sid"], sorted(named[row["sid"]]), args.out)
             else:
-                sid, note = fetch_smiles(row, args.out) if args.smiles else fetch(row, args.out, args.profiles)
+                more = (PROFILES, 2) if args.profiles else (BETWEEN[rows.index(row) % 2], 1) if args.between else None
+                sid, note = fetch_smiles(row, args.out) if args.smiles else fetch(row, args.out, more)
         except Exception as e:  # one identity's failure must not stop the rest
             sid, note = row["sid"], f"FAILED {e!r}"
         with lock:

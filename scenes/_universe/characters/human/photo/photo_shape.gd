@@ -13,6 +13,11 @@ extends RefCounted
 ## (FaceFitData.SMILES), and how surely: FaceFit weighs its word against the landmarks'. Both together tell 0.38 of that relief
 ## (2026-12-28); the larger network's own word, 0.44: the rest does not show from the front.
 ##
+## A photo from the side shows a face otherwise: the network's word on it is taken for what it is worth there (shape_sure.py: from the
+## front, turned a little, turned aside), or a head turned by 45 degrees came out further from the true one than the mean face (2026-12-29).
+## So taken, a photo from either side with the front one tells 0.43 of what sets a whole head apart, for 0.35 of the front one alone and
+## 0.37 with no more than their landmarks (119 people of Ava-256's).
+##
 ## A smile is told with the shape for it to be taken off it (tools/character/face_survey/smile_seen.py). Taken for a shape, it widened the
 ## mouth and the nose of whoever smiled by as much as sets two people apart, and thinned their lips (2026-12-27).
 
@@ -25,26 +30,13 @@ const KIN_DOUBT: float = 0.1
 
 ## The face of [param detection] (FaceDetectNative.Detect's) on [param image]: { "ways": how much it has of each of those keys, then of each
 ## smile (weights), "sure": how surely that is told, all together (the inverse of the errors' covariance) }; {} without a face or
-## the network.
+## the network, or for another network's numbers.
 static func read(image: Image, detection: Dictionary, detector: Object) -> Dictionary:
 	if detector == null or image == null or not detection.get("found", false) or not detector.has_method("Shape"):
 		return {}
-	return of_outputs(detector.call("Shape", image, detection["points"]))
-
-
-## read()'s, of the network's [param outputs]: its "ways" for a photo and for its mirror image, end to end, on which what makes a face
-## uneven is the other way round; {} for none.
-static func of_outputs(outputs: Dictionary) -> Dictionary:
-	var both: PackedFloat32Array = outputs.get("ways", PackedFloat32Array())
-	var law: PackedStringArray = FacePopulation.keys().slice(1)
-	var each: int = law.size() + FaceFitData.SMILES.size()
-	if law.is_empty() or both.size() != each * 2:
-		return {}
-	var ways := PackedFloat32Array()
-	for k in each:
-		var uneven: bool = k < law.size() and law[k].begins_with(FacePopulation.UNEVEN)
-		ways.append(0.5 * (both[k] + (-both[each + k] if uneven else both[each + k])))
-	return {"ways": ways, "sure": outputs["sure"]}
+	var told: Dictionary = detector.call("Shape", image, detection["points"])
+	var ways: PackedFloat32Array = told.get("ways", PackedFloat32Array())
+	return told if ways.size() == FacePopulation.keys().size() - 1 + FaceFitData.SMILES.size() else {}
 
 
 ## How much the face of [param shown] (read()'s) smiles: 1 as an ordinary smile does, 0 at rest or for {}.
@@ -54,21 +46,6 @@ static func smile(shown: Dictionary) -> float:
 	for k in range(maxi(0, ways.size() - FaceFitData.SMILES.size()), ways.size()):
 		out += maxf(0.0, ways[k])
 	return out
-
-
-## What several photos of one face say ([param reads]: read()'s of each, the {} ones left out): their mean, no surer than one of them is,
-## since what misleads the network about somebody does so on all their photos.
-static func together(reads: Array[Dictionary]) -> Dictionary:
-	var told: Array[Dictionary] = reads.filter(func(one: Dictionary) -> bool: return not one.is_empty())
-	if told.is_empty():
-		return {}
-	var ways: PackedFloat32Array = (told[0]["ways"] as PackedFloat32Array).duplicate()
-	for one in told.slice(1):
-		for k in ways.size():
-			ways[k] += one["ways"][k]
-	for k in ways.size():
-		ways[k] /= told.size()
-	return {"ways": ways, "sure": told[0]["sure"]}
 
 
 ## The odds of the seven origins of whom [param traits] tell (PhotoTraits.read()'s, its "groups"), once the shape of their face is weighed

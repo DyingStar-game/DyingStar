@@ -118,6 +118,7 @@ const CHIN_CLEFT: String = "Chin_ChinCleft"
 ## How unevenly faces move, from one person to the next (standard deviations of lopsided()).
 const LOPSIDED_MOUTH: float = 0.1
 const LOPSIDED_BROWS: float = 0.12
+const LOPSIDED_MOST := Vector2(0.25, 0.3)
 ## Expression lines with age: none before WRINKLES_FROM_YEARS, full at WRINKLES_FULL_AT_YEARS, straight between.
 ## Measured on 4 073 adult faces of FFHQ without make-up (forehead lines and crow's feet, face_survey
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
@@ -609,7 +610,7 @@ func lopsided() -> Vector2:
 static func lopsided_of(skin: int) -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([skin, "lopsided"])
-	return Vector2(clampf(rng.randfn(0.0, LOPSIDED_MOUTH), -0.25, 0.25), clampf(rng.randfn(0.0, LOPSIDED_BROWS), -0.3, 0.3))
+	return Vector2(rng.randfn(0.0, LOPSIDED_MOUTH), rng.randfn(0.0, LOPSIDED_BROWS)).clamp(-LOPSIDED_MOST, LOPSIDED_MOST)
 
 
 ## The weight a face or body slider gives its shape key now; 0 when it was not touched.

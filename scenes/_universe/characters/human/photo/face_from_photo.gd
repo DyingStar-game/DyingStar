@@ -30,35 +30,63 @@ const EYES_OUT: Array[int] = [33, 263]
 const CORNERS: Array[int] = [61, 291]
 
 static var _detector: Object = null
+static var _holders: int = 0  # hold()'s, less let_go()'s
+static var _stays: bool = false  # it was asked for with nobody holding it (a tool, a test): kept for good
+static var _mutex := Mutex.new()
 
 
 ## The face detector (C#, ONNX Runtime), or null when the C# assembly or the native library is missing (the
-## feature is then off).
+## feature is then off). Its larger models open on a thread meanwhile.
 static func detector() -> Object:
 	if _detector == null:
-		var script: Script = NativeScript.load_usable(DETECTOR_PATH, ["Load", "Detect", "Traits", "Shape", "Lines", "Cells"])
+		var script: Script = NativeScript.load_usable(DETECTOR_PATH, ["Load", "Detect", "Traits", "Shape", "Lines", "Cells", "HairFlow",
+				"OpenOthers", "Close"])
 		if script != null:
 			var made: Object = script.new()
 			if made.call("Load", MODELS):
 				_detector = made
+				_stays = _holders == 0
+				hold()
+				if PerfTasks.start_lasting_thread("creator:photo_models", func() -> void:
+						made.call("OpenOthers")
+						let_go(), [false]) == null:
+					let_go()
 	return _detector
+
+
+## Keeps the models of detector(), some 200 MB, until let_go(): they are given back once nobody holds them any more. Any thread.
+static func hold() -> void:
+	_mutex.lock()
+	_holders += 1
+	_mutex.unlock()
+
+
+static func let_go() -> void:
+	_mutex.lock()
+	_holders -= 1
+	var left: Object = _detector if _holders == 0 and not _stays else null
+	if left != null:
+		_detector = null
+	_mutex.unlock()
+	if left != null:
+		left.call("Close")
 
 
 ## Whether a photo can make a character here: its C# and its models are there. On the main thread: what bakes a skin is loaded there, for
 ## the thread a photo is read on to find it (PhotoSeed).
 static func available() -> bool:
 	ComplexionMaps.adopt_native()
-	return detector() != null and FaceFit.native() != null and FaceFitData.load_shared() != null
+	return detector() != null and detector().call("IsLoaded") and FaceFit.native() != null and FaceFitData.load_shared() != null
 
 
-## The face's shape from the [param front] photo's landmarks, the [param sides]' and what the pictures show of it ([param shown]:
-## PhotoShape's, {} for none) over [param base]: FaceFit.fit()'s, and "near": 1 over the metres the front one was taken from; {} without
-## the solver. Before its bridge (_face_of()).
+## The face's shape from the [param front] photo's landmarks, the [param sides]' and what the pictures show of it ([param shown] the front
+## one's, PhotoShape's, {} for none; [param besides] the others') over [param base]: FaceFit.fit()'s, and "near": 1 over the metres the
+## front one was taken from; {} without the solver. Before its bridge (_face_of()).
 static func shape_of(base: CharacterAppearance, front: PackedVector3Array, sides: Array[PackedVector3Array] = [],
-		shown: Dictionary = {}) -> Dictionary:
+		shown: Dictionary = {}, besides: Array[Dictionary] = []) -> Dictionary:
 	var views: Array[PackedVector3Array] = [front]
 	views.append_array(sides)
-	var out: Dictionary = FaceFit.fit(base, views, PackedFloat32Array(), shown)
+	var out: Dictionary = FaceFit.fit(base, views, PackedFloat32Array(), shown, besides)
 	if not out.is_empty():
 		out["near"] = out["nears"][0]
 	return out
@@ -91,8 +119,8 @@ static func read(image: Image, role: FacePhotoCheck.Role, segment: bool = true) 
 ## or those the player says ([param said]: PhotoTraits.told's): see() them, then build() of what they show. Returns { "look":
 ## CharacterAppearance (null when the front photo shows no face), "problems": per photo its Array[FacePhotoCheck.Problem] (the
 ## front's with its expression once fitted), "profile_problems": the profile's, "traits": PhotoTraits.read's as told, "weights":
-## FaceFit's, "profile": FaceFit.fit_profile's, "landmarks": the front photo's 478 (FaceDetectNative "points": what FaceFit.placed sets
-## the look's own against), "seen": see()'s, for PhotoMirror }.
+## FaceFit's, "near": 1 over the metres the front one was taken from, "profile": FaceFit.fit_profile's, "landmarks": the front photo's 478,
+## its eyes on the camera (see(); what FaceFit.placed sets the look's own against), "seen": see()'s, for PhotoMirror }.
 static func make(photos: Array[Image], profile: Image = null, said: Dictionary = {}) -> Dictionary:
 	var seen: Dictionary = see(photos, profile, said)
 	var out: Dictionary = {"look": null, "problems": seen["problems"], "weights": {}, "profile_problems": seen["profile_problems"]}
@@ -105,7 +133,7 @@ static func make(photos: Array[Image], profile: Image = null, said: Dictionary =
 	(out["problems"] as Array)[0] = FacePhotoCheck.problems(seen["reads"][0]["check"], FacePhotoCheck.Role.FRONT, built["expression"])
 	out["landmarks"] = seen["front"]
 	out["seen"] = seen
-	for key: String in ["look", "weights", "read", "profile", "rival"]:
+	for key: String in ["look", "weights", "read", "profile", "near", "rival"]:
 		if built.has(key):
 			out[key] = built[key]
 	return out
@@ -134,14 +162,14 @@ static func uneven_smile(front: PackedVector3Array, face: Dictionary) -> float:
 	var up: Vector2 = (ours[EYES_OUT[1]] - ours[EYES_OUT[0]]).normalized().orthogonal()
 	var off := func(mark: int) -> float: return (Vector2(front[mark].x, front[mark].y) - ours[mark]).dot(up)
 	var higher: float = (off.call(CORNERS[1]) - off.call(CORNERS[0])) / float(stood["scale"])
-	return higher / (2.0 * FaceFit.SMILE_LIFTS * smile)
+	return clampf(higher / (2.0 * FaceFit.SMILE_LIFTS * smile), -CharacterAppearance.LOPSIDED_MOST.x, CharacterAppearance.LOPSIDED_MOST.x)
 
 
 ## Everything the photos show (make()'s arguments): { "problems", "profile_problems" } and, when the front one shows a face,
 ## "reads": read()'s of each, "used": the places in [param photos] of those that serve, "photos", "front": its landmarks, their eyes on
-## the camera (PhotoGaze),
-## "sides": theirs, "shape": what they all show of the face's (PhotoShape.together()'s), "traits", "base": the new character they
-## are the character of (PhotoTraits.blank), "beard": _beard_of()'s and its looks "over" the skin (PhotoAppearance.beard_over_skin),
+## the camera (PhotoGaze), "sides": theirs, "shape": what the front one shows of the face's (PhotoShape.read()'s), "besides": what the
+## sides do, "traits", "base": the new character they are the character of (PhotoTraits.blank), "beard": _beard_of()'s and its looks
+## "over" the skin (PhotoAppearance.beard_over_skin),
 ## "colours": PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "lines": PhotoLines.read's (its "glasses" in the traits too),
 ## "bridge": the profile's outline }.
 static func see(photos: Array[Image], profile: Image = null, said: Dictionary = {}) -> Dictionary:
@@ -154,18 +182,16 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 		problems.append(r["problems"])
 	var profile_read: Dictionary = read(profile, FacePhotoCheck.Role.PROFILE) if profile != null else {}
 	var out: Dictionary = {"problems": problems, "profile_problems": profile_read.get("problems", [])}
-	if photos.is_empty() or not reads[0]["detection"].get("found", false) or not available():
+	if photos.is_empty() or not reads[0]["detection"].get("found", false) or not detector().call("OpenOthers") or not available():
 		return out
 	var used: Array[int] = []
 	var sides: Array[PackedVector3Array] = []
-	var shapes: Array[Dictionary] = []
 	for i in reads.size():
 		var side_problems: Array = reads[i]["problems"]
 		var usable: bool = i == 0 or not (side_problems.has(FacePhotoCheck.Problem.NOT_TURNED) or side_problems.has(
 				FacePhotoCheck.Problem.TOO_TURNED))
 		if reads[i]["detection"].get("found", false) and usable:
 			used.append(i)
-			shapes.append(PhotoShape.read(photos[i], reads[i]["detection"], detector()))
 			if i != 0:
 				sides.append(reads[i]["detection"]["points"])
 	var front: Dictionary = reads[0]["detection"]
@@ -173,7 +199,13 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 	out["reads"] = reads
 	out["used"] = used
 	out["sides"] = sides
-	out["shape"] = PhotoShape.together(shapes)
+	out["shape"] = PhotoShape.read(photos[0], front, detector())
+	var besides: Array[Dictionary] = []
+	for i in used.slice(1):
+		var shows: Dictionary = PhotoShape.read(photos[i], reads[i]["detection"], detector())
+		if not shows.is_empty():
+			besides.append(shows)
+	out["besides"] = besides
 	out["traits"] = PhotoTraits.told(reads[0]["traits"], said)
 	out["lines"] = reads[0]["lines"]
 	out["traits"]["glasses"] = (out["lines"] as Dictionary).get("glasses", 0.0)
@@ -203,7 +235,7 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 static func _face_of(seen: Dictionary) -> Dictionary:
 	if seen.has("face"):
 		return seen["face"]
-	var face: Dictionary = shape_of(seen["base"], seen["front"], seen["sides"], seen["shape"])
+	var face: Dictionary = shape_of(seen["base"], seen["front"], seen["sides"], seen["shape"], seen["besides"])
 	if face.is_empty():
 		return {}
 	# The bridge, which only a profile shows (on NoW's real profiles the nose 1.45 -> 1.37 mm).

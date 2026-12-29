@@ -5,6 +5,8 @@ extends GutTest
 const SAMPLE_V1: String = "res://test/data/character/v1.json"
 ## Version 2 (garments): the same character as v1.json, written again by the game once garments came.
 const SAMPLE_V2: String = "res://test/data/character/v2.json"
+## Version 3 (two hues for the skin), written so again.
+const SAMPLE_V3: String = "res://test/data/character/v3.json"
 ## The look test/data/character/v1.json was written from (CharacterAppearance.random(6)), as its replicated string
 ## (version 6: its outfit, male_casual01, at byte 29).
 const SAMPLE_V1_LOOK: String = "BuI4mwAAAADdAAAAAAAAAGl7mwAM5yYA_woAAf8AAChSL0l4gVUlJItRAB8FAhgA___Jh2SZ_wA1COcJ5A0UDy8QExEYFOsZ" \
@@ -47,6 +49,14 @@ func test_the_frozen_version_2_document_still_reads() -> void:
 	var back: Dictionary = CharacterDocument.from_document(JSON.parse_string(FileAccess.get_file_as_string(SAMPLE_V2)))
 	assert_eq(back["error"], "")
 	assert_eq(back["from"], 2)
+	assert_eq(back["warnings"], [])
+	assert_eq((back["look"] as CharacterAppearance).encode(), CharacterAppearance.decode(SAMPLE_V1_LOOK).encode())
+
+
+func test_the_frozen_version_3_document_still_reads() -> void:
+	var back: Dictionary = CharacterDocument.from_document(JSON.parse_string(FileAccess.get_file_as_string(SAMPLE_V3)))
+	assert_eq(back["error"], "")
+	assert_eq(back["from"], 3)
 	assert_eq(back["warnings"], [])
 	assert_eq((back["look"] as CharacterAppearance).encode(), CharacterAppearance.decode(SAMPLE_V1_LOOK).encode())
 
@@ -201,12 +211,22 @@ func test_a_document_of_one_slider_for_the_skins_hue_keeps_its_colour() -> void:
 	assert_almost_eq(float(doc["skin"]["rose"]), look.skin_rose, 0.003)
 	(doc["skin"] as Dictionary).erase("rose")
 	doc["skin"]["warmth"] = 0.9
+	doc["version"] = 2
 	var before: CharacterAppearance = CharacterDocument.from_document(doc)["look"]
 	var as_it_was := CharacterAppearance.new()
 	as_it_was.wear_warmth_before(0.9)
 	as_it_was.canonicalise()
 	assert_eq(Vector2(before.skin_rose, before.skin_warmth), Vector2(as_it_was.skin_rose, as_it_was.skin_warmth))
 	assert_lt(before.skin_warmth, 0.9, "the slider goes further than it did")
+	assert_eq(doc["skin"]["warmth"], 0.9, "the document given is left as it was")
+	# Those of its last days had both already, under its number.
+	doc["skin"]["rose"] = 0.3
+	var both: CharacterAppearance = CharacterDocument.from_document(doc)["look"]
+	assert_almost_eq(both.skin_warmth, 0.9, 0.003)
+	assert_almost_eq(both.skin_rose, 0.3, 0.003)
+	for skin: Variant in [{}, {"warmth": "?"}, "?"]:
+		doc["skin"] = skin
+		assert_eq(CharacterDocument.from_document(doc)["error"], "", "whatever it holds")
 
 
 func test_missing_fields_take_their_defaults() -> void:

@@ -30,7 +30,7 @@ const TEXT: Dictionary = {
 const MIN_FACE_HEIGHT: float = 150.0
 ## A front photo's largest FaceFit.turn() (about 13 degrees of yaw): turned more, it hides a side of the face.
 const MAX_FRONT_TURN: float = 0.2
-## The face skin's mean luminance (0..1, sRGB) bounds, and the share of clipped pixels allowed.
+## The face skin's mean luminance (0..1, sRGB) bounds, and the share of burnt pixels, or of black ones, allowed.
 const MIN_BRIGHTNESS: float = 0.18
 const MAX_BRIGHTNESS: float = 0.85
 const MAX_CLIPPED: float = 0.08
@@ -99,17 +99,19 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 		luma[i] = (0.2126 * data[i * 3] + 0.7152 * data[i * 3 + 1] + 0.0722 * data[i * 3 + 2]) / 255.0
 	# Brightness and clipping over the face's middle (the landmarks' box holds some background on a side photo).
 	var total := 0.0
-	var clipped := 0
+	var burnt := 0
+	var black := 0
 	var count := 0
 	for y in range(h / 4, h * 3 / 4):
 		for x in range(w / 4, w * 3 / 4):
 			var v: float = luma[y * w + x]
 			total += v
 			count += 1
-			if v > 0.98 or v < 0.02:
-				clipped += 1
+			burnt += 1 if v > 0.98 else 0
+			black += 1 if v < 0.02 else 0
 	out["brightness"] = total / maxi(count, 1)
-	out["clipped"] = float(clipped) / maxi(count, 1)
+	out["burnt"] = float(burnt) / maxi(count, 1)
+	out["black"] = float(black) / maxi(count, 1)
 	# Sharpness: the Laplacian's deviation over the luminance's (blur lowers the first, not the second).
 	var lap_sum := 0.0
 	var lap_sq := 0.0
@@ -187,9 +189,9 @@ static func problems(measures: Dictionary, role: Role, expressions: Dictionary =
 		out.append(Problem.TOO_TURNED)
 	if measures.has("brightness"):
 		var b: float = measures["brightness"]
-		if b < MIN_BRIGHTNESS:
+		if b < MIN_BRIGHTNESS or float(measures["black"]) > MAX_CLIPPED:
 			out.append(Problem.TOO_DARK)
-		elif b > MAX_BRIGHTNESS or float(measures["clipped"]) > MAX_CLIPPED:
+		elif b > MAX_BRIGHTNESS or float(measures["burnt"]) > MAX_CLIPPED:
 			out.append(Problem.TOO_BRIGHT)
 		if float(measures["sharpness"]) < MIN_SHARPNESS:
 			out.append(Problem.BLURRY)

@@ -57,8 +57,9 @@ public partial class HairPortraitNative : RefCounted
     /// at least (rad), is eased (Relax), so many times over.</summary>
     private const double SharpTurn = 3.0, SharpLeast = 0.12;
     private const int RelaxPasses = 16;
-    /// <summary>How far a lock's middle stands over its edges (m): the shader's lock_relief.</summary>
-    private const double LockRelief = 0.003;
+    /// <summary>How far a lock's middle stands over its edges (m), and that of tied hair: the shader's lock_relief (HairPortrait.
+    /// TIED_RELIEF).</summary>
+    private const double LockRelief = 0.003, TiedRelief = 0.002;
     /// <summary>Hair of a few millimetres stands by itself, hair by hair: this much of the others' width, in no wisp nor lock (in
     /// tufts, clipped sides were a black fur), and the lengths (m) over which it becomes like theirs.</summary>
     private const double ShortWidth = 0.5, ShortFrom = 0.010, ShortTo = 0.022;
@@ -336,8 +337,9 @@ public partial class HairPortraitNative : RefCounted
             }
         }
         var all = new Godot.Collections.Array { bytes, samples, guides, table, made };
-        all.AddRange(HairCover.Of(table, HairTexels * 4, hairs, bytes, samples, knobs[HairWidth], LockRelief, own, centre, skull));
-        all[3] = InLayers(table, HairTexels * 4, hairs, bytes, samples, LockRelief);
+        double relief = knobs[Tied] > 0.5 ? TiedRelief : LockRelief;
+        all.AddRange(HairCover.Of(table, HairTexels * 4, hairs, bytes, samples, knobs[HairWidth], relief, own, centre, skull));
+        all[3] = InLayers(table, HairTexels * 4, hairs, bytes, samples, relief);
         return all;
     }
 

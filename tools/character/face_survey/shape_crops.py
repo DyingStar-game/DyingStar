@@ -2,7 +2,8 @@
 """Real faces for the network that reads a face's shape (shape_train.py), cut as the game cuts one for it (FaceDetectNative.Shape):
 the face alone, its eyes level.
 
-    .venv/bin/python shape_crops.py <look_crops.py's labels.npz> <Ava-256's landmarks.jsonl>[,<smiling>] <out dir> [<left out.txt>]
+    .venv/bin/python shape_crops.py <look_crops.py's labels.npz> <Ava-256's landmarks.jsonl>[,<smiling>[,<turned>]] <out dir>
+        [<left out.txt>]
     .venv/bin/python shape_crops.py --drawn <look_views.tscn's folder> <face_landmarker.task>
 
 photos.npy, photos.npz   FFHQ's (N x SIZE x SIZE x 3 bytes; "male", "years"), whose shape nobody knows: every adult alone on theirs, but
@@ -12,13 +13,14 @@ relief/views.tsv         the squares of them ../real_heads/david.py is to read, 
 marks.f32                who each of them shows and its landmarks, for shape_marks.tscn to tell what they say of its shape
 people.npy, people.npz   Ava-256's 256 people from the front and aside, whose heads were captured: "who", "camera", "turn", and how much
                          of each of face_population.json's keys theirs has ("face": ../real_heads/keys.py) and the mean one of people
-                         like them ("usual"); then, "smiling", from the front as they smile; people.points.npy, their landmarks
+                         like them ("usual"); then, "smiling", from the front as they smile; then turned a little; people.points.npy,
+                         their landmarks
 people.f32               as marks.f32, those photos of theirs from the front, numbered by their place in people.npy
 relief_people/views.tsv  as relief/views.tsv, of people.npy's photos
 
-<landmarks.jsonl>, <smiling>: dump_landmarks.tscn's on Ava's photos (../real_heads/README.md, 10.), at rest and smiling (ava/fetch.py,
---smiles), developed (ava/develop.py): as they come they are dark and greenish, like no photo of a player's. All of it stays beside the
-photos (~/datasets).
+<landmarks.jsonl>, <smiling>, <turned>: dump_landmarks.tscn's on Ava's photos (../real_heads/README.md, 10.), at rest, smiling (ava/
+fetch.py, --smiles) and turned a little (--between), developed (ava/develop.py): as they come they are dark and greenish, like no photo of
+a player's. All of it stays beside the photos (~/datasets).
 
 --drawn: views_<seed>.points.npy, MediaPipe's landmarks on each of our own pictures, the same way (NaN where it sees no face).
 """
@@ -166,14 +168,14 @@ def main():
         os.path.join(folder, "marks.f32"))
     print(len(ids), "photos", flush=True)
     true, jobs, told, theirs = true_faces(), [], [], []
-    for smiling, path in enumerate(marks):
+    for kind, path in enumerate(marks):
         with open(path) as f:
             for one in map(json.loads, f):
                 who, camera = os.path.basename(os.path.dirname(one["path"])), os.path.splitext(one["path"])[0].split("_")[-1]
-                if one["found"] and who in true and camera in ("front", "left", "right"):
+                if one["found"] and who in true and camera.rstrip("0123456789") in ("front", "left", "right"):
                     theirs.append(np.array(one["points"]).reshape(-1, 3))
                     jobs.append((one["path"], theirs[-1][list(FRAMED_BY), :2]))
-                    told.append((who, camera, one["turn"], *true[who], smiling > 0))
+                    told.append((who, camera, one["turn"], *true[who], kind == 1))
     cut(jobs, os.path.join(folder, "people.npy"))
     np.save(os.path.join(folder, "people.points.npy"), placed(np.array(theirs), [marks for _, marks in jobs]))
     names = ["%s_%s" % (one[0], os.path.splitext(os.path.basename(path))[0]) for one, (path, _) in zip(told, jobs)]

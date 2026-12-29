@@ -143,10 +143,9 @@ func _heldout(args: Dictionary) -> void:
 				if views.size() != sides[0].split(",").size():
 					continue
 				made = FaceFromPhoto.shape_of(base, views[0], views.slice(1))["look"]
-			var aside: bool = absf(FaceFit.turn(target)) >= FacePhotoCheck.MIN_SIDE_TURN
-			var view: Dictionary = FaceFit._view(target, FaceFitData.Reading.ASIDE if aside else FaceFitData.Reading.PHOTO, -1.0)
+			var view: Dictionary = FaceFit._view(target, -1.0)
 			var result: Dictionary = FaceFit.native().call("Fit", _shape(made), m["normals"], deltas, lower, upper, prior, [view],
-					FaceFit.ROUNDS, 0, none, none, 0.0, none, none, none)
+					FaceFit.ROUNDS, 0, none, none, 0.0, none, none)
 			entry[test] = float(result["rms"]) * 1000.0
 		report.append(entry)
 		print("PERSON %d %s" % [person, entry])

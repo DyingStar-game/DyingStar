@@ -57,7 +57,7 @@ void light() {
 	float lobe = n_h * n_h * (a2 - 1.0) + 1.0;
 	float spread = a2 / (PI * lobe * lobe);
 	float f0 = 0.16 * film_specular * film_specular;
-	float fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(VIEW, half_way), 0.0), 5.0);
+	float fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(VIEW, half_way), 0.0, 1.0), 5.0);
 	float shine = n_l * spread * fresnel * 0.25 / max(n_l * n_v, 0.05);
 	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * SPECULAR_AMOUNT * mix(min(shine, glint_most), shine, dome);
 }

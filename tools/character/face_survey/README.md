@@ -304,7 +304,8 @@ cp $DAY/face_traits.onnx assets/_universe/characters/human/face_models/
 front is a short cut's), and no label of FFHQ's says it. `ties_by_eye.json` is the few photos somebody looked at; it stays with them.
 They were chosen among those whose hair reads short. Of 157 women taken at random (2026-12-26: 29 tied, 110 loose and long, 18 short) it
 took one in eight of the others for tied, and `PhotoLook.tied()` weighs how much hair the photo shows with it: one in twenty now, for
-three in a hundred fewer of the tied. (Laying a tied cut and a loose one on the photo, and keeping the nearer, told no better than that.)
+three in a hundred fewer of the tied. (Laying a tied cut and a loose one on the photo, and keeping the nearer, told no better than that; nor
+did where the hair shows: beside the neck, along the jaw, down to the photo's edge. 2026-12-29.)
 
 What it learnt of beards on our own characters is put right by photos: `measure_beards.tscn` reads them, and 160 bearded men of FFHQ were told by
 eye (2026-12-28), how long their beard is, whether their cheeks are bare and whether they wear a moustache alone. It says 14 mm of a
@@ -328,8 +329,8 @@ DAY=$HOME/datasets/<day>; SURVEY=tools/character/face_survey; TORCH=$HOME/datase
 AVA=$HOME/datasets/ava256; HEADS=$AVA/real_heads; RELIEF="$HEADS/relief/kinds_shapes.json $HEADS/reader/corr.npz,$HEADS/reader/misread.npz"
 .venv/bin/python $SURVEY/shape_metric.py $DAY/metric.npz                        # (needs ../real_heads' keys.npz)
 .venv/bin/python $SURVEY/ava/develop.py $AVA/data $AVA/developed                # (Ava's photos come dark and greenish; the smiling ones too)
-.venv/bin/python $SURVEY/shape_crops.py <look_crops.py's labels.npz> $AVA/landmarks_developed.jsonl,$AVA/landmarks_smiles_developed.jsonl \
-    $DAY/shape <the photos the game is judged on>.txt                           # 6 min
+MARKS=$AVA/landmarks_developed.jsonl,$AVA/landmarks_smiles_developed.jsonl,$AVA/landmarks_between.jsonl      # (../real_heads/README.md, 10.)
+.venv/bin/python $SURVEY/shape_crops.py <look_crops.py's labels.npz> $MARKS $DAY/shape <the photos the game is judged on>.txt      # 6 min
 for i in 0 1; do godot --path . res://$SURVEY/look_views.tscn -- --out=$DAY/faces --seed=$((600000 + i * 10000)) --looks=6000 --views=3 \
     --booths=6 --face --size=340 --backs=<look_crops.py's crops.npy> & done; wait          # 36 000 pictures of ours
 .venv/bin/python $SURVEY/shape_crops.py --drawn $DAY/faces <face_landmarker.task>          # (where their landmarks lie)
@@ -384,8 +385,8 @@ upper lip (-0.6) and shortened the chin (-0.8).
 
 So the first thing the network tells of a photo is how much it smiles (`smile_seen.py`), and the rest goes by it: what a smile does to
 the landmarks and to what the network reads is taken off, as much as the photo smiles; and as everyone smiles in their own way, what is left
-is believed less, the landmarks' word (`../real_heads/misread.py`, a third kind of reading) and the network's (`shape_sure.py`, learnt at rest
-and in a smile). With one word for all photos, somebody who smiles was given a face further from theirs than need be: of the relief that
+is believed less, the landmarks' word (`../real_heads/misread.py`, a kind of reading of its own) and the network's (`shape_sure.py`, learnt at
+rest and in a smile). With one word for all photos, somebody who smiles was given a face further from theirs than need be: of the relief that
 sets a face apart 0.20 was told, and 0.25 is now; and a face at rest, no longer told as if it might smile, gains too (0.38, then 0.39).
 
 What a whole smile still leaves in the faces: 0.14 of a deviation of people, over all their measures (0.25 before), on FFHQ's as on Ava-256's,
@@ -404,6 +405,17 @@ after marks photos; after people people
 (Learnt again over fits made with the moves it wrote, it adds to them what is still left.) The smile is told once: what it leaves in the
 network's word is taken off before the fit, by as much as the network itself says the photo smiles. Left to be found with the face, by both
 words, the smile the fit chose was another, and the mouth and the nose went narrower for it (by 0.5 of a deviation; 2026-12-28).
+
+**Nor is a turned head another shape.** The network learnt from photos of all angles and tells which way a head looks, but what it says of a
+turned one was taken for a word from the front: of the whole of a face, by itself, it told 0.39 of what sets it apart from the front, 0.24
+at 28 degrees and 0.10 at 45. `shape_sure.py` learns its worth at each angle ("turned", "aside"), `shape_export.py` puts them together by
+how far the head is turned, as `FaceFit` does the landmarks' errors (`TURNS`): 0.37 and 0.30.
+
+What the game makes of photos of Ava-256's people, of what sets a whole head apart from the usual one of people like it (their photos taught
+the errors at each angle, none the network): from one photo turned a little 0.38 (180 photos), where it was 0.26; from one at 45 degrees
+0.27 (120), where the head was further from the true one than the usual face is. With a photo from either side beside the front one 0.43
+(119 people, 3.14 mm), for 0.35 of the front one alone (3.35) and 0.37 when only the landmarks of the others counted; the usual face is
+4.25 mm off.
 
 **The outline, gone.** Where a face ends on its photo was read along 14 rays, and our head's edge brought there. It helped while the shape came
 from landmarks alone; beside this network it took the heads further from the true ones, on photos at rest, smiling, dark, warm or blurred

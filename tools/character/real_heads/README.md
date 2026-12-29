@@ -167,9 +167,12 @@ godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit
 # 10. How the detector errs on photos: the 256 people's own, front and aside, read as the game reads one, against their heads.
 #     Not before corr.npz is packed: looks.tscn's landmarks (people_marks.f32) lie where the game has them.
 godot --headless --path ../../.. res://tools/character/face_survey/dump_landmarks.tscn -- --list=<the list of those> --out=$S/photos.jsonl
-#     (and of those where they were asked for a smile, --out=$S/smiling.jsonl)
+#     (and of those where they were asked for a smile, --out=$S/smiling.jsonl; and with the head turned a little, --out=$S/turned.jsonl:
+$PY -I $SURVEY/ava/fetch.py ~/datasets/ava256/data --between --ids=256_ids.csv && $PY $SURVEY/ava/develop.py ~/datasets/ava256/data ~/datasets/ava256/developed
+#     fetches those, 15 or 28 degrees to one side or the other.)
 godot --headless --path ../../.. res://tools/character/real_heads/looks.tscn -- --spec=$W/people.json --out=$S/people
-$PY misread.py $S/people $S/photos.jsonl $S/corr.npz $S/smiling.jsonl <../face_survey/smile_seen.py's smile_seen.npz> $S/misread.npz
+$PY misread.py $S/people $S/photos.jsonl,$S/turned.jsonl $S/corr.npz $S/smiling.jsonl <../face_survey/smile_seen.py's smile_seen.npz> \
+    $S/misread.npz
 godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit.tscn -- --npz=$S/corr.npz --misread=$S/misread.npz
 ```
 
@@ -179,7 +182,10 @@ A landmark is not off by itself: a whole brow, a jaw's edge or a cheek is read a
 face, which the detector draws back to a usual one. What it does to everybody, the 40 ways it errs from a photo to the next and what is
 left of each landmark are told apart (`misread.py`), and `FaceFit` looks for the likeliest person and errors together. What it does to
 everybody is told from where the photos' own cameras have those heads: laid on its landmarks, a head is tipped back by two degrees, and
-taken for its stance that hid them (2026-12-28). A face that smiles is read with errors of its own, for everyone smiles in their own way. The same was
+taken for its stance that hid them (2026-12-28). A face that smiles is read with errors of its own, for everyone smiles in their own way.
+So is a head that is turned, a little (`TURNED`) or by 45 degrees (`ASIDE`): its cheek and its jaw are read further and further off. Read
+as one from the front, a photo at 45 degrees gave a head further from its own than the usual face of people like it, and two more photos,
+one from either side, told nothing more. In between, a photo is read as both kinds it lies between (`FaceFit.TURNS`; 2026-12-29). The same was
 learnt of our own drawings, to put a character right by how it is read once drawn: each time took the faces further from the scans
 (1.46 mm as first made, then 1.51, 1.62, 1.71), so a photo is asked once, and only brows, lids and hair are put right (`PhotoMirror`).
 

@@ -24,6 +24,7 @@ func test_the_landmark_correspondences_are_packed() -> void:
 		assert_eq(data.ways_of(reading).size(), FaceFitData.WAYS * FaceFitData.LANDMARKS * 3, "and the ways it errs from there")
 	assert_eq(data.usual_of(FaceFitData.Reading.ASIDE, true)[33].x, -data.usual_of(FaceFitData.Reading.ASIDE)[263].x,
 			"a head turned the other way is read as in a mirror")
+	assert_eq(data.usual_of(FaceFitData.Reading.TURNED, true)[33].x, -data.usual_of(FaceFitData.Reading.TURNED)[263].x)
 	assert_eq(FaceFit.landmark_weights().size(), FaceFitData.LANDMARKS)
 	# How far off each is read from one photo to the next, all told (m).
 	var ways: PackedFloat32Array = data.ways_of(FaceFitData.Reading.PHOTO)
@@ -101,6 +102,13 @@ func test_a_photo_is_checked_before_it_is_used() -> void:
 			"a good front photo")
 	assert_has(FacePhotoCheck.problems(measures, FacePhotoCheck.Role.SIDE), FacePhotoCheck.Problem.NOT_TURNED,
 			"a front photo in a side's slot")
+	# Was (2026-12-29): too many black pixels were said to be too much light.
+	assert_has(FacePhotoCheck.problems(measures.merged({"burnt": 0.1}, true), FacePhotoCheck.Role.FRONT), FacePhotoCheck.Problem.TOO_BRIGHT)
+	var box: Rect2 = detector.call("Detect", image, false)["box"]
+	var shaded: Image = image.duplicate()
+	shaded.fill_rect(Rect2i(box.position + box.size * 0.3, box.size * 0.3), Color.BLACK)
+	assert_eq(FacePhotoCheck.problems(FacePhotoCheck.measure(shaded, detector.call("Detect", image, false)), FacePhotoCheck.Role.FRONT),
+			[FacePhotoCheck.Problem.TOO_DARK] as Array[FacePhotoCheck.Problem], "a part of the face in the dark")
 	var blurred: Image = image.duplicate()
 	blurred.resize(image.get_width() / 6, image.get_height() / 6, Image.INTERPOLATE_BILINEAR)
 	blurred.resize(image.get_width(), image.get_height(), Image.INTERPOLATE_BILINEAR)
@@ -403,6 +411,7 @@ func test_a_look_is_made_from_nothing_but_a_photo() -> void:
 	gut.p("read: a %s of %.0f, origins %s" % ["woman" if PhotoTraits.is_female(traits) else "man", traits["years"], made.origins])
 	assert_true(made.is_female(), "the photo's woman is a woman")
 	assert_almost_eq(made.years(), PhotoTraits.years(traits), 0.6, "as old as she looks")
+	assert_between(float(result.get("near", 0.0)), 0.2, 4.0, "how near it was taken: she is first looked at from there")
 	assert_true(made.body_modifiers().is_empty(), "a plain body: a photo of a face tells nothing of it")
 	assert_false(made.garments.is_empty(), "dressed")
 	assert_almost_eq(made.moles, 0.0, 1e-5, "no mole the photo does not show")
@@ -1269,6 +1278,130 @@ func test_a_persons_face_is_found_again_from_its_landmarks() -> void:
 	assert_lt(errors[1], 0.95 * errors[0], "its sides tell more")
 
 
+# Was (2026-12-29): a photo of a turned head was read as one from the front: at 45 degrees the head made of it was further from its own than
+# the mean face was, and two photos from the sides told nothing more.
+func test_a_photo_of_a_turned_head_is_read_as_such() -> void:
+	if FaceFit.native() == null:
+		fail_test("FaceFitNative.cs must load (rebuild the C#)")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_female")
+	var kinds := FaceFitData.Reading
+	for turned: Array in [[0.0, {kinds.PHOTO: 1.0}], [FaceFit.TURNS.y, {kinds.TURNED: 1.0}], [2.0, {kinds.ASIDE: 1.0}],
+			[(FaceFit.TURNS.x + FaceFit.TURNS.y) / 2.0, {kinds.PHOTO: 0.5, kinds.TURNED: 0.5}],
+			[(FaceFit.TURNS.y + FaceFit.TURNS.z) / 2.0, {kinds.TURNED: 0.5, kinds.ASIDE: 0.5}]]:
+		for way: float in [1.0, -1.0]:
+			var shares: Dictionary = FaceFit.turned_as(_face_turned(way * float(turned[0])))
+			var told: Dictionary = {}
+			for kind: int in shares:
+				if float(shares[kind]) > 1e-4:
+					told[kind] = snappedf(shares[kind], 1e-4)
+			assert_eq(told, turned[1], "turned by %.2f" % (way * float(turned[0])))
+	# Somebody's head as a reader has it on a photo from about 20 and 45 degrees, to one side and to the other.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12
+	var drawn := PackedFloat32Array()
+	for k in FacePopulation.keys().size() - 1:
+		drawn.append(rng.randfn(0.0, 0.8))
+	var worn: PackedFloat32Array = FacePopulation.away(FacePopulation.mean(look.origins, float(look.macros["gender"]), look.years()), drawn)
+	var somebody: CharacterAppearance = FaceFit.faceless(look)
+	for k in worn.size():
+		var key: String = FacePopulation.keys()[k]
+		somebody.modifiers[CharacterAppearance.modifier_id(key)] = worn[k] / CharacterAppearance.slider_range(key)
+	var head: PackedVector3Array = _landmarks(somebody)
+	var mean: float = _aligned_error(_landmarks(FaceFit.faceless(look)), head)
+	for yaw: float in [0.35, 0.8, -0.35, -0.8]:
+		var kind: FaceFitData.Reading = kinds.TURNED if absf(yaw) < 0.5 else kinds.ASIDE
+		var points: PackedVector3Array = _photo(_read(head, kind, yaw < 0.0), Basis(Vector3.UP, yaw))
+		assert_gt(float(FaceFit.turned_as(points).get(kind, 0.0)), 0.5, "read as what it is, turned by %.2f" % FaceFit.turn(points))
+		var off: float = _aligned_error(_landmarks(FaceFit.fit(look, [points] as Array[PackedVector3Array])["look"]), head)
+		gut.p("from %.0f degrees aside: %.2f mm off (the mean face %.2f mm)" % [rad_to_deg(yaw), off * 1000.0, mean * 1000.0])
+		assert_lt(off, 0.95 * mean, "it tells of the face, from %.0f degrees" % rad_to_deg(yaw))
+
+
+# A landmark that photos from the front do not tell (the cheek's edge beside the ear) is told by the others as it is, not by half.
+func test_what_only_turned_heads_show_is_told_by_them_alone() -> void:
+	var between: PackedVector3Array = _face_turned((FaceFit.TURNS.x + FaceFit.TURNS.y) / 2.0)
+	var turned: PackedVector3Array = FaceFitData.load_shared().usual_of(FaceFitData.Reading.TURNED)
+	var off: PackedVector3Array = FaceFit.usually_off(between)
+	assert_gt(turned[234].length(), 0.003, "which has it some 8 mm off")
+	assert_almost_eq(off[234], turned[234], Vector3.ONE * 1e-6)
+	var front: PackedVector3Array = FaceFitData.load_shared().usual_of(FaceFitData.Reading.PHOTO)
+	assert_almost_eq(off[152], (turned[152] + front[152]) / 2.0, Vector3.ONE * 1e-6, "the chin, which both do, by both")
+	assert_gt(FaceFit.landmark_weights(between)[234], 0.0, "and it counts")
+	assert_eq(FaceFit.landmark_weights(between)[454], 0.0, "not the other cheek's, which no photo from there tells")
+	assert_gt(FaceFit.landmark_weights(_face_turned((FaceFit.TURNS.x + FaceFit.TURNS.y) / -2.0))[454], 0.0, "but from the other side")
+	# A smile that does not count costs nothing; one that does makes a turned head less sure too.
+	var rest: Dictionary = FaceFit._view(between, -1.0)
+	assert_eq(rest["counts"], FaceFit.landmark_weights(between))
+	assert_eq(FaceFit._view(between, -1.0, FaceFit.SMILING.x), rest)
+	assert_lt(float(FaceFit._view(between, -1.0, 1.0)["counts"][234]), 0.6 * float(rest["counts"][234]))
+
+
+## Landmarks of which only those that tell how a head is turned are somewhere: by [param turned] (FaceFit.turn()).
+func _face_turned(turned: float) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	out.resize(FaceFitData.LANDMARKS)
+	out[FaceFit.CHEEKS[0]] = Vector3(100.0, 200.0, 0.0)
+	out[FaceFit.CHEEKS[1]] = Vector3(300.0, 200.0, 0.0)
+	out[1] = Vector3(200.0 + 200.0 * turned, 220.0, 0.0)
+	return out
+
+
+# Was (2026-12-29): the photo's networks, some 200 MB, were kept until the game was left by whoever had once opened the window.
+func test_the_networks_are_given_back_once_nobody_needs_them() -> void:
+	await wait_until(func() -> bool: return FaceFromPhoto._holders == 0, 30.0)
+	var before: Array = [FaceFromPhoto._detector, FaceFromPhoto._stays]
+	FaceFromPhoto._detector = null
+	FaceFromPhoto.hold()  # (the window opens)
+	var detector: Object = FaceFromPhoto.detector()
+	if detector == null:
+		fail_test("FaceDetectNative.cs must load (rebuild the C#)")
+		return
+	assert_true(FaceFromPhoto.available(), "there")
+	FaceFromPhoto.hold()  # (what is made on a thread needs them too)
+	FaceFromPhoto.let_go()
+	assert_true(detector.call("OpenOthers"), "all of them open")
+	await wait_until(func() -> bool: return FaceFromPhoto._holders == 1, 30.0)
+	assert_true(is_same(FaceFromPhoto.detector(), detector), "kept while the window is there")
+	FaceFromPhoto.let_go()
+	assert_null(FaceFromPhoto._detector, "given back once it is closed")
+	assert_false(detector.call("IsLoaded"))
+	assert_false(detector.call("Detect", load(FACE).get_image(), false)["found"], "asked all the same, they tell of nobody")
+	FaceFromPhoto.hold()
+	assert_true(FaceFromPhoto.available(), "and there again the next time")
+	await wait_until(func() -> bool: return FaceFromPhoto._holders == 1, 30.0)
+	FaceFromPhoto.let_go()
+	assert_null(FaceFromPhoto._detector)
+	FaceFromPhoto._detector = before[0]
+	FaceFromPhoto._stays = before[1]
+
+
+func test_a_network_that_does_not_open_leaves_the_photos_out() -> void:
+	var script: Script = NativeScript.load_usable(FaceFromPhoto.DETECTOR_PATH, ["Load", "OpenOthers", "IsLoaded"])
+	if script == null:
+		fail_test("FaceDetectNative.cs must load (rebuild the C#)")
+		return
+	var folder: String = "user://test_face_models"
+	DirAccess.make_dir_recursive_absolute(folder)
+	var detector: Object = script.new()
+	assert_false(detector.call("Load", folder), "none of them there")
+	for model: String in ["face_detector", "face_landmarks", "selfie_multiclass"]:
+		var there: String = ProjectSettings.globalize_path(FaceFromPhoto.MODELS.path_join(model + ".onnx"))
+		DirAccess.copy_absolute(there, folder.path_join(model + ".onnx"))
+	for model: String in ["face_traits", "face_shape", "face_lines"]:
+		var cut: FileAccess = FileAccess.open(folder.path_join(model + ".onnx"), FileAccess.WRITE)
+		cut.store_string("cut short")
+		cut.close()
+	assert_true(detector.call("Load", folder), "the larger ones are only looked for at first")
+	assert_false(detector.call("OpenOthers"), "they do not open")
+	assert_false(detector.call("IsLoaded"), "which is known from then on")
+	assert_engine_error_count(4, "told in the log: the first time, then each of the three")
+	detector.call("Close")
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder)
+
+
 # Was (2026-12-26): each landmark told apart from the others, a brow or a jaw read 2 mm off as a whole was taken for the face's.
 func test_the_readers_errors_are_not_taken_for_the_faces_shape() -> void:
 	if FaceFit.native() == null:
@@ -1409,9 +1542,10 @@ func _lowered(look: CharacterAppearance, points: PackedVector3Array) -> float:
 
 
 ## A head's landmarks (m) as a front photo's: pixels, y down, MediaPipe's depth (towards the camera negative).
-func _photo(head: PackedVector3Array) -> PackedVector3Array:
+func _photo(head: PackedVector3Array, turn := Basis.IDENTITY) -> PackedVector3Array:
 	var out := PackedVector3Array()
-	for p in head:
+	for at in head:
+		var p: Vector3 = turn * at
 		out.append(Vector3(p.x * 3000.0 + 500.0, 5500.0 - p.y * 3000.0, -p.z * 3000.0))
 	return out
 

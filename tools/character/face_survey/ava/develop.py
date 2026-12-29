@@ -17,7 +17,7 @@ import cv2
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from skin_hue import developed  # noqa: E402
 
-VIEWS = ("front", "left", "right")
+VIEWS = ("front", "left", "right", "left15", "right15", "left28", "right28")
 
 
 def develop(job):

@@ -7,8 +7,8 @@ extends RefCounted
 ## catalogue id, an origin by its name, a parting / tie / beard shape by its enum name -- so a reordered or pruned
 ## catalogue never turns a saved character into someone else.
 ##
-##   {"format": "dyingstar.character", "version": 1, "written_by": "<game version>",
-##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, dimples, freckles, ..., seed},
+##   {"format": "dyingstar.character", "version": 3, "written_by": "<game version>",
+##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, rose, dimples, freckles, ..., seed},
 ##    "eyes": {"colour": id, "shadow": 0..1, "shadow_colour": name, "liner": name, "under": name},
 ##    "hair": {style, eumelanin, pheomelanin, grey, "cut": {..., part, tie}},
 ##    "eyebrows": id, "eyebrow_shade": 0..15, "eyebrow_density": 0..1, "eyebrow_thickness": 0..1, "eyebrow_grey": 0..1,
@@ -24,7 +24,8 @@ extends RefCounted
 ## the beard has both it and the eyebrows as grey as they were by then, from the hair's (CharacterAppearance.wear_grey_before). The
 ## "length" older ones give their hair and their beard is always 1: the cuts have their own.
 ##
-## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments).
+## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments). Version 3 has two hues of the
+## skin, "warmth" and "rose", for one.
 ##
 ## Values are floats rounded to 1e-3 (every one lives on a byte grid: k / 255 or k / 127, which 1e-3 keeps
 ## exactly), origins and sliders at 0 are left out. Reading is forgiving: a missing field takes its default, an
@@ -33,7 +34,7 @@ extends RefCounted
 
 const FORMAT: String = "dyingstar.character"
 ## The document's current version: 1 + CharacterMigrations.steps().size() (a test holds them together).
-const VERSION: int = 2
+const VERSION: int = 3
 ## "lips" of a look that wears no colour on them.
 const BARE_LIPS: String = "bare"
 ## Decimals kept on every value.
@@ -124,11 +125,8 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 		look.origins[i] = _f(origins, origin, 0.0)
 	var skin: Dictionary = _dict(d, "skin")
 	look.skin_tone = _f(skin, "tone", look.skin_tone)
-	if skin.has("rose"):
-		look.skin_warmth = _f(skin, "warmth", look.skin_warmth)
-		look.skin_rose = _f(skin, "rose", look.skin_rose)
-	else:  # written while there was but one slider for the skin's hue
-		look.wear_warmth_before(_f(skin, "warmth", 0.5))
+	look.skin_warmth = _f(skin, "warmth", look.skin_warmth)
+	look.skin_rose = _f(skin, "rose", look.skin_rose)
 	look.dimples = _f(skin, "dimples", look.dimples)
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		look.set(detail, _f(skin, String(detail), look.get(detail)))

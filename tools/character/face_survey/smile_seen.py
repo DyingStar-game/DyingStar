@@ -33,8 +33,8 @@ their mean kept:
 Neither alone: what Ava's people teach leaves twice as much on FFHQ's faces, and the other way round (2026-12-28, in the faces made: 0.20
 and 0.06 of a deviation of people, over twelve measures of a face; 0.12 and 0.10; by both, 0.14 and 0.07).
 
-told and left tell what a smile still leaves once all is done: what the game's network reads on each photo (or on one in so many) and on
-its mirror image, for shape_marks.tscn --told; then the faces fitted.
+told and left tell what a smile still leaves once all is done: what the game's network reads on each photo (or on one in so many), for
+shape_marks.tscn --told; then the faces fitted.
 """
 import glob
 import json
@@ -200,8 +200,8 @@ def learn(net, crops, fits, out):
 
 
 def told(network, crops, name, out, every="1"):
-    """What the game's network reads on one in [every] of these photos and on its mirror image: told_<name>.f32, per photo its number, how
-    surely it is told, and both; beside it, these photos' own rows of shape_crops.py's."""
+    """What the game's network reads on one in [every] of these photos (with its mirror image): told_<name>.f32, per photo its number, how
+    surely it is told, and that; beside it, these photos' own rows of shape_crops.py's."""
     import onnxruntime
 
     session = onnxruntime.InferenceSession(network, providers=["CPUExecutionProvider"])
@@ -212,8 +212,8 @@ def told(network, crops, name, out, every="1"):
     with open("%s/told_%s.f32" % (out, name), "wb") as file:
         for number in rows[:, 0].astype(int):
             face, there = pictures[number].transpose(2, 0, 1).astype(np.float32) / 255, points[number][None]
-            ways, sure = session.run(None, {"face": np.stack([face, face[..., ::-1]]), "points": np.r_[there, in_a_mirror(there, mirror)]})
-            np.concatenate([[number], sure.ravel(), ways.ravel()]).astype(np.float32).tofile(file)
+            says, sure = session.run(None, {"face": np.stack([face, face[..., ::-1]]), "points": np.r_[there, in_a_mirror(there, mirror)]})
+            np.concatenate([[number], sure.ravel(), np.linalg.solve(sure, says)]).astype(np.float32).tofile(file)
     print(name, len(rows))
 
 

@@ -32,10 +32,8 @@ uniform float flesh_roughness : hint_range(0.0, 1.0) = 0.42;
 uniform float specular_level : hint_range(0.0, 1.0) = 0.45;
 
 // ── Per avatar (HumanAppearance; see human_skin.gdshader and human_skin_detail.gdshaderinc) ─────────────────────────
-// x = skin tone (0 light .. 1 dark), z = the wrinkles of age, 0..1.
+// x = skin tone (0 light .. 1 dark), y = this person's own number, 0..1, z = the wrinkles of age, 0..1.
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
-// z = this person's own number, 0..1.
-instance uniform vec4 skin_marks : instance_index(13) = vec4(0.3, 0.3, 0.0, 0.0);
 // x = how much the face smiles now, 0..1.
 instance uniform vec4 face_motion : instance_index(14) = vec4(0.0);
 
@@ -47,7 +45,7 @@ void fragment() {
 	float tooth = smoothstep(0.5, 0.68, albedo.g / max(albedo.r, 1e-3));
 	vec2 let_in = texture(shade_texture, UV).rg;
 	float shade = mix(shade_floor, 1.0, mix(let_in.g, let_in.r, clamp(face_motion.x, 0.0, 1.0)));
-	float yellow = clamp(fract(skin_marks.z * 7.31) * teeth_spread + skin_look.z * teeth_age, 0.0, 1.0);
+	float yellow = clamp(fract(skin_look.y * 7.31) * teeth_spread + skin_look.z * teeth_age, 0.0, 1.0);
 	vec3 teeth = albedo * teeth_tint * mix(vec3(1.0), YELLOWED, yellow);
 	vec3 flesh = mix(vec3(dot(albedo, vec3(0.2126, 0.7152, 0.0722))), albedo, flesh_saturation) * flesh_tint;
 	vec4 dark = mix(vec4(1.0), dark_skin, smoothstep(0.3, 0.9, skin_look.x));

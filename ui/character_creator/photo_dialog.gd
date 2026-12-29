@@ -169,10 +169,15 @@ func _ready() -> void:
 		MenuFocus.take(self)
 
 
+func _enter_tree() -> void:
+	FaceFromPhoto.hold()
+
+
 func _exit_tree() -> void:
 	_leaving = true
 	MenuFocus.modal = _menus_were_modal
 	_stop_camera()
+	FaceFromPhoto.let_go()
 	if CameraServer.camera_feeds_updated.is_connected(_on_feeds_updated):
 		CameraServer.camera_feeds_updated.disconnect(_on_feeds_updated)
 	# The monitoring stays on: stopping it joins CameraServer's thread, which sleeps a second between two scans.
@@ -264,7 +269,10 @@ func _take(i: int, image: Image) -> void:
 		_show_who(read.get("traits", {}))
 	(_previews[i].get_meta(&"points") as Control).queue_redraw()
 	_notes[i].text = _problems_text(read["problems"])
-	_make.disabled = not FaceFromPhoto.available() or _photos[0] == null
+	_make.disabled = _photos[0] == null
+	if not FaceFromPhoto.available():
+		_make.disabled = true
+		_status.text = "%%PHOTO_UNAVAILABLE"
 
 
 ## The line that says who the front photo shows, as read, each control one the player may correct it with.
@@ -608,7 +616,7 @@ func _on_make() -> void:
 		made.emit(look, _expression)
 		queue_free()
 	else:
-		_status.text = "%%PHOTO_FAILED"
+		_status.text = "%%PHOTO_FAILED" if FaceFromPhoto.available() else "%%PHOTO_UNAVAILABLE"
 
 
 ## While a character is made ([param working]), all that can be done is to give up.
@@ -670,13 +678,16 @@ func _put_right(result: Dictionary) -> CharacterAppearance:
 ## method does not.
 static func _apart(work: Callable) -> Variant:
 	var out: Array = []
+	FaceFromPhoto.hold()
 	var thread: Thread = PerfTasks.start_lasting_thread("creator:photo", func() -> void: out.append(work.call()), [false])
 	if thread == null:
-		return work.call()
-	var tree := Engine.get_main_loop() as SceneTree
-	while thread.is_alive():
-		await tree.process_frame
-	thread.wait_to_finish()
+		out.append(work.call())
+	else:
+		var tree := Engine.get_main_loop() as SceneTree
+		while thread.is_alive():
+			await tree.process_frame
+		thread.wait_to_finish()
+	FaceFromPhoto.let_go()
 	return out[0]
 
 

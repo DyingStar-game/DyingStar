@@ -277,6 +277,14 @@ func test_a_beard_is_told_over_the_skin_beside_it() -> void:
 	assert_gt(white.y, dark.y + 0.2, "and is bluer")
 	var none: Array[bool] = [false, false, false]
 	assert_true(is_nan(PhotoAppearance.beard_over_skin(Image.create(8, 8, false, Image.FORMAT_RGB8), points, none).x), "none worn, none told")
+	# Was (2026-12-29): nothing was told of it on a small face, under 50 pixels between the eyes: its grey was then the age's.
+	for i in points.size():
+		points[i] *= 0.08
+	var small := Image.create(80, 80, false, Image.FORMAT_RGB8)
+	small.fill(Color(0.8, 0.6, 0.5))
+	small.fill_rect(Rect2i(29, 49, 22, 30), Color(0.25, 0.18, 0.14))
+	var little: Vector2 = PhotoAppearance.beard_over_skin(small, points, [true, true, false] as Array[bool])
+	assert_almost_eq(little.x, dark.x, 0.15, "as much on a small photo")
 
 
 # Was (2026-12-28): the white hairs of a brow were taken for a blond's: an old man's grey brows came out ginger.

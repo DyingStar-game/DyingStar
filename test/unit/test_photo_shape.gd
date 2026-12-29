@@ -16,30 +16,46 @@ func _photo_of(look: CharacterAppearance) -> PackedVector3Array:
 
 
 func test_a_face_and_its_mirror_image_say_the_same() -> void:
+	var detector: Object = FaceFromPhoto.detector()
+	if detector == null:
+		fail_test("FaceDetectNative.cs must load (rebuild the C#)")
+		return
+	var image: Image = (load(FACE) as Texture2D).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var points: PackedVector3Array = detector.call("Detect", image, false)["points"]
+	var other: Image = image.duplicate()
+	other.flip_x()
+	var mirror: PackedInt32Array = FaceFitData.load_shared().mirror
+	var there := PackedVector3Array()
+	for i in points.size():
+		var at: Vector3 = points[mirror[i]]
+		there.append(Vector3(image.get_width() - 1 - at.x, at.y, at.z))
+	var one: Dictionary = PhotoShape.read(image, {"found": true, "points": points}, detector)
+	var two: Dictionary = PhotoShape.read(other, {"found": true, "points": there}, detector)
 	var law: PackedStringArray = FacePopulation.keys().slice(1)
-	var uneven: int = law.find("Head_Uneven_01")
-	assert_gt(uneven, 0, "the law has uneven keys")
-	var each: int = law.size() + FaceFitData.SMILES.size()  # as read on a photo, then on its mirror image
-	var both := PackedFloat32Array()
-	both.resize(each * 2)
-	both[0] = 1.0
-	both[each] = 0.6
-	both[uneven] = 0.5
-	both[each + uneven] = -0.3
-	both[law.size()] = 0.9
-	both[each + law.size()] = 0.7
-	var told: Dictionary = PhotoShape.of_outputs({"ways": both, "sure": PackedFloat32Array([1.0])})
-	assert_almost_eq(told["ways"][0], 0.8, 1e-5, "a wide face is as wide in a mirror")
-	assert_almost_eq(told["ways"][uneven], 0.4, 1e-5, "one that leans to the left leans to the right")
-	assert_almost_eq(told["ways"][law.size()], 0.8, 1e-5, "and it smiles as much")
-	assert_eq(PhotoShape.of_outputs({"ways": both.slice(4)}), {}, "another network's numbers are not taken for these")
-	assert_eq(PhotoShape.of_outputs({}), {}, "no network, no word")
-	var other: Dictionary = told.duplicate(true)
-	other["ways"][0] = 0.2
-	var all: Dictionary = PhotoShape.together([told, {}, other] as Array[Dictionary])
-	assert_almost_eq(all["ways"][0], 0.5, 1e-5, "several photos: their mean")
-	assert_eq(all["sure"], told["sure"], "no surer for that: what misleads it about a face does on each")
-	assert_eq(PhotoShape.together([{}] as Array[Dictionary]), {})
+	assert_eq((one["ways"] as PackedFloat32Array).size(), law.size() + FaceFitData.SMILES.size(), "every way, then the smiles")
+	var furthest: float = 0.0
+	var leans: float = 0.0
+	for k in one["ways"].size():
+		var uneven: bool = k < law.size() and law[k].begins_with(FacePopulation.UNEVEN)
+		furthest = maxf(furthest, absf(float(one["ways"][k]) - (-1.0 if uneven else 1.0) * float(two["ways"][k])))
+		leans = maxf(leans, absf(float(one["ways"][k])) if uneven else 0.0)
+	assert_gt(leans, 0.02, "this face is a little uneven")
+	assert_lt(furthest, leans * 0.2, "a wide face is as wide in a mirror, one that leans to the left leans to the right")
+
+
+# What the network says and what the landmarks do are weighed by the same smile and the same turn of the head: written once in the game and
+# once in the network's file (shape_export.py).
+func test_the_network_and_the_landmarks_go_by_the_same_marks() -> void:
+	var text: String = FileAccess.get_file_as_string("res://tools/character/face_survey/shape_export.py")
+	var numbers := func(pattern: String) -> PackedFloat64Array:
+		var found: RegExMatch = RegEx.create_from_string(pattern).search(text)
+		return PackedFloat64Array() if found == null else found.get_string(1).replace(" ", "").split_floats(",")
+	assert_eq(numbers.call("(?m)^SMILING = ([\\d., ]+)$"), PackedFloat64Array([FaceFit.SMILING.x, FaceFit.SMILING.y]))
+	assert_eq(numbers.call("(?m)^TURNS, SMILE_COSTS = \\(([\\d., ]+)\\)"),
+			PackedFloat64Array([FaceFit.TURNS.x, FaceFit.TURNS.y, FaceFit.TURNS.z]))
+	assert_eq(numbers.call("(?m)^TURNS, SMILE_COSTS = \\([\\d., ]+\\), ([\\d.]+)$"), PackedFloat64Array([FaceFit.SMILE_COSTS]))
+	assert_eq(numbers.call("(?m)^NOSE, CHEEKS = ([\\d]+),"), PackedFloat64Array([1.0]), "the landmarks FaceFit.turn() goes by")
 
 
 func test_what_the_picture_shows_counts_as_it_is_sure() -> void:
@@ -74,6 +90,13 @@ func test_what_the_picture_shows_counts_as_it_is_sure() -> void:
 	var half: float = away.call({"ways": ways, "sure": sure.call(3.0)})
 	gut.p("the landmarks alone: %.2f of the way; and one half sure: %.2f" % [alone, half])
 	assert_between(half, alone + 0.1, 0.9, "and in between, it is weighed")
+	# Was (2026-12-29): what the pictures from the sides show was left out.
+	var one: Dictionary = {"ways": ways, "sure": sure.call(3.0)}
+	var twice: Dictionary = FaceFit.fit(look, views, PackedFloat32Array(), one, [one, one] as Array[Dictionary])["weights"]
+	var thrice: Dictionary = FaceFit.fit(look, views, PackedFloat32Array(), {"ways": ways, "sure": sure.call(9.0)})["weights"]
+	for key: String in twice:
+		assert_almost_eq(float(twice[key]), float(thrice[key]), 1e-3, "three pictures that say the same count as one three times as sure")
+	assert_gt(away.call({"ways": ways, "sure": sure.call(9.0)}), half + 0.02)
 
 
 # Was (2026-12-27): what the network tells of a smiling face, more than its landmarks show, was taken for its shape: a mouth and a nose too
@@ -102,7 +125,7 @@ func test_a_smile_the_picture_shows_is_worn_as_a_smile() -> void:
 func test_the_landmarks_of_a_smile_are_believed_less() -> void:
 	var points: PackedVector3Array = _photo_of(CharacterAppearance.preset("default_female"))
 	var errors := func(smile: float) -> PackedFloat32Array:  # (per landmark, the square of how far off it is read, ways and all)
-		var view: Dictionary = FaceFit._view(points, FaceFitData.Reading.PHOTO, -1.0, smile)
+		var view: Dictionary = FaceFit._view(points, -1.0, smile)
 		var ways: PackedFloat32Array = view["ways"]
 		assert_eq(ways.size() % (FaceFitData.LANDMARKS * 3), 0, "ways of all the landmarks")
 		var out := PackedFloat32Array()

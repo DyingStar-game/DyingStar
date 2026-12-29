@@ -201,6 +201,11 @@ vec3 to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
 
+// The pigment (sRGB) of hair of this colour (linear, hair_colour), back from under its grey.
+vec3 without_grey(vec3 colour) {
+	return clamp((to_srgb(colour) - WHITE_HAIR * hair_look.y) / max(1.0 - hair_look.y, 0.08), vec3(0.0), vec3(1.0));
+}
+
 // The point in the mesh's frame (the volume's), and the view-to-mesh rotation (a light's direction), for light().
 varying vec3 model_pos;
 varying mat3 view_to_model;
@@ -796,9 +801,11 @@ void fragment() {
 		// far outside it, and a shade opaque a hundred times over was a white pixel, a white disc with the glow.)
 		vec2 dome = max(1.0 - (strip_uv * 2.0 - 1.0) * (strip_uv * 2.0 - 1.0), vec2(0.0));
 		ALPHA = skin_shade * dome.x * dome.x * dome.y;
-		// (White hairs shade nothing: painted under them, on a dark skin, theirs was a pale blue film.)
+		// (White hairs shade nothing: painted under them, on a dark skin, theirs was a pale blue film. The lashes go by the head's
+		// hair, whose grey is not the beard's: a mesh that holds both has the beard's colour.)
 		ALPHA *= 1.0 - 0.8 * smoothstep(0.08, 0.35, dot(is_brow * brow_colour.a > 0.5
-				? mix(brow_colour.rgb, to_linear(WHITE_HAIR), hair_look.x) : hair_colour.rgb, LUMINANCE));
+				? mix(brow_colour.rgb, to_linear(WHITE_HAIR), hair_look.x)
+				: to_linear(mix(without_grey(hair_colour.rgb), WHITE_HAIR, hair_look.z)), LUMINANCE));
 	}
 #endif
 #ifdef HAIR_PORTRAIT
@@ -815,8 +822,7 @@ void fragment() {
 		// back from under the grey (CharacterAppearance.hair_colour mixes them, in sRGB), then this kind's shade
 		// (its own grey) as the mean of its hairs: that share of them white, the others the pigment's.
 		// Seen from too far to tell a hair from the next, the head is the shade it was.
-		vec3 pigment_srgb = own_pigment ? to_srgb(brow_colour.rgb) : clamp((to_srgb(coloured) - WHITE_HAIR * hair_look.y)
-				/ max(1.0 - hair_look.y, 0.08), vec3(0.0), vec3(1.0));
+		vec3 pigment_srgb = own_pigment ? to_srgb(brow_colour.rgb) : without_grey(coloured);
 		vec3 pigment = to_linear(pigment_srgb);
 		vec3 white = to_linear(WHITE_HAIR);
 		vec3 shade = to_linear(mix(pigment_srgb, WHITE_HAIR, grey));
@@ -895,7 +901,8 @@ void light() {
 		// Eight cells in four steps, longer and longer: the density is as smooth as the cells are wide.
 		float tau = textureLod(density_volume, from + 0.5 * dir, 0.0).r + textureLod(density_volume, from + 1.5 * dir, 0.0).r
 				+ 2.0 * textureLod(density_volume, from + 3.0 * dir, 0.0).r + 4.0 * textureLod(density_volume, from + 6.0 * dir, 0.0).r;
-		through = mix(exp(-extinction_scale * tau * volume_cell), STRAYED_LIGHT, strayed);
+		// (Not past 0..1: at the rim of a sliver of a triangle MSAA reads it outside, and the root of a light under 0 is a black pixel.)
+		through = mix(exp(-extinction_scale * tau * volume_cell), STRAYED_LIGHT, clamp(strayed, 0.0, 1.0));
 	}
 	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION * head_block;
 #ifdef HAIR_ON_SKIN

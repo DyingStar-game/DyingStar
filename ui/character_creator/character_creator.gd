@@ -44,8 +44,8 @@ const SKIN_DETAIL_LABELS: Dictionary = {&"freckles": "%%CHAR_SKIN_FRECKLES", &"m
 	&"wrinkles": "%%CHAR_SKIN_WRINKLES", &"redness": "%%CHAR_SKIN_REDNESS", &"eye_bags": "%%CHAR_SKIN_EYE_BAGS",
 	&"unevenness": "%%CHAR_SKIN_UNEVENNESS", &"blemishes": "%%CHAR_SKIN_BLEMISHES", &"vessels": "%%CHAR_SKIN_VESSELS",
 	&"scars": "%%CHAR_SKIN_SCARS", &"pores": "%%CHAR_SKIN_PORES"}
-## Layouts of a skin's marks the creator offers: what its shader tells apart (HumanAppearance, skin_marks).
-const SKIN_LAYOUTS: int = 997
+## Layouts of a skin's marks the creator offers: what its shader tells apart.
+const SKIN_LAYOUTS: int = HumanAppearance.MARK_LAYOUTS
 ## The head of hair's settings shown as sliders, 0..1 (HairCut fields), after its length.
 const HAIR_SLIDERS: Array = [["sides", "%%CHAR_HAIR_SIDES"], ["volume", "%%CHAR_HAIR_VOLUME"], ["curl", "%%CHAR_HAIR_CURL"],
 	["density", "%%CHAR_HAIR_DENSITY"], ["fringe", "%%CHAR_HAIR_FRINGE"], ["recession", "%%CHAR_HAIR_RECESSION"],
@@ -473,7 +473,11 @@ func _hair_rows() -> void:
 	_slider_row("%%CHAR_HAIR_RED", 0.0, 1.0, 1.0 / 255.0, look.hair_pheomelanin, _percent,
 			func(v: float) -> void: look.hair_pheomelanin = v, "prop:hair_pheomelanin")
 	_slider_row("%%CHAR_HAIR_GREY", 0.0, 1.0, 1.0 / 255.0, look.hair_grey, _percent,
-			func(v: float) -> void: look.hair_grey = v, "prop:hair_grey")
+			func(v: float) -> void:
+				look.hair_grey = v
+				if look.beard == 0:  # (a shaven beard's shade shows too, and has no slider)
+					look.beard_grey = v,
+			"prop:hair_grey")
 	_beard_row()
 	if look.beard > 0:  # the beard's settings (BeardCut), through look.beard_cut each time
 		_slider_row("%%CHAR_BEARD_LENGTH", 0.0, 1.0, 1.0 / 255.0, look.beard_cut.length,

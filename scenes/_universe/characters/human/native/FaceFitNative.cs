@@ -106,8 +106,8 @@ public partial class FaceFitNative : RefCounted
     /// over the metres it was taken from, looked for where it is under 0 or missing }.
     /// Returns { "weights": float[] K, "poses": an Array of Stance.Told()'s, "nears": float[] (1 over metres, per photo), "read": an Array of
     /// Vector3[] N (m, on the head: how far off it reads each landmark there, both told together), "rms": what is left between the
-    /// landmarks (m, on the head), "head": Vector3[] N, the landmarks moved by the first [toldTogether] keys alone, "sure": float[] T x T, how
-    /// surely those are then known, together (the inverse of their covariance) }.
+    /// landmarks (m, on the head); for [toldTogether] over 0, "sure": float[] T x T, how surely the first T keys are then known, together (the
+    /// inverse of their covariance) }.
     /// [loadDown] / [loadUp]: what a key loads the face by per unit of its weight squared, below 0 and above it (CreatorLimits), and
     /// [budget] the most they may come to together: the nearest face within it, not the nearest face shrunk to it afterwards. Empty: no such
     /// limit. [saysSure] and [says] (S x S, S): another reader's word on the first S keys, who looks at the pictures and not at their
@@ -190,10 +190,7 @@ public partial class FaceFitNative : RefCounted
         out_["nears"] = nears;
         out_["rms"] = Math.Sqrt(left / Math.Max(counted, 1e-12));
         if (toldTogether > 0)
-        {
-            out_["head"] = Moved(baseLandmarks, deltas, w, 0, toldTogether);
             out_["sure"] = Sure(a, toldTogether, j => j < k && (w[j] <= lower[j] || w[j] >= upper[j]));
-        }
         return out_;
     }
 
@@ -454,6 +451,19 @@ public partial class FaceFitNative : RefCounted
             }
         }
         return mixed;
+    }
+
+    /// <summary>
+    /// The S weights a reader means who [says] this of them (S numbers: [sure], S x S, how surely it tells them, together, times them).
+    /// </summary>
+    internal static float[] Meant(float[] says, float[] sure)
+    {
+        int count = says.Length;
+        var surely = new double[count, count];
+        for (int j = 0; j < count; j++)
+            for (int l = 0; l < count; l++)
+                surely[j, l] = sure[j * count + l];
+        return Singles(SolveFixed(surely, Array.ConvertAll(says, one => (double)one), new double?[count]), 0, count);
     }
 
     /// <summary>

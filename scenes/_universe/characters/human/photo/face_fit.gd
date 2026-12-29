@@ -97,6 +97,14 @@ const ALIKE: float = 16.0
 ## A photo is read as one of a face at rest up to this much of an ordinary smile (x), as one of a face that smiles from y on, as both in
 ## between.
 const SMILING := Vector2(0.2, 0.6)
+## How far the heads were turned (turn()) on the photos that taught what a reader gets wrong: of faces from the front, turned a little,
+## turned aside. A photo in between is read as both of those it lies between: the more a head is turned, the more a cheek, a jaw or a nose
+## is misread, and otherwise. (Read as one from the front, a photo at 45 degrees gave a head further from its own than the mean face,
+## 2026-12-29.)
+const TURNS := Vector3(0.03, 0.295, 0.76)
+## How many times more is misread of a face that smiles than of one at rest (its square): what the photos from the front say, for those of
+## a head turned.
+const SMILE_COSTS: float = 2.2
 const ROUNDS: int = 6
 ## How much of the creator's budget the fit may use: a character past its budget is shown with all its sliders shrunk, and in the creator
 ## none of them could be raised.
@@ -210,42 +218,118 @@ static func _model_over(look: CharacterAppearance) -> Dictionary:
 	return {"base": base, "normals": normals, "deltas": deltas, "keys": used, "law": FacePopulation.keys().size() - 1}
 
 
-## Per landmark, how surely it is read on a photo of a face: 1 over the square of how far off it is (m); 0 where our head has no match.
-static func landmark_weights() -> PackedFloat32Array:
-	return _counts(FaceFitData.Reading.PHOTO)
+## As which of the photos that taught a reader's errors (TURNS) one that has its landmarks at [param points] (none: one from the front) is
+## read: { FaceFitData.Reading: its share }.
+static func turned_as(points: PackedVector3Array) -> Dictionary:
+	var turned: float = absf(turn(points)) if points.size() == FaceFitData.LANDMARKS else 0.0
+	if turned >= TURNS.z:
+		return {FaceFitData.Reading.ASIDE: 1.0}
+	if turned <= TURNS.x:
+		return {FaceFitData.Reading.PHOTO: 1.0}
+	var before: FaceFitData.Reading = FaceFitData.Reading.PHOTO if turned < TURNS.y else FaceFitData.Reading.TURNED
+	var after: FaceFitData.Reading = FaceFitData.Reading.TURNED if turned < TURNS.y else FaceFitData.Reading.ASIDE
+	var share: float = inverse_lerp(TURNS.x, TURNS.y, turned) if turned < TURNS.y else inverse_lerp(TURNS.y, TURNS.z, turned)
+	return {before: 1.0 - share, after: share}
 
 
-static func _counts(reading: FaceFitData.Reading, mirrored: bool = false) -> PackedFloat32Array:
-	var out: PackedFloat32Array = FaceFitData.load_shared().sureness(reading, mirrored)
+## How far off its place each landmark is read, as a rule, on a photo that has them at [param points] (m on the head): as those kinds of
+## photos that tell it say.
+static func usually_off(points: PackedVector3Array) -> PackedVector3Array:
+	var data: FaceFitData = FaceFitData.load_shared()
+	var shares: Dictionary = turned_as(points)
+	var out := PackedVector3Array()
+	var told := PackedFloat32Array()
+	out.resize(FaceFitData.LANDMARKS)
+	told.resize(FaceFitData.LANDMARKS)
+	for reading: FaceFitData.Reading in shares:
+		var mirrored: bool = reading != FaceFitData.Reading.PHOTO and turn(points) < 0.0
+		var off: PackedVector3Array = data.usual_of(reading, mirrored)
+		var sure: PackedFloat32Array = data.sureness(reading, mirrored)
+		for i in out.size():
+			if sure[i] > 0.0:
+				out[i] += off[i] * shares[reading]
+				told[i] += shares[reading]
 	for i in out.size():
-		out[i] /= ALIKE
+		out[i] /= maxf(told[i], 1e-6)
 	return out
 
 
-## A photo whose landmarks are [param points] as FaceFitNative.Fit takes it, read as [param reading] is. [param smile]: how much its face
-## smiles (1: an ordinary smile): the more it does, the less sure its shape.
-static func _view(points: PackedVector3Array, reading: FaceFitData.Reading, near: float, smile: float = 0.0) -> Dictionary:
+## Per landmark, how surely it is read on a photo of a face at rest that has them at [param points] (none: one from the front): 1 over the
+## square of how far off it is (m); 0 where our head has no match.
+static func landmark_weights(points := PackedVector3Array()) -> PackedFloat32Array:
+	return _counts(turned_as(points), points, 0.0)
+
+
+## landmark_weights(), of a photo read as its [param shares] say (_view()'s) whose face smiles by [param smiling] (0..1: SMILING).
+static func _counts(shares: Dictionary, points: PackedVector3Array, smiling: float) -> PackedFloat32Array:
+	var off := PackedFloat32Array()  # (its square; how much of it is told)
+	var told := PackedFloat32Array()
+	off.resize(FaceFitData.LANDMARKS)
+	told.resize(FaceFitData.LANDMARKS)
+	for reading: FaceFitData.Reading in shares:
+		var sure: PackedFloat32Array = FaceFitData.load_shared().sureness(reading, _turned(reading) and turn(points) < 0.0)
+		for i in sure.size():
+			if sure[i] > 0.0:
+				off[i] += shares[reading] * _wrong(reading, smiling) / sure[i]
+				told[i] += shares[reading]
+	var out := PackedFloat32Array()
+	for i in off.size():
+		out.append(told[i] * told[i] / (off[i] * ALIKE) if off[i] > 0.0 else 0.0)
+	return out
+
+
+static func _turned(reading: FaceFitData.Reading) -> bool:
+	return reading == FaceFitData.Reading.ASIDE or reading == FaceFitData.Reading.TURNED
+
+
+## How many times more than [param reading]'s own errors a face that smiles by [param smiling] is read with (their squares).
+static func _wrong(reading: FaceFitData.Reading, smiling: float) -> float:
+	return lerpf(1.0, SMILE_COSTS, smiling) if _turned(reading) else 1.0
+
+
+## A photo whose landmarks are [param points] as FaceFitNative.Fit takes it: how it errs as the photos it is like do, each kind for its
+## share (turned_as(), SMILING). [param smile]: how much its face smiles (1: an ordinary smile): the more it does, the less sure its shape.
+static func _view(points: PackedVector3Array, near: float, smile: float = 0.0) -> Dictionary:
 	var data: FaceFitData = FaceFitData.load_shared()
-	var mirrored: bool = reading == FaceFitData.Reading.ASIDE and turn(points) < 0.0
-	var counts: PackedFloat32Array = _counts(reading, mirrored)
-	var ways: PackedFloat32Array = data.ways_of(reading, mirrored)
-	var smiling: float = clampf(inverse_lerp(SMILING.x, SMILING.y, smile), 0.0, 1.0) if reading == FaceFitData.Reading.PHOTO else 0.0
-	if smiling > 0.0:  # (as wrong as both, each for its share)
-		var more: PackedFloat32Array = data.ways_of(FaceFitData.Reading.SMILING)
-		for i in more.size():
-			more[i] *= sqrt(smiling)
-			ways[i] *= sqrt(1.0 - smiling)
-		ways = ways + more if smiling < 1.0 else more
-		var then: PackedFloat32Array = _counts(FaceFitData.Reading.SMILING)
-		for i in counts.size():
-			counts[i] = 1.0 / ((1.0 - smiling) / counts[i] + smiling / then[i]) if counts[i] > 0.0 and then[i] > 0.0 else 0.0
-	return {"points": points, "counts": counts, "off": data.usual_of(reading, mirrored), "ways": ways, "near": near}
+	var smiling: float = clampf(inverse_lerp(SMILING.x, SMILING.y, smile), 0.0, 1.0)
+	var shares: Dictionary = turned_as(points)
+	if shares.has(FaceFitData.Reading.PHOTO) and smiling > 0.0:
+		var front: float = shares[FaceFitData.Reading.PHOTO]
+		shares.erase(FaceFitData.Reading.PHOTO)
+		if smiling < 1.0:
+			shares[FaceFitData.Reading.PHOTO] = front * (1.0 - smiling)
+		shares[FaceFitData.Reading.SMILING] = front * smiling
+	var ways := PackedFloat32Array()
+	for reading: FaceFitData.Reading in shares:
+		var these: PackedFloat32Array = data.ways_of(reading, _turned(reading) and turn(points) < 0.0)
+		var wrong: float = sqrt(shares[reading] * _wrong(reading, smiling))
+		if wrong != 1.0:
+			for i in these.size():
+				these[i] *= wrong
+		ways.append_array(these)
+	return {"points": points, "counts": _counts(shares, points, smiling), "off": usually_off(points), "ways": ways, "near": near}
+
+
+## Adds to [param word] (FaceFitNative.Retold's) what [param other], of another photo, says of the [param law] first ways, the face's: each
+## photo has its own smile.
+static func _say_too(word: Dictionary, other: Dictionary, law: int) -> void:
+	var says: PackedFloat32Array = word["says"]
+	var sure: PackedFloat32Array = word["sure"]
+	var more: PackedFloat32Array = other["says"]
+	var surer: PackedFloat32Array = other["sure"]
+	var each: int = says.size()
+	for j in law:
+		says[j] += more[j]
+		for at in range(j * each, j * each + law):
+			sure[at] += surer[at]
+	word["says"] = says
+	word["sure"] = sure
 
 
 ## Fits the face of [param look] (its body as the player chose it) to [param views]: per photo, its 478 landmarks
 ## (FaceDetectNative "points"), the front photo first, the others turned aside. [param nears]: per photo, 1 over the metres it was taken
-## from, looked for where it is under 0 or missing. [param shown]: the face as the pictures show it (PhotoShape.read()'s); {}: their
-## landmarks alone tell. Returns {} without the solver, else:
+## from, looked for where it is under 0 or missing. [param shown]: the face as the front one's picture shows it (PhotoShape.read()'s); {}:
+## their landmarks alone tell; [param besides]: as the others' do. Returns {} without the solver, else:
 ##   "look": the fitted CharacterAppearance, "weights": { key: weight }, its expression as it is worn once the brows and lids are the face's
 ##   "expression": the whole of it as the photo first looked ({ key: weight }; FacePhotoCheck)
 ##   "stood": how the head stands on the front photo (pose_on()'s, without its body), "nears": per photo, as [param nears]
@@ -253,7 +337,7 @@ static func _view(points: PackedVector3Array, reading: FaceFitData.Reading, near
 ##   "rms": what is left between the front photo's landmarks and the head's (m)
 ##   "front", "model": the front photo and the body (model()), for at_rest()
 static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nears := PackedFloat32Array(),
-		shown: Dictionary = {}) -> Dictionary:
+		shown: Dictionary = {}, besides: Array[Dictionary] = []) -> Dictionary:
 	var solver: Object = native()
 	if solver == null or FaceFitData.load_shared() == null or views.is_empty():
 		return {}
@@ -264,6 +348,8 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nea
 	var word: Dictionary = {}
 	if not shown.is_empty():
 		word = solver.call("Retold", shown["ways"], shown["sure"], usual.slice(1), FacePopulation.root())
+		for other in besides:
+			_say_too(word, solver.call("Retold", other["ways"], other["sure"], usual.slice(1), FacePopulation.root()), law)
 	var solved: Dictionary = solve(m, views, nears, word, PhotoShape.smile(shown))
 	var found: PackedFloat32Array = solved["weights"]
 	var expression: Dictionary = {}
@@ -282,13 +368,12 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nea
 
 ## FaceFitNative.Fit's answer for fit()'s [param views] and [param nears] over [param m] (model()'s), and its [param word] on what the
 ## pictures show of the face and of its smile ("sure" and "says", FaceFitNative.Retold's; {}: nothing). [param smile]: how much the
-## front one smiles.
+## front one smiles. With [param how_sure], how surely the ways of the law of faces are then told too ("sure").
 static func solve(m: Dictionary, views: Array[PackedVector3Array], nears := PackedFloat32Array(), word: Dictionary = {},
-		smile: float = 0.0) -> Dictionary:
+		smile: float = 0.0, how_sure: bool = false) -> Dictionary:
 	var photos: Array = []
 	for v in views.size():
-		photos.append(_view(views[v], FaceFitData.Reading.ASIDE if v > 0 else FaceFitData.Reading.PHOTO, nears[v] if v < nears.size() else -1.0,
-				smile))
+		photos.append(_view(views[v], nears[v] if v < nears.size() else -1.0, smile))
 	var used: Array[String] = m["keys"]
 	var bounds: Array[PackedFloat32Array] = _bounds(m, views[0])
 	for j in used.size():
@@ -296,8 +381,8 @@ static func solve(m: Dictionary, views: Array[PackedVector3Array], nears := Pack
 			bounds[0][j] = 0.0
 			bounds[1][j] = 0.0
 	var none := PackedFloat32Array()
-	return native().call("Fit", m["base"], m["normals"], m["deltas"], bounds[0], bounds[1], bounds[2], photos, ROUNDS, m["law"],
-			none, none, 0.0, word.get("sure", none), word.get("says", none))
+	return native().call("Fit", m["base"], m["normals"], m["deltas"], bounds[0], bounds[1], bounds[2], photos, ROUNDS,
+			m["law"] if how_sure else 0, none, none, 0.0, word.get("sure", none), word.get("says", none))
 
 
 ## The face [param face] (fit()'s, whose "look" a profile may have moved since) with the brows, the lids and the expression its front
@@ -324,11 +409,11 @@ static func at_rest(face: Dictionary, drawn := PackedVector3Array(), brows: Dict
 	var look: CharacterAppearance = (face["look"] as CharacterAppearance).duplicate_appearance()
 	for key: String in REST_KEYS:
 		look.modifiers.erase(CharacterAppearance.modifier_id(key))
-	var off: PackedVector3Array = drawn if not drawn.is_empty() else FaceFitData.load_shared().usual_of(FaceFitData.Reading.PHOTO)
+	var off: PackedVector3Array = drawn if not drawn.is_empty() else usually_off(face["front"])
 	var read: PackedVector3Array = (face["read"] as PackedVector3Array).duplicate()
 	for i in REST_MARKS:
 		read[i] = off[i]
-	var counts: PackedFloat32Array = landmark_weights()
+	var counts: PackedFloat32Array = landmark_weights(face["front"])
 	if not brows.is_empty():
 		for brow: Array in PhotoBrows.BROWS:
 			for edge: Array in brow:
@@ -437,10 +522,10 @@ static func pose_on(look: CharacterAppearance, points: PackedVector3Array, expre
 	var smiled: PackedVector3Array = data.smile_moves(marks, expression)
 	for i in marks.size():
 		marks[i] += smiled[i]
-	var seen: PackedVector3Array = read.duplicate() if not read.is_empty() else data.usual_of(FaceFitData.Reading.PHOTO)
+	var seen: PackedVector3Array = read.duplicate() if not read.is_empty() else usually_off(points)
 	for i in marks.size():
 		seen[i] += marks[i]
-	var out: Dictionary = solver.call("Pose", seen, normals, landmark_weights(), points, near)
+	var out: Dictionary = solver.call("Pose", seen, normals, landmark_weights(points), points, near)
 	out["body"] = body
 	out["marks"] = marks
 	return out
@@ -472,7 +557,7 @@ static func placed(look: CharacterAppearance, points: PackedVector3Array, expres
 	var stood: Dictionary = pose_on(look, points, expression)
 	if stood.is_empty():
 		return PackedVector2Array()
-	var marks: PackedVector3Array = FaceFitData.load_shared().usual_of(FaceFitData.Reading.PHOTO)
+	var marks: PackedVector3Array = usually_off(points)
 	for i in marks.size():
 		marks[i] += stood["marks"][i]
 	return laid(marks, stood)
