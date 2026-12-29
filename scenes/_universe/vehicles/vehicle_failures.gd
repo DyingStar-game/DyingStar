@@ -8,6 +8,8 @@ extends RefCounted
 
 ## A door (or bay hatch) zone under this health (0..1) is jammed.
 var door_jam_health: float = 0.4
+## A door pulled out of shape by this much (m) leaves its hinges.
+var door_tear_m: float = 0.4
 ## The zones of parts that come off whole (wheels, doors, hatches): one lost is a part to put back, not
 ## damage the body took, so total_damage leaves them out. zone name -> true, set by the Vehicle.
 var parts: Dictionary = {}
@@ -44,6 +46,12 @@ func _init(damage: VehicleDamage) -> void:
 ## blows, or thrown off with the part of its bay (Vehicle._eject_component).
 func is_door_torn(door_id: String) -> bool:
 	return _damage.health(door_id) <= 0.0
+
+
+## Share (0..1) of a door's health gone when the body crushed around it pulled it [param bent] (m) out of shape: jammed long
+## before it is torn off.
+func door_strain(bent: float) -> float:
+	return clampf(bent / maxf(door_tear_m, 0.01), 0.0, 1.0)
 
 
 ## Whether door [param door_id] is jammed: its zone is under door_jam_health.

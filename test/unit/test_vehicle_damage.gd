@@ -225,7 +225,7 @@ func test_every_collision_zone_of_the_truck_is_named() -> void:
 	add_child_autofree(truck)
 	await wait_physics_frames(2)
 	var zones: Array[String] = []
-	for i in truck._shape_count():
+	for i in truck.shape_count():
 		zones.append(truck.charpy_zone(i))
 	zones.sort()
 	assert_eq(zones, ["bed", "bed_left", "bed_rear", "bed_right", "cabin", "front_l_door", "front_r_door",
