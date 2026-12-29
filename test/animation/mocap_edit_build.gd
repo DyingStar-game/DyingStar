@@ -148,6 +148,7 @@ func _trim(capture: RefCounted, trim: Dictionary) -> String:
 	var last: int = clampi(int(round(float(trim.get("end", 1e9)) * capture.fps)), first + 1, capture.frames - 1)
 	capture.points = capture.points.slice(first * count, (last + 1) * count)
 	capture.valid = capture.valid.slice(first * count, (last + 1) * count)
+	capture.finger_axes = capture.finger_axes.slice(first * 10, (last + 1) * 10)
 	capture.frames = last - first + 1
 	return ", kept %.2f-%.2f s" % [first / capture.fps, last / capture.fps]
 

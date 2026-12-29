@@ -65,7 +65,8 @@ Measured with 4K cameras whose lens sees about 70 deg across (f ~ 2700 px), four
 - Hands: RTMW reads the whole body at 288 x 384, so detect2d.py reads each hand again on a crop of the frame at
   its filmed size. Fingers are only as good as the hand's pixels: 70-190 px in 1080p at 2 m is enough for a hand
   opening or closing, not for finger detail; for takes where the fingers matter, bring cameras closer to the
-  hands or film in 4K (the body needs no more than 1080p).
+  hands or film in 4K (the body needs no more than 1080p), 30 fps being enough. Two cameras at least must see each
+  hand: what a single one shows, or none, is only bridged by what a hand and its forearm can do.
 
 ## The ChArUco boards (A4 printer)
 
@@ -185,9 +186,19 @@ To keep only part of a take, write the seconds to keep (as the Animation panel's
 part starts at the middle of the scene.
 
 `model_overlay.py` films the animated character from every calibrated camera (Godot, the preview scene's
-`--view-camera`) and lays it over that camera's undistorted video: where the character leaves the person, the
-animation (not the capture) is wrong. `overlay.py` checks the capture itself: the triangulated skeleton over the
-2D detections.
+`--views`) and lays it over that camera's undistorted video: where the character leaves the person, the
+animation (not the capture) is wrong. It writes two videos, `<take>_model_overlay.mp4` (the whole pictures) and
+`<take>_hands_overlay.mp4` (each hand close up in every camera). The character has the person's arm lengths there:
+its own are a quarter shorter (48 cm from shoulder to wrist, 62 on the person filmed in December 2026), so its hands
+cannot be where the filmed ones are; `--game-arms` shows it with its own, as in the game. `overlay.py` checks the
+capture itself: the triangulated skeleton over the 2D detections.
+
+The same comparison in numbers, in a few seconds and with no picture (wrists, elbows, palms and every phalanx of the
+converted take against the filmed ones, and how much they tremble):
+
+```sh
+godot --headless --path . res://test/animation/mocap_check.tscn -- --keypoints=$WORK/Idle_Loop/Idle_Loop_kp3d.npz
+```
 
 Then in Godot:
 
@@ -196,3 +207,15 @@ godot --path . res://test/animation/flowhmr_preview.tscn -- \
     --keypoints=$WORK/Idle_Loop/Idle_Loop_kp3d.npz --in-place --loop-blend=0.3 --show-points \
     --save=res://test/animation/Idle_Loop.res
 ```
+
+## The hands
+
+- `triangulate.py` ends by laying each hand on all the views at once as a jointed hand of constant size
+  (`hand_fit.py`): no hole behind a finger or a box, joints that only bend as they can, a hand turned about its
+  forearm and bent at the wrist no further than a real one, two hands that touch without going through each other.
+  It prints the bone lengths it found, each camera's median error (2-3 mrad is good) and how often two cameras at
+  least saw the hand. `--no-hand-fit` keeps the points triangulated one by one, to compare. After changing it, run
+  `selftest_hands.py` (ten seconds): made-up hands clap in front of four cameras that are as wrong as real ones.
+- The conversion (`test/animation/keypoints_motion.gd`) copies the angles: every phalanx, the palm and the elbow are
+  turned as filmed. The hands' place only counts where it means something: two hands near each other keep their
+  distance (a clap, a box), a hand on the body stays on it. A hand no camera saw well enough is left at rest.

@@ -4,7 +4,8 @@ extends RefCounted
 ## for our humanoid rig, with no body model in between.
 ##
 ## The .npz holds the 133 COCO-WholeBody points of every frame, in metres, Y up, floor at Y = 0:
-##   keypoints (frames, 133, 3), valid (frames, 133), fps (1,), loop (1,)
+##   keypoints (frames, 133, 3), valid (frames, 133), fps (1,), loop (1,), and for the hands, laid on the pictures
+##   as jointed models (hand_fit.py): hand_model (2,), finger_axis (frames, 2, 5, 3)
 ##
 ## Each mapped bone gets a frame built from two directions measured on the points: the bone's own direction
 ## (towards the next joint) and a second one that fixes its twist (the elbow's bend plane, the palm's width,
@@ -58,41 +59,29 @@ const LEG_BEND_FULL := 30.0
 ## RTMW places the points: its "ears" sit low on the head, so a level look puts the nose ABOVE them (-10,
 ## measured on a 4-camera idle take on 2026-11-28). head_pitch_up_deg corrects a capture that disagrees.
 const REST_NOSE_DROP_DEG := -10.0
-## The fingers are driven by one curl each, measured on the chord from the knuckle to the fingertip (7-10 cm; the
-## thumb: from its second joint, its metacarpal keeping its own 4 cm segment), not by their phalanges: the middle
-## and end phalanges are 1-2 cm long, a dozen pixels in 1080p, and come back from the triangulation pointing
-## anywhere. The curl, counted from the rig's rest hand, spreads over the joints as a real hand does: the middle
-## joint as much as the knuckle, the end joint FINGER_DIP_RATIO of it (the thumb's two joints alike).
-const FINGER_DIP_RATIO := 0.67
-## Extra curl from the rest hand (deg): opening (negative) to a closed fist (positive).
-const FINGER_CURL_RANGE_DEG := Vector2(-30.0, 90.0)
-## Largest sideways spread of a finger from its rest (deg).
-const FINGER_SPREAD_DEG := 20.0
-## Fingers holding something do not move for seconds on end, but their points do: a fingertip behind a box is
-## triangulated on half the frames, and even smoothed its curl drifted 30-50 deg in a few seconds while the real
-## hand held still. In 1080p from 2 m only clear, lasting changes (a hand opening, closing) can be trusted. So a
-## finger's curl is only read on the frames where its knuckle and tip were triangulated (interpolated between
-## them); the four fingers of a hand share one grip, a median over +-FINGER_HOLD_S (a change shorter than that is
-## noise) then a mean over +-FINGER_SMOOTH_S; each finger adds its own difference to that grip, and its sideways
-## spread, as one value for the whole clip (their median over the frames that saw it), within +-FINGER_OWN_DEG.
-## `grip_deg` (left, right; negative = measured) gives a hand's grip instead: the finger points of a hand holding a
-## box said "relaxed" give or take 30 deg, the grip is the animator's to set.
-## The thumb: its own curl, like the grip; its base (metacarpal) turn, one mean rotation for the clip (it swung
-## 0-70 deg in a few seconds, averaged or not, while the real thumb held the box).
-const FINGER_HOLD_S := 1.0
-const FINGER_SMOOTH_S := 0.3
-const FINGER_OWN_DEG := 20.0
+## Where the thumb's pad faces on the rig's rest hand: (towards the thumb's side, along the fingers, out of the
+## palm). Read off the mesh (the thumb is flatter from nail to pad, its last two phalanges agree within 20 deg);
+## the thumb bends towards its pad, across the palm, not into it like the fingers.
+const THUMB_PAD := Vector3(-0.80, 0.20, 0.57)
 ## The neck and head are smoothed over this many seconds each side: seen from behind (a person turning round),
 ## RTMW guesses the nose and ears and the head would nod for a few frames.
 const HEAD_SMOOTH_S := 0.15
 
-## A hand turned further than this (deg) outside its wrist's limits is a guess (fingers hidden behind a box, a
-## hand seen edge-on): it goes back to the forearm's line rather than to the edge of the limits.
-const HAND_TRUST_DEG := 30.0
-## The arms keep the captured angles (the elbow's bend is steady when the person's is); only the slow part of the
-## gap between where that puts the hands and where they were filmed, smoothed over this many seconds each side,
-## is closed by IK. Closing it frame by frame made the elbow fold and unfold by 50 deg within a second.
-const WRIST_OFFSET_SMOOTH_S := 0.5
+## The arms keep the captured angles: the rig's are a quarter shorter than the person's (48 cm from shoulder to
+## wrist, 62 filmed), and reaching for where the hands were filmed locked its elbows straight. Only where the hands'
+## place matters do they go there: the more, the nearer the two wrists are to each other (m: fully under x, not at
+## all over y; a clap, a box carried), or a palm is to the body (m from the skin; hands on the hips, the thighs).
+const HANDS_TOGETHER_M := Vector2(0.45, 0.65)
+const HAND_ON_BODY_M := Vector2(0.02, 0.08)
+## A hand on the body is followed there only as far as the arm goes: fully under x, not at all over y (share of the
+## arm's length). An arm hanging along the thigh is past it.
+const ON_BODY_REACH := Vector2(0.92, 1.08)
+## Reaching further than this share of its length, the arm goes less and less far: it never locks.
+const REACH_SOFT := 0.85
+## The body a palm can rest on: [point, point, distance (m) from the line between them to the skin].
+const BODY_PARTS: Array = [
+	[L_SHOULDER, R_HIP, 0.13], [R_SHOULDER, L_HIP, 0.13], [L_HIP, L_KNEE, 0.085], [R_HIP, R_KNEE, 0.085], [L_EAR, R_EAR, 0.10],
+]
 
 ## What a human joint can do, per bone (its rotation from the rig's rest, relative to its parent), in degrees:
 ## [flexion min, flexion max, side swing (+-), twist about the bone (+-)]. Flexion turns the bone towards the
@@ -112,20 +101,13 @@ const JOINT_LIMITS: Dictionary = {
 	"UpperLeg": [-35.0, 130.0, 60.0, 50.0],
 	"LowerLeg": [-10.0, 150.0, 8.0, 30.0],
 	"Foot": [-55.0, 30.0, 30.0, 25.0],
-	"ThumbMetacarpal": [-50.0, 50.0, 50.0, 15.0],
-	"ThumbProximal": [-20.0, 70.0, 15.0, 15.0],
-	"ThumbDistal": [-20.0, 85.0, 8.0, 8.0],
+	"ThumbMetacarpal": [-50.0, 50.0, 50.0, 30.0],
+	"ThumbProximal": [-25.0, 75.0, 30.0, 20.0],
+	"ThumbDistal": [-25.0, 90.0, 10.0, 10.0],
 	"Proximal": [-25.0, 95.0, 25.0, 10.0],
 	"Intermediate": [-10.0, 110.0, 4.0, 4.0],
 	"Distal": [-10.0, 85.0, 4.0, 4.0],
 }
-## The forearm's twist and the hand's rotation come from the hand's knuckles, a few centimetres apart and hidden
-## whenever the hand holds something: carrying a box, the forearm rolled 105 deg about itself while elbow and
-## wrist stayed put, and even on frames where the knuckles were triangulated the twist swung 50 deg within a
-## second. Both are read only on the frames where the wrist and the knuckles were triangulated (and the hand was
-## plausible), bridged in between, and only their slow trend is kept: a median then a mean over this many seconds
-## each side (the hand: WRIST_SMOOTH_S * 2/3). The elbow's bend, from the joints' positions, is kept as is.
-const WRIST_SMOOTH_S := 0.75
 
 
 ## Everything read from the .npz, or an error message.
@@ -136,6 +118,11 @@ class Capture extends RefCounted:
 	var loop: bool = false
 	var points: PackedVector3Array = []  # frames x 133, metres, Y up
 	var valid: PackedByteArray = []  # frames x 133
+	# Left, right: whether the hand's points are those of a jointed hand laid on the pictures. The others (never seen
+	# well enough, or a file from before hand_fit.py) are left at rest, in line with the forearm.
+	var hand_model: Array[bool] = [false, false]
+	# frames x 2 hands x 5 fingers: the axis the finger's joints bend about, towards the palm by a positive turn.
+	var finger_axes: PackedVector3Array = []
 
 
 ## What the conversion produced, with numbers worth printing.
@@ -156,6 +143,9 @@ class Result extends RefCounted:
 	# Capture (calibration world, metres) -> skeleton space, where the hips are put when not in place: a camera of
 	# the calibration carried through it films the character from where the real camera filmed the person.
 	var capture_to_skeleton: Transform3D = Transform3D()
+	# Left, right: from the rig's shoulder to where the wrist was filmed, against the filmed shoulder to wrist (median).
+	# RTMW's shoulder sits above the joint, so an arm of the filmed length would be too long for the rig's shoulder.
+	var arm_ratio: Vector2 = Vector2.ONE
 
 
 static func load_capture(path: String) -> Capture:
@@ -168,6 +158,8 @@ static func load_capture(path: String) -> Capture:
 	var valid: Dictionary = MocapRig.read_npy(zip, "valid.npy")
 	var fps: Dictionary = MocapRig.read_npy(zip, "fps.npy")
 	var loop: Dictionary = MocapRig.read_npy(zip, "loop.npy")
+	var model: Dictionary = MocapRig.read_npy(zip, "hand_model.npy")
+	var bend_axes: Dictionary = MocapRig.read_npy(zip, "finger_axis.npy")
 	zip.close()
 	for array in [points, valid, fps]:
 		if array.has("error"):
@@ -189,6 +181,12 @@ static func load_capture(path: String) -> Capture:
 		var ok: bool = flags[i] > 0.5 and p.is_finite()
 		capture.points[i] = p if ok else Vector3.ZERO
 		capture.valid[i] = 1 if ok else 0
+	if not model.has("error") and not bend_axes.has("error"):
+		var values: PackedFloat32Array = bend_axes["data"]
+		for i in capture.frames * 10:
+			capture.finger_axes.append(Vector3(values[i * 3], values[i * 3 + 1], values[i * 3 + 2]))
+		for side in 2:
+			capture.hand_model[side] = model["data"][side] > 0.5
 	return capture
 
 
@@ -204,8 +202,7 @@ static func convert(
 	finger_strength: float = 1.0,
 	head_pitch_up_deg: float = 0.0,
 	loop_blend_s: float = 0.0,
-	steady_hands: bool = false,
-	grip_deg: Vector2 = Vector2(-1.0, -1.0)
+	hands_as_filmed: bool = false
 ) -> Result:
 	var result: Result = Result.new()
 	result.frames = capture.frames
@@ -227,6 +224,9 @@ static func convert(
 	var to_rig: Basis = axes * Basis(Quaternion(Vector3.UP, _heading(points, capture.frames)))
 	for i in points.size():
 		points[i] = to_rig * points[i]
+	var finger_axes: PackedVector3Array = capture.finger_axes.duplicate()
+	for i in finger_axes.size():
+		finger_axes[i] = to_rig * finger_axes[i]
 	result.capture_to_rig = to_rig
 
 	var order: PackedInt32Array = MocapRig.parents_first(skeleton)
@@ -242,11 +242,10 @@ static func convert(
 	var all_seen: PackedByteArray = []
 	all_seen.resize(POINT_COUNT)
 	all_seen.fill(1)
-	var rest_frames: Dictionary = _bone_frames(rest_points, all_seen, axes, true)
+	var rest_axes: PackedVector3Array = rest_finger_axes(rest_points)
+	var rest_frames: Dictionary = _bone_frames(rest_points, all_seen, axes, true, rest_axes)
 	var keyed: Array[StringName] = _keyed_bones(skeleton, finger_strength > 0.0)
 	var joints: Dictionary = joint_frames(skeleton, rest_points, axes)
-	var finger_rest: Dictionary = _finger_rest(skeleton, rest_points)
-	var curls: Dictionary = _finger_curls(points, capture.valid, capture.frames, finger_rest, capture.fps, grip_deg)
 	result.mapped_bones = keyed.size()
 
 	# Scale and ground: capture legs -> rig legs; the capture's floor is Y = 0, the rig's is its ankles' rest
@@ -272,16 +271,20 @@ static func convert(
 
 	# Per frame: local rotation of every keyed bone, the hips' position.
 	var locals: Array = []  # per frame: Dictionary bone index -> Quaternion
-	var hands_seen: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]
-	var poseds: Array = []  # per frame: Dictionary bone index -> global rotation, before the arms' IK
-	var wrist_offsets: Array = []  # per frame: [left, right] captured wrist - the rig's wrist with copied angles
+	var arm_ratios: Array = [[], []]  # per side: see Result.arm_ratio
 	var hips_positions: Array[Vector3] = []
 	for frame in capture.frames:
 		var frame_points: PackedVector3Array = points.slice(frame * POINT_COUNT, (frame + 1) * POINT_COUNT)
-		var turns: Dictionary = _turns(_bone_frames(frame_points, seen, axes, false), rest_frames)
+		var frame_axes: PackedVector3Array = finger_axes.slice(frame * 10, (frame + 1) * 10)
+		for side in 2:
+			if capture.hand_model[side]:
+				_move_thumb_base(frame_points, rest_points, HAND_BASE[side])
+			else:
+				for finger in frame_axes.size() / 2:
+					frame_axes[side * 5 + finger] = Vector3.ZERO
+		var turns: Dictionary = _turns(_bone_frames(frame_points, seen, axes, false, frame_axes), rest_frames)
 		var posed: Dictionary = {}
 		var frame_locals: Dictionary = {}
-		var untrusted_hand: Array[bool] = [false, false]
 		for bone in order:
 			var parent: int = skeleton.get_bone_parent(bone)
 			var parent_posed: Quaternion = posed.get(parent, Quaternion())
@@ -291,18 +294,22 @@ static func convert(
 			var target: Quaternion = follow
 			if turns.has(bone_name):
 				target = (turns[bone_name] as Quaternion) * (global_rest[bone] as Quaternion)
+				if _is_finger(bone_name):
+					# The fingers' shape goes with the hand, wherever its own limits left it.
+					target = _carried_by_hand(skeleton, bone_name, posed, turns, global_rest) * target
+			elif String(bone_name).ends_with("LowerArm") and joints.has(bone):
+				# No hand to say how the forearm is turned about itself: the shortest way from the upper arm.
+				var side: int = 0 if String(bone_name).begins_with("Left") else 1
+				var fore: Vector3 = frame_points[L_WRIST + side] - frame_points[L_ELBOW + side]
+				if fore.length_squared() > 1e-8:
+					target = Quaternion((follow * (joints[bone]["along"] as Vector3)).normalized(), fore.normalized()) * follow
 			elif bone_name == &"Neck" and head != -1 and turns.has(&"Head"):
 				# No point on the neck itself: it takes half the head's turn.
 				target = follow.slerp((turns[&"Head"] as Quaternion) * (global_rest[bone] as Quaternion), 0.5)
 			var local: Quaternion = (parent_posed.inverse() * target).normalized()
-			if curls.has(bone):
-				local = _curled_phalanx(rest_local, joints[bone], curls[bone], frame)
 			if joints.has(bone):
 				var kept: Array = limit_joint(rest_local, local, joints[bone])
 				local = kept[0]
-				if kept[1] > HAND_TRUST_DEG and (bone_name == &"LeftHand" or bone_name == &"RightHand"):
-					local = rest_local
-					untrusted_hand[0 if bone_name == &"LeftHand" else 1] = true
 				if kept[1] > 0.5:
 					var before: Array = result.limited.get(String(bone_name), [0, 0.0, [0, 0, 0]])
 					var by_part: Array = (before[2] as Array).duplicate()
@@ -313,16 +320,9 @@ static func convert(
 			posed[bone] = parent_posed * local
 			if keyed.has(bone_name):
 				frame_locals[bone] = local
-		poseds.append(posed)
-		wrist_offsets.append(_wrist_offsets(skeleton, order, posed, frame_points, scale))
+		_reach_wrists(skeleton, order, posed, frame_locals,
+				_wrist_offsets(skeleton, order, posed, frame_points, scale, hands_as_filmed, arm_ratios), joints)
 		locals.append(frame_locals)
-		for side in 2:
-			var b: int = frame * POINT_COUNT
-			var hand_points: int = HAND_BASE[side]
-			var ok: bool = not untrusted_hand[side]
-			for k in [hand_points, hand_points + 5, hand_points + 9, hand_points + 17]:
-				ok = ok and capture.valid[b + k] == 1
-			hands_seen[side].append(1 if ok else 0)
 
 		var mid_hip: Vector3 = _mid(points, frame, L_HIP, R_HIP)
 		var moved: Vector3 = mid_hip - start_hip
@@ -335,33 +335,11 @@ static func convert(
 		var hips_turn: Quaternion = turns.get(&"Hips", Quaternion())
 		hips_positions.append(hip_center + hips_turn * hips_offset)
 
-	var offset_half: int = int(round(WRIST_OFFSET_SMOOTH_S * capture.fps))
 	for side in 2:
-		for axis in 3:
-			var values: PackedFloat32Array = []
-			for frame in capture.frames:
-				values.append((wrist_offsets[frame][side] as Vector3)[axis])
-			values = _median_mean(values, offset_half)
-			for frame in capture.frames:
-				var v: Vector3 = wrist_offsets[frame][side]
-				v[axis] = values[frame]
-				wrist_offsets[frame][side] = v
-	for frame in capture.frames:
-		_reach_wrists(skeleton, order, poseds[frame], locals[frame], wrist_offsets[frame])
-	_steady_wrists(locals, skeleton, joints, hands_seen, int(round(WRIST_SMOOTH_S * capture.fps)))
-	var thumbs: Array = []
-	for side in SIDES:
-		for segment in THUMB_BONES:
-			thumbs.append(StringName(side + "Thumb" + segment))
-	for metacarpal in thumbs.slice(0, 1) + thumbs.slice(3, 4):
-		var bone: int = skeleton.find_bone(metacarpal)
-		if bone != -1 and (locals[0] as Dictionary).has(bone):
-			var mean: Quaternion = _mean_rotation(locals, bone)
-			for frame_locals in locals:
-				frame_locals[bone] = mean
+		(arm_ratios[side] as Array).sort()
+		if not (arm_ratios[side] as Array).is_empty():
+			result.arm_ratio[side] = arm_ratios[side][arm_ratios[side].size() / 2]
 	_smooth_bones(locals, skeleton, [&"Neck", &"Head"], int(round(HEAD_SMOOTH_S * capture.fps)))
-	if steady_hands:
-		_hold_mean_hands(locals, skeleton)
 	if capture.loop and loop_blend_s > 0.0:
 		var gap: Array = _blend_loop(locals, hips_positions, int(round(loop_blend_s * capture.fps)))
 		result.loop_gap_deg = gap[0]
@@ -450,7 +428,9 @@ static func rest_keypoints(skeleton: Skeleton3D) -> PackedVector3Array:
 
 ## The second rotation of each bone, from capture or rest points. `rest` swaps the knee's bend plane, noise on
 ## a nearly straight rest leg, for the body's forward.
-static func _bone_frames(p: PackedVector3Array, seen: PackedByteArray, axes: Basis, rest: bool) -> Dictionary:
+## `finger_axes` (2 hands x 5 fingers): what each finger bends about; zero or missing leaves a hand and its fingers out.
+static func _bone_frames(p: PackedVector3Array, seen: PackedByteArray, axes: Basis, rest: bool,
+		finger_axes: PackedVector3Array) -> Dictionary:
 	var frames: Dictionary = {}
 	var ok: Callable = func(indices: Array) -> bool:
 		for i in indices:
@@ -481,6 +461,7 @@ static func _bone_frames(p: PackedVector3Array, seen: PackedByteArray, axes: Bas
 		var index_mcp: int = hand + 5
 		var middle_mcp: int = hand + 9
 		var little_mcp: int = hand + 17
+		var hand_known: bool = finger_axes.size() == 10 and finger_axes[side * 5] != Vector3.ZERO
 		if ok.call([shoulder, elbow, wrist]):
 			var upper: Vector3 = p[elbow] - p[shoulder]
 			var fore: Vector3 = p[wrist] - p[elbow]
@@ -488,19 +469,15 @@ static func _bone_frames(p: PackedVector3Array, seen: PackedByteArray, axes: Bas
 			if frames.has(&"chest_forward"):
 				frames[StringName(s + "UpperArm_neutral")] = _frame(upper, frames[&"chest_forward"])
 			frames[StringName(s + "arm_bend_deg")] = rad_to_deg(upper.angle_to(fore))
-			if ok.call([index_mcp, little_mcp]):
+			if hand_known:
 				frames[StringName(s + "LowerArm")] = _frame(fore, p[index_mcp] - p[little_mcp])
-		if ok.call([hand, index_mcp, middle_mcp, little_mcp]):
-			var width: Vector3 = p[index_mcp] - p[little_mcp]
-			var palm_normal: Vector3 = (p[index_mcp] - p[hand]).cross(p[little_mcp] - p[hand])
-			frames[StringName(s + "Hand")] = _frame(p[middle_mcp] - p[hand], width)
+		if hand_known:
+			frames[StringName(s + "Hand")] = _frame(p[middle_mcp] - p[hand], p[index_mcp] - p[little_mcp])
 			for finger in FINGERS.size():
 				var bones: Array[String] = THUMB_BONES if finger == 0 else FINGER_BONES
-				var hint: Vector3 = palm_normal if finger == 0 else width
 				for segment in 3:
 					var a: int = hand + 1 + finger * 4 + segment
-					if ok.call([a, a + 1]):
-						frames[StringName(s + FINGERS[finger] + bones[segment])] = _frame(p[a + 1] - p[a], hint)
+					frames[StringName(s + FINGERS[finger] + bones[segment])] = _frame(p[a + 1] - p[a], finger_axes[side * 5 + finger])
 		var hip: int = L_HIP + side
 		var knee: int = L_KNEE + side
 		var ankle: int = L_ANKLE + side
@@ -573,6 +550,59 @@ static func _keyed_bones(skeleton: Skeleton3D, fingers: bool) -> Array[StringNam
 	return present
 
 
+## The rig's rest hand as axes: X towards the thumb's side, Y along the fingers, Z out of the palm (the side the
+## fingers curl to at rest, 7-21 deg each). Not a rotation on the left hand: its mirror image.
+static func rest_palm(rest_points: PackedVector3Array, side: int) -> Basis:
+	var hand: int = HAND_BASE[side]
+	var y: Vector3 = (rest_points[hand + 9] - rest_points[hand]).normalized()
+	var x: Vector3 = rest_points[hand + 5] - rest_points[hand + 17]
+	x = (x - y * x.dot(y)).normalized()
+	var curl: Vector3 = Vector3.ZERO
+	for finger in range(1, 5):
+		var a: Vector3 = rest_points[hand + 1 + finger * 4]
+		var b: Vector3 = rest_points[hand + 2 + finger * 4]
+		var c: Vector3 = rest_points[hand + 3 + finger * 4]
+		curl += (c - b).normalized() - (b - a).normalized()
+	var z: Vector3 = x.cross(y)
+	return Basis(x, y, z if curl.dot(z) >= 0.0 else -z)
+
+
+## 2 hands x 5 fingers: what each of the rig's fingers bends about, towards the palm by a positive turn; the
+## thumb towards its pad (THUMB_PAD).
+static func rest_finger_axes(rest_points: PackedVector3Array) -> PackedVector3Array:
+	var out: PackedVector3Array = []
+	for side in 2:
+		var palm: Basis = rest_palm(rest_points, side)
+		for finger in FINGERS.size():
+			var first: int = HAND_BASE[side] + 1 + finger * 4 + (1 if finger == 0 else 0)
+			var along: Vector3 = rest_points[first + 1] - rest_points[first]
+			var towards: Vector3 = palm * THUMB_PAD if finger == 0 else palm.z
+			out.append(along.cross(towards).normalized())
+	return out
+
+
+## Puts the filmed thumb's first joint where the rig has its own (the two differ by a centimetre): aimed from
+## there, the rig's thumb goes where the filmed one is, not merely parallel to it.
+static func _move_thumb_base(p: PackedVector3Array, rest_points: PackedVector3Array, hand: int) -> void:
+	var filmed = _frame(p[hand + 9] - p[hand], p[hand + 5] - p[hand + 17])
+	var rest = _frame(rest_points[hand + 9] - rest_points[hand], rest_points[hand + 5] - rest_points[hand + 17])
+	if filmed == null or rest == null:
+		return
+	var size: float = p[hand].distance_to(p[hand + 9]) / rest_points[hand].distance_to(rest_points[hand + 9])
+	p[hand + 1] = p[hand] + (filmed as Basis) * ((rest as Basis).transposed() * (rest_points[hand + 1] - rest_points[hand])) * size
+
+
+## What separates the rig's hand as posed from the hand as filmed (none unless its limits stopped it).
+static func _carried_by_hand(skeleton: Skeleton3D, bone_name: StringName, posed: Dictionary, turns: Dictionary,
+		global_rest: Dictionary) -> Quaternion:
+	var hand_name: StringName = &"LeftHand" if String(bone_name).begins_with("Left") else &"RightHand"
+	var hand: int = skeleton.find_bone(hand_name)
+	if hand == -1 or not posed.has(hand) or not turns.has(hand_name):
+		return Quaternion()
+	var filmed: Quaternion = (turns[hand_name] as Quaternion) * (global_rest[hand] as Quaternion)
+	return ((posed[hand] as Quaternion) * filmed.inverse()).normalized()
+
+
 ## Per limited bone (index): its anatomical axes in its own rest frame, and its JOINT_LIMITS entry:
 ## {"along": the bone towards its child joint, "flex": the axis a flexion turns it about (positive = flexing),
 ## "side": along x flex, "limits": [flex min, flex max, side, twist] in radians}.
@@ -581,6 +611,7 @@ static func joint_frames(skeleton: Skeleton3D, rest_points: PackedVector3Array, 
 	var up: Vector3 = axes.y.normalized()
 	var forward: Vector3 = axes.z.normalized()
 	var o: Callable = func(bone: String) -> Vector3: return MocapRig.bone_origin(skeleton, StringName(bone))
+	var bend_axes: PackedVector3Array = rest_finger_axes(rest_points)
 	var out: Dictionary = {}
 	# name -> [along (skeleton space), the way the child end moves when the joint flexes(, the parent segment's
 	# direction, for the joints whose flexion counts from the straight limb)]
@@ -594,18 +625,8 @@ static func joint_frames(skeleton: Skeleton3D, rest_points: PackedVector3Array, 
 	for side in 2:
 		var s: String = SIDES[side]
 		var hand: int = HAND_BASE[side]
-		var width: Vector3 = (rest_points[hand + 5] - rest_points[hand + 17]).normalized()
-		# The palm's side: where the fingers curl to at rest (each bends 7-21 deg).
-		var palm: Vector3 = Vector3.ZERO
-		for finger in range(1, 5):
-			var a: Vector3 = rest_points[hand + 1 + finger * 4]
-			var b: Vector3 = rest_points[hand + 2 + finger * 4]
-			var c: Vector3 = rest_points[hand + 3 + finger * 4]
-			palm += (c - b).normalized() - (b - a).normalized()
 		var along_hand: Vector3 = o.call(s + "MiddleProximal") - o.call(s + "Hand")
-		palm -= along_hand.normalized() * palm.dot(along_hand.normalized())
-		if palm.length_squared() < 1e-8:
-			palm = along_hand.cross(width)
+		var palm: Vector3 = rest_palm(rest_points, side).z
 		spec[s + "UpperArm"] = [o.call(s + "LowerArm") - o.call(s + "UpperArm"), forward]
 		var fore: Vector3 = o.call(s + "Hand") - o.call(s + "LowerArm")
 		# The forearm flexes towards the biceps: the front of the upper arm, whatever the rest pose.
@@ -621,7 +642,8 @@ static func joint_frames(skeleton: Skeleton3D, rest_points: PackedVector3Array, 
 			for segment in 3:
 				var a: int = hand + 1 + finger * 4 + segment
 				var before: Vector3 = rest_points[a] - rest_points[hand if segment == 0 else a - 1]
-				spec[s + FINGERS[finger] + bones[segment]] = [rest_points[a + 1] - rest_points[a], palm, before]
+				var along: Vector3 = rest_points[a + 1] - rest_points[a]
+				spec[s + FINGERS[finger] + bones[segment]] = [along, bend_axes[side * 5 + finger].cross(along), before]
 	for bone_name in spec:
 		var bone: int = skeleton.find_bone(StringName(bone_name))
 		var key: String = _limit_key(bone_name)
@@ -659,254 +681,6 @@ static func signed_angle(from: Vector3, to: Vector3, axis: Vector3) -> float:
 	if a.length_squared() < 1e-12 or b.length_squared() < 1e-12:
 		return 0.0
 	return atan2(a.cross(b).dot(axis), a.dot(b))
-
-
-## Per hand side and finger of the rig at rest (key side * 10 + finger, thumb = 0): its chord's points, phalanx
-## lengths, rest bends, chord spread, its bones and their share of the curl, and how the palm's normal
-## (index knuckle - wrist) x (little knuckle - wrist) relates to the palm's side.
-static func _finger_rest(skeleton: Skeleton3D, rest_points: PackedVector3Array) -> Dictionary:
-	var out: Dictionary = {}
-	for side in 2:
-		var hand: int = HAND_BASE[side]
-		# The rest fingers curl towards the palm: the side the palm normal must be flipped to, if needed.
-		var curl: Vector3 = Vector3.ZERO
-		for finger in range(1, 5):
-			var a: Vector3 = rest_points[hand + 1 + finger * 4]
-			var b: Vector3 = rest_points[hand + 2 + finger * 4]
-			var c: Vector3 = rest_points[hand + 3 + finger * 4]
-			curl += (c - b).normalized() - (b - a).normalized()
-		var palm_sign: float = 1.0 if curl.dot(_hand_frame(rest_points, 0, hand, 1.0)["palm"]) >= 0.0 else -1.0
-		var frame: Dictionary = _hand_frame(rest_points, 0, hand, palm_sign)
-		for finger in FINGERS.size():
-			var thumb: bool = finger == 0
-			var first: int = hand + 1 + finger * 4 + (1 if thumb else 0)  # the first driven joint
-			var chord: Dictionary = {"from": hand + 1 if thumb else hand, "base": first, "tip": hand + 4 + finger * 4,
-					"thumb": thumb}
-			var lengths: PackedFloat32Array = []
-			var bends: PackedFloat32Array = []
-			var previous: Vector3 = rest_points[first] - rest_points[chord["from"]]
-			for joint in range(first, chord["tip"]):
-				var seg: Vector3 = rest_points[joint + 1] - rest_points[joint]
-				lengths.append(seg.length())
-				bends.append(signed_angle(previous, seg, previous.cross(frame["palm"]).normalized()))
-				previous = seg
-			var names: Array[String] = FINGER_BONES
-			if thumb:
-				names = THUMB_BONES.slice(1)
-			var bones: Array[int] = []
-			for segment in names:
-				bones.append(skeleton.find_bone(StringName(SIDES[side] + FINGERS[finger] + segment)))
-			var ratios: PackedFloat32Array = [1.0, 1.0, FINGER_DIP_RATIO]
-			if thumb:
-				ratios = PackedFloat32Array([1.0, 1.0])
-			chord["lengths"] = lengths
-			chord["bends"] = bends
-			chord["ratios"] = ratios
-			chord["bones"] = bones
-			chord["palm_sign"] = palm_sign
-			chord["spread"] = _chord_angles(rest_points, 0, chord, frame).y
-			out[side * 10 + finger] = chord
-	return out
-
-
-## A hand's frame at one frame of `points`: "palm" is the side the fingers curl to, "width" index -> little
-## knuckle.
-static func _hand_frame(points: PackedVector3Array, frame: int, hand: int, palm_sign: float) -> Dictionary:
-	var b: int = frame * POINT_COUNT
-	var wrist: Vector3 = points[b + hand]
-	var normal: Vector3 = (points[b + hand + 5] - wrist).cross(points[b + hand + 17] - wrist)
-	return {"palm": normal.normalized() * palm_sign, "width": (points[b + hand + 17] - points[b + hand + 5]).normalized()}
-
-
-## The finger's chord (first driven joint -> tip) against the segment before it: x = its bend towards the palm,
-## y = its spread across the hand (rad).
-static func _chord_angles(points: PackedVector3Array, frame: int, chord: Dictionary, hand_frame: Dictionary) -> Vector2:
-	var b: int = frame * POINT_COUNT
-	var base: Vector3 = points[b + int(chord["base"])]
-	var before: Vector3 = (base - points[b + int(chord["from"])]).normalized()
-	var line: Vector3 = points[b + int(chord["tip"])] - base
-	var palm: Vector3 = hand_frame["palm"]
-	palm = (palm - before * palm.dot(before)).normalized()
-	var x: float = line.dot(before)
-	var y: float = line.dot(palm)
-	var z: float = line.dot(before.cross(palm))
-	return Vector2(_unwrap_bend(atan2(y, x)), atan2(z, sqrt(x * x + y * y)))
-
-
-## A finger's chord bend in [-90, 270) deg rather than atan2's (-180, 180]: a fist folds it past 180 deg.
-static func _unwrap_bend(angle: float) -> float:
-	return angle + TAU if angle < -PI / 2.0 else angle
-
-
-## Chord bend (rad) of a finger curled `curl` (rad) beyond its rest: each joint bends its rest bend plus its
-## share of the curl.
-static func _chord_of_curl(chord: Dictionary, curl: float) -> float:
-	var lengths: PackedFloat32Array = chord["lengths"]
-	var bends: PackedFloat32Array = chord["bends"]
-	var ratios: PackedFloat32Array = chord["ratios"]
-	var angle: float = 0.0
-	var sum: Vector2 = Vector2.ZERO
-	for segment in lengths.size():
-		angle += bends[segment] + ratios[segment] * curl
-		sum += Vector2(cos(angle), sin(angle)) * lengths[segment]
-	return _unwrap_bend(atan2(sum.y, sum.x))
-
-
-## Per driven finger bone (index): {"curl": its extra bend per frame (rad), "spread": per frame (rad, the four
-## fingers' first joint only)}.
-static func _finger_curls(points: PackedVector3Array, valid: PackedByteArray, frames: int, rest: Dictionary,
-		fps: float, grip_deg: Vector2 = Vector2(-1.0, -1.0)) -> Dictionary:
-	var low: float = deg_to_rad(FINGER_CURL_RANGE_DEG.x)
-	var high: float = deg_to_rad(FINGER_CURL_RANGE_DEG.y)
-	var spread_limit: float = deg_to_rad(FINGER_SPREAD_DEG)
-	var half: int = int(round(FINGER_SMOOTH_S * fps))
-	var hold: int = int(round(FINGER_HOLD_S * fps))
-	# Raw curl and spread of every finger, and the frames that measured it.
-	var raw: Dictionary = {}
-	for key in rest:
-		var side: int = key / 10
-		var chord: Dictionary = rest[key]
-		var hand: int = HAND_BASE[side]
-		var chord_low: float = _chord_of_curl(chord, low)
-		var chord_high: float = _chord_of_curl(chord, high)
-		var curl: PackedFloat32Array = []
-		var spread: PackedFloat32Array = []
-		var seen: PackedByteArray = []
-		for frame in frames:
-			var angles: Vector2 = _chord_angles(points, frame, chord, _hand_frame(points, frame, hand, chord["palm_sign"]))
-			var wanted: float = clampf(angles.x, minf(chord_low, chord_high), maxf(chord_low, chord_high))
-			var lo: float = low
-			var hi: float = high
-			for _step in 24:
-				var mid: float = (lo + hi) * 0.5
-				if _chord_of_curl(chord, mid) < wanted:
-					lo = mid
-				else:
-					hi = mid
-			curl.append((lo + hi) * 0.5)
-			spread.append(clampf(angles.y - float(chord["spread"]), -spread_limit, spread_limit))
-			var b: int = frame * POINT_COUNT
-			var ok: bool = valid[b + hand] == 1 and valid[b + int(chord["base"])] == 1 and valid[b + int(chord["tip"])] == 1
-			seen.append(1 if ok else 0)
-		raw[key] = {"curl": curl, "spread": spread, "seen": seen}
-	# Per hand: the grip (the four fingers' mean curl where at least two were measured), then each finger's own part.
-	var out: Dictionary = {}
-	for side in 2:
-		var grip: PackedFloat32Array = []
-		var grip_seen: PackedByteArray = []
-		for frame in frames:
-			var sum: float = 0.0
-			var count: int = 0
-			for finger in range(1, 5):
-				var entry: Dictionary = raw[side * 10 + finger]
-				if (entry["seen"] as PackedByteArray)[frame] == 1:
-					sum += (entry["curl"] as PackedFloat32Array)[frame]
-					count += 1
-			grip.append(sum / count if count >= 2 else 0.0)
-			grip_seen.append(1 if count >= 2 else 0)
-		grip = _median_mean(_bridge(grip, grip_seen), hold, half)
-		var forced: float = grip_deg.x if side == 0 else grip_deg.y
-		if forced >= 0.0:
-			# The animator's grip (a hand holding something): 1080p finger points cannot tell it from a relaxed
-			# hand, so it is given, not measured.
-			grip.fill(deg_to_rad(forced))
-		for finger in FINGERS.size():
-			var key: int = side * 10 + finger
-			var chord: Dictionary = rest[key]
-			var entry: Dictionary = raw[key]
-			var curl: PackedFloat32Array
-			var spread: PackedFloat32Array = []
-			spread.resize(frames)
-			spread.fill(_seen_median(entry["spread"], entry["seen"]))
-			if chord["thumb"]:
-				curl = _median_mean(_bridge(entry["curl"], entry["seen"]), hold, half)
-			else:
-				var own_values: PackedFloat32Array = []
-				for frame in frames:
-					own_values.append((entry["curl"] as PackedFloat32Array)[frame] - grip[frame])
-				var own_limit: float = deg_to_rad(FINGER_OWN_DEG)
-				var own: float = clampf(_seen_median(own_values, entry["seen"]), -own_limit, own_limit)
-				curl = []
-				for frame in frames:
-					curl.append(clampf(grip[frame] + own, low, high))
-			var bones: Array = chord["bones"]
-			for segment in bones.size():
-				if bones[segment] == -1:
-					continue
-				var joint: PackedFloat32Array = []
-				for value in curl:
-					joint.append(value * (chord["ratios"] as PackedFloat32Array)[segment])
-				var keep_spread: bool = segment == 0 and not chord["thumb"]
-				out[bones[segment]] = {"curl": joint, "spread": spread if keep_spread else PackedFloat32Array()}
-	return out
-
-
-## `values` where `seen`, linearly bridged in between (held before the first and after the last); all zero when
-## nothing was seen (the rest hand).
-static func _bridge(values: PackedFloat32Array, seen: PackedByteArray) -> PackedFloat32Array:
-	var out: PackedFloat32Array = []
-	out.resize(values.size())
-	var previous: int = -1
-	for i in values.size():
-		if seen[i] == 0:
-			continue
-		if previous == -1:
-			for j in i:
-				out[j] = values[i]
-		else:
-			for j in range(previous + 1, i):
-				out[j] = lerpf(values[previous], values[i], float(j - previous) / float(i - previous))
-		out[i] = values[i]
-		previous = i
-	if previous == -1:
-		out.fill(0.0)
-		return out
-	for j in range(previous + 1, values.size()):
-		out[j] = values[previous]
-	return out
-
-
-## The phalanx's local rotation: its rest one turned by its share of the curl (and the spread, for the first).
-static func _curled_phalanx(rest_local: Quaternion, joint: Dictionary, curl: Dictionary, frame: int) -> Quaternion:
-	var turn: Quaternion = Quaternion(joint["flex"], (curl["curl"] as PackedFloat32Array)[frame])
-	var spread: PackedFloat32Array = curl["spread"]
-	if not spread.is_empty():
-		turn = Quaternion(joint["side"], spread[frame]) * turn
-	return (rest_local * turn).normalized()
-
-
-## Median of `values` over the `seen` samples (0 when none).
-static func _seen_median(values: PackedFloat32Array, seen: PackedByteArray) -> float:
-	var kept: Array = []
-	for i in values.size():
-		if seen[i] == 1:
-			kept.append(values[i])
-	if kept.is_empty():
-		return 0.0
-	kept.sort()
-	return kept[kept.size() / 2]
-
-
-## Median over +-`half` samples, then the mean over +-`mean_half` (default: the same): a change shorter than the
-## median's window goes, the rest smooths.
-static func _median_mean(values: PackedFloat32Array, half: int, mean_half: int = -1) -> PackedFloat32Array:
-	if mean_half < 0:
-		mean_half = half
-	if half < 1:
-		return values
-	var median: PackedFloat32Array = []
-	for i in values.size():
-		var window: Array = Array(values.slice(maxi(0, i - half), mini(values.size(), i + half + 1)))
-		window.sort()
-		median.append(window[window.size() / 2])
-	var out: PackedFloat32Array = []
-	for i in median.size():
-		var window: PackedFloat32Array = median.slice(maxi(0, i - mean_half), mini(median.size(), i + mean_half + 1))
-		var sum: float = 0.0
-		for value in window:
-			sum += value
-		out.append(sum / window.size())
-	return out
 
 
 ## JOINT_LIMITS key of a bone name ("LeftIndexProximal" -> "Proximal", "RightThumbDistal" -> "ThumbDistal").
@@ -1064,31 +838,99 @@ static func _origins(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dicti
 	return origins
 
 
-## [left, right]: where the wrist was captured (from the middle of the hips, scaled like the legs: the hips are
-## where the capture put them) minus where the copied arm angles put the rig's wrist. RTMW's shoulders sit
-## outside and above the rig's joints, and the rig's arms are shorter: two hands holding a box ended up 12 cm
-## closer together and 10 cm off.
+## [left, right]: how far to move each of the rig's wrists from where the copied angles put them (zero: an arm that
+## is nowhere near anything). `as_filmed` puts them where they were filmed on every frame: for arms stretched to the
+## person's (stretch_arms), to compare with the pictures.
 static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, p: PackedVector3Array,
-		scale: float) -> Array:
+		scale: float, as_filmed: bool, arm_ratios: Array) -> Array:
 	var origins: Dictionary = _origins(skeleton, order, posed)
 	var left_leg: int = skeleton.find_bone(&"LeftUpperLeg")
 	var right_leg: int = skeleton.find_bone(&"RightUpperLeg")
-	var out: Array = [Vector3.ZERO, Vector3.ZERO]
 	if left_leg == -1 or right_leg == -1:
-		return out
+		return [Vector3.ZERO, Vector3.ZERO]
 	var mid_rig: Vector3 = ((origins[left_leg] as Vector3) + (origins[right_leg] as Vector3)) * 0.5
 	var mid_capture: Vector3 = (p[L_HIP] + p[R_HIP]) * 0.5
+	var together: float = 1.0 - smoothstep(HANDS_TOGETHER_M.x, HANDS_TOGETHER_M.y, p[L_WRIST].distance_to(p[R_WRIST]))
+	var copied: Array[Vector3] = []  # where the copied angles put the wrists
+	var filmed: Array[Vector3] = []  # where they were filmed, from the middle of the hips, scaled like the legs
+	var goals: Array[Vector3] = []
+	var weights: Array[float] = []
 	for side in 2:
+		var upper: int = skeleton.find_bone(StringName(SIDES[side] + "UpperArm"))
+		var lower: int = skeleton.find_bone(StringName(SIDES[side] + "LowerArm"))
 		var hand: int = skeleton.find_bone(StringName(SIDES[side] + "Hand"))
-		if hand != -1:
-			out[side] = mid_rig + (p[L_WRIST + side] - mid_capture) * scale - (origins[hand] as Vector3)
-	return out
+		if upper == -1 or lower == -1 or hand == -1:
+			return [Vector3.ZERO, Vector3.ZERO]
+		copied.append(origins[hand])
+		filmed.append(mid_rig + (p[L_WRIST + side] - mid_capture) * scale)
+		var length: float = skeleton.get_bone_rest(lower).origin.length() + skeleton.get_bone_rest(hand).origin.length()
+		var way: Vector3 = filmed[side] - (origins[upper] as Vector3)
+		(arm_ratios[side] as Array).append(way.length() / maxf(p[L_WRIST + side].distance_to(p[L_SHOULDER + side]) * scale, 0.01))
+		goals.append((origins[upper] as Vector3) + way.normalized() * soft_reach(way.length(), length))
+		var on_body: float = 1.0 - smoothstep(HAND_ON_BODY_M.x, HAND_ON_BODY_M.y, _gap_to_body(p, side))
+		on_body *= 1.0 - smoothstep(ON_BODY_REACH.x, ON_BODY_REACH.y, way.length() / length)
+		weights.append(maxf(together, on_body))
+	if as_filmed:
+		return [filmed[0] - copied[0], filmed[1] - copied[1]]
+	# What the two hands hold or how they meet is in the way from one to the other: arms too short to reach bring
+	# both nearer the body, not apart.
+	var middle: Vector3 = (goals[0] + goals[1]) * 0.5
+	var half: Vector3 = (filmed[0] - filmed[1]) * 0.5
+	goals[0] = goals[0].lerp(middle + half, together)
+	goals[1] = goals[1].lerp(middle - half, together)
+	return [(goals[0] - copied[0]) * weights[0], (goals[1] - copied[1]) * weights[1]]
+
+
+## How far an arm of `length` goes towards something at `distance`: all the way up to REACH_SOFT of its length,
+## then ever less, never quite straight.
+static func soft_reach(distance: float, length: float) -> float:
+	var start: float = REACH_SOFT * length
+	if distance <= start:
+		return distance
+	var room: float = 0.99 * length - start
+	return start + room * (1.0 - exp(-(distance - start) / room))
+
+
+## From a palm (between wrist and middle knuckle) to the skin of the person's own trunk, thighs or head (m).
+static func _gap_to_body(p: PackedVector3Array, side: int) -> float:
+	var hand: int = HAND_BASE[side]
+	var palm: Vector3 = (p[L_WRIST + side] + p[hand + 9]) * 0.5
+	var gap: float = INF
+	for part in BODY_PARTS:
+		var closest: Vector3 = Geometry3D.get_closest_point_to_segment(palm, p[part[0]], p[part[1]])
+		gap = minf(gap, palm.distance_to(closest) - part[2])
+	return gap
+
+
+## Gives the rig the person's arms: forearm and hand moved out to the filmed lengths (median over the take, on the
+## rig's scale, times the `ratio` a first conversion measured). For comparing with the pictures only: no character
+## of the game has these arms.
+static func stretch_arms(capture: Capture, skeleton: Skeleton3D, ratio: Vector2) -> void:
+	var scale: float = _rig_leg(skeleton) / maxf(_capture_leg(capture.points, capture.frames), 0.01)
+	for side in 2:
+		for part in [["LowerArm", L_SHOULDER, L_ELBOW], ["Hand", L_ELBOW, L_WRIST]]:
+			var bone: int = skeleton.find_bone(StringName(SIDES[side] + part[0]))
+			if bone == -1:
+				continue
+			var lengths: Array[float] = []
+			for frame in capture.frames:
+				var b: int = frame * POINT_COUNT
+				if capture.valid[b + part[1] + side] == 1 and capture.valid[b + part[2] + side] == 1:
+					lengths.append(capture.points[b + part[1] + side].distance_to(capture.points[b + part[2] + side]))
+			if lengths.is_empty():
+				continue
+			lengths.sort()
+			var rest: Transform3D = skeleton.get_bone_rest(bone)
+			rest.origin = rest.origin.normalized() * lengths[lengths.size() / 2] * scale * ratio[side]
+			skeleton.set_bone_rest(bone, rest)
+	skeleton.reset_bone_poses()
 
 
 ## Two-bone IK on each arm towards the rig's wrist moved by `offsets` ([left, right]), the elbow staying in the
-## arm's own (captured) bend plane. The hand keeps its rotation relative to the forearm.
+## arm's own (captured) bend plane. The hand keeps the way it is turned in space (two palms that meet stay face to
+## face), its roll taken by the forearm as a real one does.
 static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
-		offsets: Array) -> void:
+		offsets: Array, joints: Dictionary) -> void:
 	var origins: Dictionary = _origins(skeleton, order, posed)
 	for side in 2:
 		var upper: int = skeleton.find_bone(StringName(SIDES[side] + "UpperArm"))
@@ -1118,69 +960,15 @@ static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: 
 		var fore_now: Vector3 = turn_upper * (wrist_now - elbow_now)
 		var turn_lower: Quaternion = Quaternion(fore_now.normalized(), (wrist - elbow).normalized())
 		var new_lower: Quaternion = turn_lower * turn_upper * (posed[lower] as Quaternion)
+		if frame_locals.has(hand) and joints.has(hand) and joints.has(lower):
+			var rest_hand: Quaternion = skeleton.get_bone_rest(hand).basis.get_rotation_quaternion()
+			var local_hand: Quaternion = new_lower.inverse() * (posed[hand] as Quaternion)
+			var roll: Quaternion = _twist((local_hand * rest_hand.inverse()).normalized(), joints[lower]["along"])
+			new_lower = (new_lower * roll).normalized()
+			frame_locals[hand] = limit_joint(rest_hand, (roll.inverse() * local_hand).normalized(), joints[hand])[0]
 		var parent_rotation: Quaternion = posed.get(skeleton.get_bone_parent(upper), Quaternion())
 		frame_locals[upper] = (parent_rotation.inverse() * new_upper).normalized()
 		frame_locals[lower] = (new_upper.inverse() * new_lower).normalized()
-
-
-## The forearms' twist and the hands' rotation taken only where the hand was seen (`seen` per side and frame),
-## bridged in between and smoothed over +-`half` frames; the forearms keep their bend.
-static func _steady_wrists(locals: Array, skeleton: Skeleton3D, joints: Dictionary, seen: Array[PackedByteArray],
-		half: int) -> void:
-	for side in 2:
-		var lower: int = skeleton.find_bone(StringName(SIDES[side] + "LowerArm"))
-		var hand: int = skeleton.find_bone(StringName(SIDES[side] + "Hand"))
-		if lower != -1 and joints.has(lower) and (locals[0] as Dictionary).has(lower):
-			var axis: Vector3 = joints[lower]["along"]
-			var rest: Quaternion = skeleton.get_bone_rest(lower).basis.get_rotation_quaternion()
-			var swings: Array[Quaternion] = []
-			var twists: PackedFloat32Array = []
-			for frame_locals in locals:
-				var delta: Quaternion = (rest.inverse() * (frame_locals[lower] as Quaternion)).normalized()
-				var twist: Quaternion = _twist(delta, axis)
-				swings.append((delta * twist.inverse()).normalized())
-				twists.append(wrapf(2.0 * atan2(Vector3(twist.x, twist.y, twist.z).dot(axis), twist.w), -PI, PI))
-			twists = _median_mean(_bridge(_unwrap(twists, seen[side]), seen[side]), half)
-			for frame in locals.size():
-				(locals[frame] as Dictionary)[lower] = (rest * swings[frame] * Quaternion(axis, twists[frame])).normalized()
-		if hand != -1 and (locals[0] as Dictionary).has(hand):
-			var bridged: Array[Quaternion] = _bridge_rotations(locals, hand, seen[side])
-			for frame in locals.size():
-				(locals[frame] as Dictionary)[hand] = bridged[frame]
-			_smooth_bones(locals, skeleton, [skeleton.get_bone_name(hand)], half * 2 / 3)
-
-
-## Angles (rad) made continuous over the `seen` ones: no jump of 2 pi between one seen angle and the next (the
-## others, never read, would carry their noise into whole turns).
-static func _unwrap(angles: PackedFloat32Array, seen: PackedByteArray) -> PackedFloat32Array:
-	var out: PackedFloat32Array = angles.duplicate()
-	var previous: int = -1
-	for i in out.size():
-		if seen[i] == 0:
-			continue
-		if previous != -1:
-			out[i] = out[previous] + wrapf(angles[i] - out[previous], -PI, PI)
-		previous = i
-	return out
-
-
-## One bone's local rotations where `seen`, slerped in between (held at the ends); unchanged if never seen.
-static func _bridge_rotations(locals: Array, bone: int, seen: PackedByteArray) -> Array[Quaternion]:
-	var out: Array[Quaternion] = []
-	for frame_locals in locals:
-		out.append(frame_locals[bone])
-	var previous: int = -1
-	for i in out.size():
-		if seen[i] == 0:
-			continue
-		var start: int = 0 if previous == -1 else previous + 1
-		for j in range(start, i):
-			out[j] = out[i] if previous == -1 else out[previous].slerp(out[i], float(j - previous) / float(i - previous))
-		previous = i
-	if previous != -1:
-		for j in range(previous + 1, out.size()):
-			out[j] = out[previous]
-	return out
 
 
 ## Moving average (+- `half` frames) of the named bones' local rotations.
@@ -1203,50 +991,11 @@ static func _smooth_bones(locals: Array, skeleton: Skeleton3D, names: Array, hal
 			(locals[frame] as Dictionary)[bone] = sum.normalized()
 
 
-## Quiet hands: every phalanx and both wrists hold their mean rotation over the clip, and the forearms keep
-## their elbow bend but their mean twist. The hands' points (knuckles a few cm apart, seen from afar) drive
-## exactly those rotations, so this trades their jitter for hands that hang still.
-static func _hold_mean_hands(locals: Array, skeleton: Skeleton3D) -> void:
-	var first: Dictionary = locals[0]
-	for bone in first:
-		var bone_name: StringName = skeleton.get_bone_name(bone)
-		if _is_finger(bone_name) or bone_name in [&"LeftHand", &"RightHand"]:
-			var mean: Quaternion = _mean_rotation(locals, bone)
-			for frame_locals in locals:
-				frame_locals[bone] = mean
-		elif bone_name in [&"LeftLowerArm", &"RightLowerArm"]:
-			# Twist axis: the forearm, in the bone's own frame.
-			var hand: int = skeleton.find_bone(&"LeftHand" if bone_name == &"LeftLowerArm" else &"RightHand")
-			var along: Vector3 = skeleton.get_bone_global_rest(hand).origin - skeleton.get_bone_global_rest(bone).origin
-			var axis: Vector3 = (skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion().inverse() * along).normalized()
-			var rest: Quaternion = skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
-			var swings: Array[Quaternion] = []
-			var twists: Array = []
-			for frame_locals in locals:
-				var delta: Quaternion = rest.inverse() * (frame_locals[bone] as Quaternion)
-				var twist: Quaternion = _twist(delta, axis)
-				swings.append(delta * twist.inverse())
-				twists.append({bone: twist})
-			var mean_twist: Quaternion = _mean_rotation(twists, bone)
-			for frame in locals.size():
-				(locals[frame] as Dictionary)[bone] = (rest * swings[frame] * mean_twist).normalized()
-
-
 ## The part of `q` that turns about `axis` (unit).
 static func _twist(q: Quaternion, axis: Vector3) -> Quaternion:
 	var along: Vector3 = axis * Vector3(q.x, q.y, q.z).dot(axis)
 	var twist: Quaternion = Quaternion(along.x, along.y, along.z, q.w)
 	return Quaternion() if twist.length_squared() < 1e-12 else twist.normalized()
-
-
-## Mean of one bone's rotation over frames (Dictionary bone -> Quaternion each), signs aligned on frame 0.
-static func _mean_rotation(locals: Array, bone: int) -> Quaternion:
-	var reference: Quaternion = (locals[0] as Dictionary)[bone]
-	var sum: Quaternion = Quaternion(0.0, 0.0, 0.0, 0.0)
-	for frame_locals in locals:
-		var q: Quaternion = frame_locals[bone]
-		sum += q if q.dot(reference) >= 0.0 else -q
-	return sum.normalized()
 
 
 ## Eases the last `count` frames into the first so frame (frames - 1) equals frame 0. Returns the largest

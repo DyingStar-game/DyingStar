@@ -10,16 +10,21 @@ For every frame of the first camera and every one of the 133 COCO-WholeBody poin
     purpose for the body: RTMW places a hip or a shoulder a few centimetres differently from the front and from
     the side, and dropping the views that disagree leaves two close ones whose depth then jumps; all the views
     together average that out (hip jitter 10 mm -> 1 mm on a 1080p idle);
-  - gaps up to --max-gap frames are filled, then a zero-phase Butterworth low-pass (--cutoff Hz for the body,
-    --hand-cutoff for the fingers) removes the jitter.
+  - gaps up to --max-gap frames are filled, then a zero-phase Butterworth low-pass (--cutoff Hz) removes the
+    jitter;
+  - the two hands are then laid on all the views again as jointed hands of constant size (hand_fit.py): no hole
+    behind a finger or a box, no finger bent where none bends, two hands that touch without going through each
+    other. Their 42 points and the body's two wrists come from that fit.
 With --start / --end (seconds on the first camera), only that window is kept, and with --loop the two frames
 near its ends whose poses (and speeds) match best become its first and last frames, so the clip loops.
 
 usage: triangulate.py <take_dir> --calibration calibration.json [--start 3.2 --end 17.5 --loop]
 
 Writes <take_dir>/<take>_kp3d.npz: keypoints (T, 133, 3) metres, world Y up, floor at Y = 0; valid (T, 133);
-fps; names; source_frames (T,) the first camera's frame of each row; loop (bool). Prints the spread of the
-bone lengths (a rigid bone that changes length is a bad triangulation). Run with the mocap venv.
+fps; names; source_frames (T,) the first camera's frame of each row; loop (bool); hand_model (2,) which hands
+(left, right) were fitted; finger_axis (T, 2, 5, 3) what each fitted finger bends about; hand_views (T, 2) how many
+cameras really saw each hand. Prints the spread of the bone lengths (a rigid bone that changes length is a bad
+triangulation). Run with the mocap venv.
 """
 import argparse
 import json
@@ -30,6 +35,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy import signal
 
+import hand_fit
 from mocap_common import (BODY, BONES, CALIBRATION_POINTS, FACE, FEET, FLOOR_POINTS, LEFT_HAND, NAMES, RIGHT_HAND,
                           load_calibration, load_kp2d, load_session, sample_at, score_weight)
 
@@ -237,6 +243,41 @@ def fill_and_filter(X, valid, fps, max_gap, cutoff, hand_cutoff):
     return out, ok
 
 
+def fit_hands(cameras, views, X, valid, body, body_valid, fps, min_score):
+    """The hands as jointed models on all the views (hand_fit.py). X, valid: the points triangulated one by one,
+    where the fit starts; body, body_valid: the filtered ones, for the arms the hands hang from. Returns per hand
+    (None: never seen well enough) its points (T, 21, 3), what its fingers bend about (T, 5, 3) and the number of
+    cameras that saw it (T,)."""
+    arms = [tuple(np.where(body_valid[:, k, None], body[:, k], np.nan) for k in (5 + side, 7 + side))
+            for side in (0, 1)]
+    hands = hand_fit.build_hands(cameras, views, X, valid, (LEFT_HAND, RIGHT_HAND), (9, 10), min_score, score_weight,
+                                 fps, arms)
+    if all(hand is None for hand in hands):
+        return hands
+    shape = hand_fit.fit(hands, fps)
+    lengths = 1000.0 * shape[13:].reshape(5, 3)
+    print("hands: palm " + f"{100 * np.linalg.norm(hand_fit.palm_of(shape)[2]):.1f} cm, phalanges (mm) "
+          + ", ".join(f"{name} {'/'.join(f'{v:.0f}' for v in row)}"
+                      for name, row in zip(("thumb", "index", "middle", "ring", "little"), lengths)))
+    out = []
+    for name, hand in zip(("left", "right"), hands):
+        if hand is None:
+            print(f"{name} hand: never seen well enough, left as triangulated")
+            out.append(None)
+            continue
+        trusted = hand.view_weight > 0.3
+        errors = []
+        for c, camera in enumerate(cameras):
+            seen = (hand.weight[c, :, :hand_fit.POINTS] > 0) & trusted[c][:, None]
+            error = np.median(hand.error[c, :, :hand_fit.POINTS][seen]) if seen.any() else np.nan
+            errors.append(f"{camera.name} {error:.1f} mrad ({100 * trusted[c].mean():.0f} %)")
+        count = trusted.sum(axis=0)
+        print(f"{name} hand: seen by two cameras or more on {100 * (count >= 2).mean():.0f} % of the frames; "
+              f"median error per camera (frames where it sees the hand): " + ", ".join(errors))
+        out.append((hand.world(hand_fit.hand_points(hand.angles, shape)), hand.bend_axes(), count))
+    return out
+
+
 def loop_points(X, fps, start, end, window_s):
     """Frames a near start and b near end whose poses (hips-relative) and speeds match best."""
     w = int(round(window_s * fps))
@@ -281,7 +322,9 @@ def main():
                         help="a finger segment this far (fraction) from its median length drops its far point")
     parser.add_argument("--max-gap", type=int, default=10, help="frames; longer holes stay holes")
     parser.add_argument("--cutoff", type=float, default=6.0, help="Hz, body low-pass")
-    parser.add_argument("--hand-cutoff", type=float, default=8.0, help="Hz, finger low-pass")
+    parser.add_argument("--hand-cutoff", type=float, default=8.0, help="Hz, finger low-pass (hands not fitted)")
+    parser.add_argument("--no-hand-fit", action="store_true",
+                        help="keep the hands' points as triangulated one by one (to compare)")
     parser.add_argument("--no-refine-sync", action="store_true", help="keep the sound delays as they are")
     args = parser.parse_args()
 
@@ -326,7 +369,20 @@ def main():
     dropped = drop_bad_phalanges(X, valid, args.phalanx_tolerance)
     print(f"fingers: {dropped} implausible finger points dropped")
     raw_valid = valid.copy()
-    X, valid = fill_and_filter(X, valid, fps, args.max_gap, args.cutoff, args.hand_cutoff)
+    filtered, kept = fill_and_filter(X, valid, fps, args.max_gap, args.cutoff, args.hand_cutoff)
+    fitted = [None, None]
+    if not args.no_hand_fit:
+        fitted = fit_hands(cameras, views, X, valid, filtered, kept, fps, args.min_score)
+    X, valid = filtered, kept
+    finger_axis = np.zeros((frames, 2, 5, 3), np.float32)
+    hand_views = np.zeros((frames, 2), np.int32)
+    for side, (hand, fit) in enumerate(zip((LEFT_HAND, RIGHT_HAND), fitted)):
+        if fit is None:
+            continue
+        X[:, hand], finger_axis[:, side], hand_views[:, side] = fit
+        valid[:, hand] = True
+        # The hand hangs from the forearm: one wrist for both, the fit's (it was laid on the body's wrist too).
+        X[:, 9 + side], valid[:, 9 + side] = X[:, hand[0]], True
 
     first, last = 0, frames - 1
     if args.start is not None:
@@ -344,6 +400,7 @@ def main():
               f"{(last - first) / fps:.2f} s), pose gap {100 * pose:.1f} cm, speed gap {100 * speed:.1f} cm/s")
     keep = slice(first, last + 1)
     X, valid = X[keep], valid[keep]
+    finger_axis, hand_views = finger_axis[keep], hand_views[keep]
 
     print("bone lengths (mean / spread):")
     for name, (a, b) in BONES.items():
@@ -361,7 +418,8 @@ def main():
     out = os.path.join(take_dir, f"{session['take']}_kp3d.npz")
     np.savez_compressed(out, keypoints=X.astype(np.float32), valid=valid, fps=np.array([fps], np.float32),
                         names=np.array(NAMES), source_frames=np.arange(first, last + 1, dtype=np.int32),
-                        loop=np.array([loop]))
+                        loop=np.array([loop]), hand_model=np.array([fit is not None for fit in fitted]),
+                        finger_axis=finger_axis, hand_views=hand_views)
     with open(os.path.join(take_dir, "sync_refined.json"), "w") as f:
         json.dump({c["name"]: d for c, d in zip(session["cameras"], delays)}, f, indent=1)
     print(f"wrote {out} ({X.shape[0]} frames)")

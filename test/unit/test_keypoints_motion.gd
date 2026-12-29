@@ -56,10 +56,17 @@ func _pose(deltas: Dictionary) -> Dictionary:
 ## A capture of `frames` identical frames of the posed rig.
 func _capture(globals: Dictionary, frames: int) -> RefCounted:
 	var rest_points: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
+	var rest_axes: PackedVector3Array = KeypointsMotion.rest_finger_axes(rest_points)
 	var capture = KeypointsMotion.Capture.new()
 	capture.frames = frames
 	capture.fps = 30.0
+	capture.hand_model = [true, true] as Array[bool]
 	for frame in frames:
+		for i in rest_axes.size():
+			var phalanx: String = KeypointsMotion.SIDES[i / 5] + KeypointsMotion.FINGERS[i % 5] + "Proximal"
+			var bone: int = _skeleton.find_bone(phalanx)
+			capture.finger_axes.append((globals[bone] as Transform3D).basis * _skeleton.get_bone_global_rest(bone).basis.inverse()
+					* rest_axes[i])
 		for k in KeypointsMotion.POINT_COUNT:
 			var carrier: int = _skeleton.find_bone(_carrier(k))
 			var moved: Transform3D = (globals[carrier] as Transform3D) * _skeleton.get_bone_global_rest(carrier).affine_inverse()
@@ -91,11 +98,35 @@ func _angle_deg(a: Quaternion, b: Quaternion) -> float:
 
 
 func _convert(globals: Dictionary, frames: int = 2, loop_blend: float = 0.0) -> RefCounted:
-	var capture = _capture(globals, frames)
+	return _convert_capture(_capture(globals, frames), loop_blend)
+
+
+func _convert_capture(capture: RefCounted, loop_blend: float = 0.0, as_filmed: bool = false) -> RefCounted:
 	var prefix: String = String(_body.get_path_to(_skeleton))
-	var result = KeypointsMotion.convert(capture, _skeleton, prefix, true, 1.0, 0.0, loop_blend)
+	var result = KeypointsMotion.convert(capture, _skeleton, prefix, true, 1.0, 0.0, loop_blend, as_filmed)
 	assert_eq(result.error, "", "the conversion runs")
 	return result
+
+
+## Where the converted animation puts the rig's bones at time 0 (bone index -> skeleton space, the root at the origin).
+func _animated_origins(result: RefCounted) -> Dictionary:
+	return KeypointsMotion._origins(_skeleton, MocapRig.parents_first(_skeleton), _animated_globals(result.animation))
+
+
+## Makes the arms of the filmed person `ratio` times as long as the rig's, their angles unchanged.
+func _lengthen_arms(capture: RefCounted, ratio: float) -> void:
+	for frame in capture.frames:
+		var b: int = frame * KeypointsMotion.POINT_COUNT
+		for side in 2:
+			var shoulder: Vector3 = capture.points[b + KeypointsMotion.L_SHOULDER + side]
+			var elbow: Vector3 = capture.points[b + KeypointsMotion.L_ELBOW + side]
+			var wrist: Vector3 = capture.points[b + KeypointsMotion.L_WRIST + side]
+			var new_elbow: Vector3 = shoulder + (elbow - shoulder) * ratio
+			var new_wrist: Vector3 = new_elbow + (wrist - elbow) * ratio
+			capture.points[b + KeypointsMotion.L_ELBOW + side] = new_elbow
+			capture.points[b + KeypointsMotion.L_WRIST + side] = new_wrist
+			for k in 21:
+				capture.points[b + KeypointsMotion.HAND_BASE[side] + k] += new_wrist - wrist
 
 
 func test_the_rest_pose_gives_the_rest_pose() -> void:
@@ -131,6 +162,141 @@ func test_limbs_come_back_with_their_bend_and_twist() -> void:
 		var expected: Quaternion = (globals[bone] as Transform3D).basis.get_rotation_quaternion()
 		var off: float = _angle_deg(animated[bone], expected)
 		assert_lt(off, tolerance[bone_name], "%s within %.0f deg (off by %.2f)" % [bone_name, tolerance[bone_name], off])
+
+
+func test_fingers_and_thumb_come_back() -> void:
+	# An index curled joint by joint, a little finger spread, a thumb folded across the palm: no two fingers alike.
+	var axes: PackedVector3Array = KeypointsMotion.rest_finger_axes(KeypointsMotion.rest_keypoints(_skeleton))
+	for side in 2:
+		var s: String = KeypointsMotion.SIDES[side]
+		var out_of_palm: Vector3 = KeypointsMotion.rest_palm(KeypointsMotion.rest_keypoints(_skeleton), side).z
+		var spread: float = -12.0 if side == 0 else 12.0
+		var deltas: Dictionary = {}
+		for joint in [["IndexProximal", 1, 50.0], ["IndexIntermediate", 1, 65.0], ["IndexDistal", 1, 35.0],
+				["RingIntermediate", 3, 20.0], ["ThumbProximal", 0, 30.0], ["ThumbDistal", 0, 45.0]]:
+			var bone_name: StringName = StringName(s + joint[0])
+			deltas[bone_name] = _local_axis_rotation(bone_name, axes[side * 5 + joint[1]], joint[2])
+		deltas[StringName(s + "LittleProximal")] = _local_axis_rotation(StringName(s + "LittleProximal"), out_of_palm, spread)
+		var globals: Dictionary = _pose(deltas)
+		var animated: Dictionary = _animated_globals(_convert(globals).animation)
+		for bone in animated:
+			var bone_name: String = _skeleton.get_bone_name(bone)
+			if not KeypointsMotion._is_finger(bone_name):
+				continue
+			var off: float = _angle_deg(animated[bone], (globals[bone] as Transform3D).basis.get_rotation_quaternion())
+			assert_lt(off, 1.5, "%s comes back (off by %.2f deg)" % [bone_name, off])
+
+
+func test_a_hand_never_seen_stays_at_rest() -> void:
+	var capture = _capture(_pose({}), 2)
+	capture.hand_model = [false, true] as Array[bool]
+	for k in range(1, 21):  # whatever its points say
+		for frame in capture.frames:
+			capture.points[frame * KeypointsMotion.POINT_COUNT + KeypointsMotion.HAND_BASE[0] + k] += Vector3(0.05, 0.02, -0.07) * (k % 3)
+	var animation: Animation = _convert_capture(capture).animation
+	for track in animation.get_track_count():
+		var bone_name: String = String(animation.track_get_path(track)).get_slice(":", 1)
+		if animation.track_get_type(track) == Animation.TYPE_ROTATION_3D and bone_name.begins_with("Left") \
+				and (bone_name == "LeftHand" or KeypointsMotion._is_finger(bone_name)):
+			var rest: Quaternion = _skeleton.get_bone_rest(_skeleton.find_bone(bone_name)).basis.get_rotation_quaternion()
+			assert_lt(_angle_deg(animation.rotation_track_interpolate(track, 0.0), rest), 0.5, "%s is left at rest" % bone_name)
+
+
+func test_longer_filmed_arms_keep_their_elbows() -> void:
+	# The rig's arms are a quarter shorter than a person's: reaching for the filmed hands would straighten them.
+	var upper: Vector3 = MocapRig.bone_origin(_skeleton, &"LeftLowerArm") - MocapRig.bone_origin(_skeleton, &"LeftUpperArm")
+	var fore: Vector3 = MocapRig.bone_origin(_skeleton, &"LeftHand") - MocapRig.bone_origin(_skeleton, &"LeftLowerArm")
+	var globals: Dictionary = _pose({
+		&"LeftLowerArm": _local_axis_rotation(&"LeftLowerArm", upper.cross(fore).normalized(), 25.0),
+	})
+	var capture = _capture(globals, 2)
+	_lengthen_arms(capture, 1.3)
+	var animated: Dictionary = _animated_globals(_convert_capture(capture).animation)
+	for bone_name in [&"LeftUpperArm", &"LeftLowerArm", &"LeftHand", &"RightLowerArm"]:
+		var bone: int = _skeleton.find_bone(bone_name)
+		var off: float = _angle_deg(animated[bone], (globals[bone] as Transform3D).basis.get_rotation_quaternion())
+		assert_lt(off, 1.0, "%s keeps the filmed angle (off by %.2f deg)" % [bone_name, off])
+
+
+## A capture of two hands held palm to palm in front of the chest, `gap` apart, by arms `ratio` times the rig's.
+func _hands_together(gap: float, ratio: float) -> RefCounted:
+	var capture = _capture(_pose({}), 2)
+	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
+	var rest: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
+	var rest_axes: PackedVector3Array = KeypointsMotion.rest_finger_axes(rest)
+	var shoulders: Vector3 = (rest[KeypointsMotion.L_SHOULDER] + rest[KeypointsMotion.R_SHOULDER]) * 0.5
+	for side in 2:
+		var outwards: Vector3 = axes.x if side == 0 else -axes.x
+		var shoulder: Vector3 = rest[KeypointsMotion.L_SHOULDER + side]
+		var l1: float = rest[KeypointsMotion.L_ELBOW + side].distance_to(shoulder) * ratio
+		var l2: float = rest[KeypointsMotion.L_WRIST + side].distance_to(rest[KeypointsMotion.L_ELBOW + side]) * ratio
+		var wrist: Vector3 = shoulders + axes.z * 0.32 - axes.y * 0.12 + outwards * gap * 0.5
+		var way: Vector3 = wrist - shoulder
+		var along: float = (l1 * l1 - l2 * l2 + way.length_squared()) / (2.0 * way.length())
+		var aside: Vector3 = (-axes.y + outwards * 0.4).slide(way.normalized()).normalized()
+		var elbow: Vector3 = shoulder + way.normalized() * along + aside * sqrt(l1 * l1 - along * along)
+		var fingers: Vector3 = ((wrist - elbow).normalized() + axes.y * 0.5).normalized()
+		var palm: Vector3 = (-outwards).slide(fingers).normalized()
+		var thumb: Vector3 = fingers.cross(palm) * (-1.0 if side == 0 else 1.0)
+		var turn: Basis = Basis(thumb, fingers, palm) * KeypointsMotion.rest_palm(rest, side).inverse()
+		for frame in capture.frames:
+			var b: int = frame * KeypointsMotion.POINT_COUNT
+			capture.points[b + KeypointsMotion.L_ELBOW + side] = elbow
+			capture.points[b + KeypointsMotion.L_WRIST + side] = wrist
+			for k in 21:
+				var hand: int = KeypointsMotion.HAND_BASE[side]
+				capture.points[b + hand + k] = wrist + turn * (rest[hand + k] - rest[hand])
+			for finger in 5:
+				capture.finger_axes[frame * 10 + side * 5 + finger] = turn * rest_axes[side * 5 + finger]
+	return capture
+
+
+func test_hands_that_meet_keep_their_distance_and_their_palms() -> void:
+	var left: int = _skeleton.find_bone(&"LeftHand")
+	var right: int = _skeleton.find_bone(&"RightHand")
+	for gap in [0.08, 0.36]:  # a clap, a box carried
+		var capture = _hands_together(gap, 1.3)
+		var result = _convert_capture(capture)
+		var origins: Dictionary = _animated_origins(result)
+		var kept: float = (origins[left] as Vector3).distance_to(origins[right])
+		assert_almost_eq(kept, gap * result.height_scale, 0.004, "%.0f cm between the wrists" % (gap * 100.0))
+		var animated: Dictionary = _animated_globals(result.animation)
+		var rest_points: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
+		for side in 2:
+			var bone: int = [left, right][side]
+			var hand: int = KeypointsMotion.HAND_BASE[side]
+			var rest: Quaternion = _skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+			var turn: Quaternion = (animated[bone] as Quaternion) * rest.inverse()
+			for k in [5, 9, 17]:  # the knuckles, seen from the wrist: the palm's way and its roll
+				var filmed: Vector3 = result.capture_to_rig * (capture.points[hand + k] - capture.points[hand])
+				var off: float = rad_to_deg(filmed.angle_to(turn * (rest_points[hand + k] - rest_points[hand])))
+				var name: String = KeypointsMotion.SIDES[side]
+				assert_lt(off, 1.5, "%s palm as filmed, %.0f cm apart (off by %.1f deg)" % [name, gap * 100.0, off])
+
+
+func test_the_person_s_arms_put_the_hands_where_they_were_filmed() -> void:
+	var capture = _hands_together(0.2, 1.25)
+	var ratio: Vector2 = _convert_capture(capture).arm_ratio
+	KeypointsMotion.stretch_arms(capture, _skeleton, ratio)
+	var result = _convert_capture(capture, 0.0, true)
+	var origins: Dictionary = _animated_origins(result)
+	var hips: Vector3 = ((origins[_skeleton.find_bone(&"LeftUpperLeg")] as Vector3)
+			+ (origins[_skeleton.find_bone(&"RightUpperLeg")] as Vector3)) * 0.5
+	var filmed_hips: Vector3 = (capture.points[KeypointsMotion.L_HIP] + capture.points[KeypointsMotion.R_HIP]) * 0.5
+	for side in 2:
+		var hand: int = _skeleton.find_bone(StringName(KeypointsMotion.SIDES[side] + "Hand"))
+		var filmed: Vector3 = result.capture_to_rig * (capture.points[KeypointsMotion.L_WRIST + side] - filmed_hips) * result.height_scale
+		var off: float = ((origins[hand] as Vector3) - hips).distance_to(filmed)
+		assert_lt(off, 0.005, "the %s wrist is on the filmed one" % KeypointsMotion.SIDES[side])
+
+
+func test_an_arm_reaching_far_never_locks() -> void:
+	assert_almost_eq(KeypointsMotion.soft_reach(0.3, 0.5), 0.3, 1e-6, "within its reach, it goes there")
+	var before: float = 0.0
+	for i in range(1, 40):
+		var reached: float = KeypointsMotion.soft_reach(i * 0.05, 0.5)
+		assert_between(reached, before, 0.4951, "further asked, never less far, never straight")
+		before = reached
 
 
 func test_a_straight_arm_keeps_a_finite_twist() -> void:
