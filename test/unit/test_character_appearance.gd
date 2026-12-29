@@ -667,6 +667,8 @@ func test_random_garments_suit_the_body() -> void:
 # been drawn anew seven times since 2026-11-20. 2026-12-26: her lashes are drawn with the make-up of her eyes (none), no longer with
 # her brows, which are others for it. 2026-12-27: people's cheekbones came forward (FacePopulation's law), hers with them, and her brows lie
 # as those of people of her sex, age and origin do (RandomLook), no longer as the mean face's.
-const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_wMA_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wC7hq5gWgAAXmgAX7ZBSgXQCxMMLw8REQ8XDiz" \
-		+ "kLfs15DbdPCY__5PYliCXtZjfmQWa75vjnOud4p7knzWg6qF5or6jGqTApfqmr6fcqNup-aqsqxCs1q3ZrvSvBLDwsdGyBrPttO-13bYStxa4DbkGuiS7A7wyvRa-Nr8" \
-		+ "BwNvB2cIKwwvEMMX4xi7H98gNycvLJsz6zR3OAc_L0AXRCdIO0_QCBwAACgAA"
+# 2026-12-29: the heads that faces are drawn from were sculpted again after their own photos, a complexion has two hues, and no brow goes
+# lower than on photos.
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36QAAsB_wMAAAUAAAALAEYTRktOsHxFLHX-KgADABIA____mU2Z_wDLyzYwWgAAXkkAZrZBeFIF0AsTDC8PEREP" \
+		+ "Fw4s5C37NeQ23TwmP_-T2Jb0lyCYv5nhmjSb-ZzjnQWet5_toCmhCKJao96kAqXrptmnv6jJqfiq6qvdrC-t5K7drw6wG7HtsuKzBLT-tfu26bdEuPy5ILr2ux-86r" \
+		+ "08vv6_A8AZwfTC6MP2xPrFVMYLxxvI5skUyvrLEcwszfbOMM8K0NPSENMV1MLVDdb-1yHY_NkM2g_b3QIHAAAKAAA"

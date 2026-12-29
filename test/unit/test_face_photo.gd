@@ -708,6 +708,14 @@ func test_where_the_hairs_of_the_brows_are() -> void:
 	for height: float in PhotoBrows.line(bare["image"], bare["detection"]):
 		assert_true(is_nan(height), "no hair, nowhere")
 	assert_true(is_nan(PhotoBrows.line(bare["image"], {})[0]), "nor without a face")
+	# Nor what is the edge of a fringe; a brow that shows under one is read (hair of the head down to so far over it, in px).
+	for over: int in [0, 4, 12, 40]:
+		var fringed: Dictionary = _bars_for_brows(12, 0)
+		var mask := Image.create_empty(600, 400, false, Image.FORMAT_L8)
+		mask.fill_rect(Rect2i(0, 0, 600, 150 - over), Color8(PhotoHair.CLASS_HAIR, 0, 0))
+		(fringed["detection"] as Dictionary)["mask"] = mask
+		for height: float in PhotoBrows.line(fringed["image"], fringed["detection"]):
+			assert_eq(is_nan(height), over < PhotoBrows.UNDER_HAIR * 160.0, "hair %d px over the brows" % over)
 	# A smile lowers them, alike from the tail to the head, by half a millimetre (62 mm between the pupils).
 	var smiling := PackedFloat32Array([0.20, 0.25, NAN, 0.27, 0.24])
 	var still: PackedFloat32Array = PhotoBrows.at_rest(smiling, 0.0)

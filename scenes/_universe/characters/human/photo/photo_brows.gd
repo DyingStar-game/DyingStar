@@ -38,6 +38,8 @@ const SECTION_STEP: float = 0.005
 const DARKEST_LOG: float = 2.5
 ## No brow's hairs are further than this from where the landmarks have them (distances between the pupils): something else was read.
 const MOST_OFF: float = 0.075
+## What is read this near under the head's hair, or in it, is that hair's edge and no brow (distances between the pupils: 2.5 mm).
+const UNDER_HAIR: float = 0.04
 ## Where a brow's line is read (line()), from its tail to its head: so far out from the middle of its eye, towards the temple
 ## (distances between the pupils: 22, 16, 8, 0 and -9 mm), and the corners of the eyes it is measured from. The same places on a
 ## photo and on a drawing: the landmarks' own are 2 mm further out (up to 4) on a head of ours, at rest, than on the photo of
@@ -613,7 +615,8 @@ static func _share(table: Array[float], shade: float) -> float:
 ## How high the hairs of a photo's brows are over the line through the middles of its eyes (distances between the pupils), at the places
 ## of LINE_AT, the two brows' mean; NAN where they could not be read. The landmarks only say how high to look: they follow a brow's curve
 ## by half (FFHQ, 800 people: the middle of the hairs spreads 2.8 mm at the tail, the landmarks 1.5), and its head by a third. The first
-## four are the middle of the hairs, the tail's followed from the third outwards (_followed()); the head's: _by_edge().
+## four are the middle of the hairs, the tail's followed from the third outwards (_followed()); the head's: _by_edge(). Not where the
+## head's hair hangs over them (_under_hair()).
 static func line(image: Image, detection: Dictionary) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(LINE_AT.size())
@@ -626,6 +629,7 @@ static func line(image: Image, detection: Dictionary) -> PackedFloat32Array:
 	if pupils < MIN_PUPILS_PX:
 		return out
 	var img: Image = _rgb(image)
+	var mask: Image = detection.get("mask", null)
 	var eyes: Array[Vector2] = []
 	for corners: Array in EYES:
 		eyes.append(0.5 * ((at.call(corners[0]) as Vector2) + (at.call(corners[1]) as Vector2)))
@@ -641,13 +645,26 @@ static func line(image: Image, detection: Dictionary) -> PackedFloat32Array:
 		off.reverse()
 		off.append_array(_by_edge(Band.across(img, places[3], pupils), Band.across(img, places[4], pupils)))
 		for k in off.size():
-			if not is_nan(off[k]):
+			if not is_nan(off[k]) and not _under_hair(mask, places[k], pupils):
 				var hairs: Vector2 = places[k] + Vector2(0.0, clampf(off[k], -MOST_OFF, MOST_OFF) * pupils)
 				sums[k] += Vector2((hairs - eyes[0]).dot(Vector2(along.y, -along.x)) / pupils, 1.0)
 	for k in sums.size():
 		if sums[k].y > 0.0:
 			out[k] = sums[k].x / sums[k].y
 	return out
+
+
+## Whether what was read as a brow at [param at] (px) is the head's own hair: where the segmenter ([param mask]; null: it was not asked)
+## sees some there, or no further than UNDER_HAIR over it. (A woman whose fringe hid her brows was given some 7 mm higher than her
+## face's own, and her lids went up with them, 2026-12-29.) A brow that shows under a fringe is read.
+static func _under_hair(mask: Image, at: Vector2, pupils: float) -> bool:
+	if mask == null:
+		return false
+	var x: int = clampi(roundi(at.x), 0, mask.get_width() - 1)
+	for y in range(maxi(roundi(at.y - UNDER_HAIR * pupils), 0), clampi(roundi(at.y), 0, mask.get_height() - 1) + 1):
+		if mask.get_pixel(x, y).r8 == PhotoHair.CLASS_HAIR:
+			return true
+	return false
 
 
 ## How far the hairs are under (+) or over the middle of the lines [param next] and, further to the head, [param head]: the middle of

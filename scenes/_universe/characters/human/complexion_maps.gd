@@ -72,7 +72,8 @@ const LID_KEY: int = 9
 ## The slider that deepens it (1 = twice as deep) or takes it away (-1).
 const LID_FOLD_SLIDER: String = "Eyes_EyelidsCrease"
 ## People seen from afar are told apart by sex, age (steps of FAR_YEARS) and tone (FAR_TONES steps): 21 kinds among 47 of them,
-## 34 among 250 (2026-12-25), which leaves the nearest ones layers of their own.
+## 34 among 250 (2026-12-25), which leaves the nearest ones layers of their own. Nobody's foundation nor blusher shows there: past 12 m a
+## head is 13 px high.
 const FAR_YEARS: float = 20.0
 const FAR_TONES: float = 4.0
 

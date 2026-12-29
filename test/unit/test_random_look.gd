@@ -340,3 +340,21 @@ func test_ears_differ_from_head_to_head() -> void:
 		var worn: Array = _people().map(func(a: CharacterAppearance) -> float: return float(a.modifiers.get(id, 0.0)))
 		assert_between(float(worn.max()), 0.5, 1.0, key)
 		assert_gte(float(worn.min()), 0.0)
+
+
+# Was (2026-12-29): eyebrows were drawn as low as their sliders go, on heads whose own are low too: the bone of the brows hung over the
+# root of the nose in a step, on one random person in ten.
+func test_no_eyebrow_is_drawn_lower_nor_higher_than_photos_have_them() -> void:
+	var lowest: float = 0.0
+	for seed_value in 400:
+		var a: CharacterAppearance = RandomLook.draw(seed_value)
+		for k in PhotoBrows.LINE_AT.size():
+			var moved: float = 0.0
+			for j in PhotoBrows.SLIDERS.size():
+				var key: String = PhotoBrows.SLIDERS[j]
+				moved += float(a.modifiers.get(CharacterAppearance.modifier_id(key), 0.0)) * CharacterAppearance.slider_range(key) \
+						* float(PhotoBrows.SLIDER_MOVES[j][k])
+			lowest = minf(lowest, moved / -RandomLook.BROWS_LOWEST[k])
+			if moved < RandomLook.BROWS_LOWEST[k] - 0.003 or moved > RandomLook.BROWS_HIGHEST[k] + 0.003:
+				fail_test("seed %d, place %d: %.3f of the distance between the pupils" % [seed_value, k, moved])
+	assert_almost_eq(lowest, -1.0, 0.05, "and some are as low as that")

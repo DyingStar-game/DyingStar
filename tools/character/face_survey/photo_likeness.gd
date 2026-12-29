@@ -124,7 +124,8 @@ func _made(photo: Image, told: PackedStringArray, rounds: int) -> Dictionary:
 		rounds = mirror.rounds
 	var combed := PackedStringArray()
 	for i in rounds + 1 if rounds > 0 else 0:
-		combed.append(HairCut.Part.keys()[mirror.look().hair_cut().part])
+		var cut: HairCut = mirror.look().hair_cut()
+		combed.append("bald" if cut == null else HairCut.Part.keys()[cut.part])
 		var from: Dictionary = mirror.view()
 		var picture: Image = await _preview.tried(mirror.look(), from, PhotoMirror.SIZE)
 		times.append(Time.get_ticks_msec())

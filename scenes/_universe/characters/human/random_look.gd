@@ -119,6 +119,11 @@ const BROWS_LIE_SPREAD: Array[float] = [0.25, 0.3, 0.35, 0.4]
 ## over the mean faces, which have the brows of South Asian women 3 mm too high.
 const BROWS_HIGHER_WOMAN: Array[float] = [0.3, 0.15, 0.15, -0.15, -0.2, -0.75]
 const BROWS_HIGHER_MAN: Array[float] = [-0.35, 0.15, 0.0, -0.3, 0.3, -0.25]
+## The furthest the sliders take a brow down and up, from its tail to its head (at PhotoBrows.LINE_AT, distances between the pupils): as
+## 98 in 100 of 228 people whose photo set theirs. (Lower, the bone of the brows hangs over the root of the nose in a
+## step: one random person in ten had it, 2026-12-29.)
+const BROWS_LOWEST: Array[float] = [-0.137, -0.106, -0.087, -0.067, -0.062]
+const BROWS_HIGHEST: Array[float] = [0.058, 0.056, 0.079, 0.078, 0.085]
 ## A tilted brow is an arched one, to this correlation.
 const TILTED_AND_ARCHED: float = 0.5
 
@@ -452,6 +457,7 @@ static func _draw_brows(a: CharacterAppearance, origin: int, d: Numbers) -> void
 	var lie: Array[Vector4] = BROWS_LIE_WOMAN if a.is_female() else BROWS_LIE_MAN
 	var higher: Array[float] = BROWS_HIGHER_WOMAN if a.is_female() else BROWS_HIGHER_MAN
 	var tilted: float = 0.0
+	var worn := PackedFloat32Array()
 	for j in PhotoBrows.SLIDERS.size():
 		var apart: float = d.normal()
 		if j == 1:
@@ -462,7 +468,25 @@ static func _draw_brows(a: CharacterAppearance, origin: int, d: Numbers) -> void
 		if j == 0:
 			weight += higher[mini(origin, FacePopulation.GROUPS.size() - 1)]
 		var reach: float = CharacterAppearance.slider_range(PhotoBrows.SLIDERS[j])
-		a.modifiers[CharacterAppearance.modifier_id(PhotoBrows.SLIDERS[j])] = clampf(weight / reach, -1.0, 1.0)
+		worn.append(clampf(weight, -reach, reach))
+	var kept: float = _brows_kept(worn)
+	for j in PhotoBrows.SLIDERS.size():
+		var reach: float = CharacterAppearance.slider_range(PhotoBrows.SLIDERS[j])
+		a.modifiers[CharacterAppearance.modifier_id(PhotoBrows.SLIDERS[j])] = worn[j] * kept / reach
+
+
+## The share of [param worn] (PhotoBrows.SLIDERS' weights) that keeps the whole line of a brow within BROWS_LOWEST and BROWS_HIGHEST.
+static func _brows_kept(worn: PackedFloat32Array) -> float:
+	var out: float = 1.0
+	for k in BROWS_LOWEST.size():
+		var moved: float = 0.0
+		for j in worn.size():
+			moved += worn[j] * float(PhotoBrows.SLIDER_MOVES[j][k])
+		if moved < BROWS_LOWEST[k]:
+			out = minf(out, BROWS_LOWEST[k] / moved)
+		elif moved > BROWS_HIGHEST[k]:
+			out = minf(out, BROWS_HIGHEST[k] / moved)
+	return out
 
 
 ## What of [param usual] (at BROWS_AT) somebody of [param years] has.

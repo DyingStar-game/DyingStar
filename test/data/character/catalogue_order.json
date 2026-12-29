@@ -151,6 +151,7 @@
   "Eyes_EyebrowsHeight",
   "Eyes_EyelidsOpening",
   "Nose_Width",
+  "Eyes_EyebrowsTail",
   "Head_Real_00",
   "Head_Real_01",
   "Head_Real_02",
@@ -204,6 +205,14 @@
   "Head_Real_50",
   "Head_Real_51",
   "Head_Real_52",
+  "Head_Real_53",
+  "Head_Real_54",
+  "Head_Real_55",
+  "Head_Real_56",
+  "Head_Real_57",
+  "Head_Real_58",
+  "Head_Real_59",
+  "Head_Real_60",
   "Head_Uneven_01",
   "Head_Uneven_02",
   "Head_Uneven_03",
@@ -211,8 +220,7 @@
   "Head_Uneven_05",
   "Head_Uneven_06",
   "Head_Uneven_07",
-  "Head_Uneven_08",
-  "Eyes_EyebrowsTail"
+  "Head_Uneven_08"
  ],
  "eye_colours": [
   "brown",

@@ -110,7 +110,9 @@ cd ~/datasets/ffhq
 
    On its 20 validation people (metrical, mean per person, 2026-12-26): the sliders fitted straight to the scans 0.45 mm (they
    can make real faces; 0.41 since 2026-12-28, ../real_heads/README.md), the mean face of a person's sex, age and origins 1.65, the character made of the front photo 1.46, of
-   the front and both sides 1.44. Before the reader's own errors were told apart from the face's shape (`misread.py`,
+   the front and both sides 1.44. With the heads sculpted again and the shape read in the picture (2026-12-28): 1.36 from the front, 1.40 with
+   both sides, the mean face 1.68; size aside (`--protocol nonmetrical`) 1.16, 1.18 and 1.41: heads of ours are larger than real ones. Not run
+   again since turned heads are read as such (2026-12-29), which is what the side photos ask for. Before the reader's own errors were told apart from the face's shape (`misread.py`,
    ../real_heads/README.md) and foreheads were a woman's and a man's, those were 1.77, 1.68 and 1.64: women came out with a man's
    brow, broad and older than their photo. Putting the whole face right by how it reads once drawn took it away from the scans at each
    time (1.51, 1.62, 1.71) while it brought it nearer the photo on pictures: that is not a judge of shape.
