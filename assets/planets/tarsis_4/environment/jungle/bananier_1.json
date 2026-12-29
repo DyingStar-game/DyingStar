@@ -1,0 +1,14 @@
+{
+ "nom": "bananier_1",
+ "etage": "sous_etage",
+ "tronc": true,
+ "hauteur": 5.3,
+ "rayon_h": 2.85,
+ "triangles": [
+  36440,
+  1718,
+  570,
+  152
+ ],
+ "pres": true
+}

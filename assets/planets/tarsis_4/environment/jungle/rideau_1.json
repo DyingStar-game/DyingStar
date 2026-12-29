@@ -1,0 +1,21 @@
+{
+ "nom": "rideau_1",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 2.6,
+ "rayon_h": 0.74,
+ "triangles": [
+  4756,
+  2184,
+  376,
+  238
+ ],
+ "pres": true,
+ "niveaux": [
+  14.0,
+  30.0,
+  80.0,
+  550.0
+ ],
+ "ombre": 14.0
+}

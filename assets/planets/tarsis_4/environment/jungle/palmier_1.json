@@ -1,0 +1,21 @@
+{
+ "nom": "palmier_1",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 27.78,
+ "rayon_h": 6.85,
+ "triangles": [
+  60088,
+  1020,
+  260,
+  124
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 14.241,
+  "rayon_h": 6.991,
+  "centre": 13.89
+ }
+}

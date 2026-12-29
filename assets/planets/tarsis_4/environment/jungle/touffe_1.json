@@ -1,0 +1,21 @@
+{
+ "nom": "touffe_1",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 0.65,
+ "rayon_h": 1.79,
+ "triangles": [
+  4224,
+  960,
+  312,
+  96
+ ],
+ "pres": true,
+ "niveaux": [
+  6.0,
+  16.0,
+  40.0,
+  130.0
+ ],
+ "ombre": 16.0
+}
