@@ -185,6 +185,28 @@ To keep only part of a take, write the seconds to keep (as the Animation panel's
 `$WORK/trims.json` and build again: `{"take_10": {"start": 1.5, "end": 6.2, "name": "carry_box"}}`. The kept
 part starts at the middle of the scene.
 
+The same file makes loops, and clips that follow one another without a jump (`test/animation/clip_seams.gd`):
+
+```json
+{
+ "idle": {"start": 7.9, "end": 13.1, "loop": true},
+ "idle_2": {"start": 4.3, "end": 12.8, "from": "idle", "to": "idle"},
+ "walk": {"start": 4.0, "end": 11.1, "loop": "stride", "starts_like": "idle"},
+ "lift_box": {"start": 3.1, "end": 13.8, "from": "idle", "to": "walk"}
+}
+```
+
+- `"loop": true` keeps the longest part that closes well, `"stride"` one left and one right step. `"starts_like"` picks
+  the loop's first frame, and its place on the floor, after another loop's.
+- `"from"` and `"to"` name the loops played before and after a clip (by their `"name"` when they have one): it starts and
+  ends on their first frame, at their speed. From a loop to the same loop, it can be played again and again.
+- The cut is made inside the seconds given, where the poses are nearest; the build prints it, and how far the ends had
+  to be moved. The rest is eased in 0.8 to 1.8 s. Feet on the ground are left alone: what separates two takes is made up
+  while a foot is in the air. Hands on a box keep its width.
+
+Less has to be eased when every take starts and ends standing on the same marks as the idle, arms the same way, and
+when a box is held as high at the end of the lift as in the walk (11 cm lower in December 2026).
+
 `model_overlay.py` films the animated character from every calibrated camera (Godot, the preview scene's
 `--views`) and lays it over that camera's undistorted video: where the character leaves the person, the
 animation (not the capture) is wrong. It writes two videos, `<take>_model_overlay.mp4` (the whole pictures) and

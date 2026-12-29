@@ -17,9 +17,15 @@ extends Node
 ## Seconds are those of the untrimmed take (the Animation panel's timeline). The kept part starts at the middle
 ## of the scene, where the character stands on its first frame, facing the way it faces on average.
 ##
+## Following one another: the same file says which clips are loops and what each is played between; they are then cut inside
+## those seconds and joined without a jump (see clip_seams.gd for the keys and what they do):
+##   {"idle": {"start": 7.9, "end": 13.1, "loop": true}, "walk": {"start": 4.0, "end": 11.1, "loop": "stride", "starts_like": "idle"},
+##    "idle_2": {"start": 4.3, "end": 12.8, "from": "idle", "to": "idle"}}
+##
 ## Building again overwrites the Animation files: edits made in the editor are lost, keep a copy of those to keep.
 
 const KeypointsMotion := preload("res://test/animation/keypoints_motion.gd")
+const ClipSeams := preload("res://test/animation/clip_seams.gd")
 const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddurieux.glb")
 
 ## Folder holding one sub-folder per take (<take>/<take>_kp3d.npz); `--takes=` on the command line wins.
@@ -29,7 +35,8 @@ const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddu
 ## Scene (res://) to write, with the character and the takes; `--scene=` wins.
 @export_file("*.tscn") var scene_path: String = "res://test/animation/mocap_edit.tscn"
 ## JSON file of the parts to keep, per take: {"<take>": {"start": s, "end": s, "name": "<animation>"}}, every key
-## optional; empty = <takes_dir>/trims.json when there is one. `--trims=` wins.
+## optional, and of what they are played between ("loop", "starts_like", "from", "to": see clip_seams.gd); empty =
+## <takes_dir>/trims.json when there is one. `--trims=` wins.
 @export_global_file("*.json") var trims_path: String = ""
 ## Drop the hips' travel across the floor (keeps their height and sway), as a game clip driven by the character
 ## controller needs. Off keeps the takes as filmed.
@@ -72,6 +79,9 @@ func _build() -> int:
 
 	var trims: Dictionary = _read_trims()
 	var library: AnimationLibrary = AnimationLibrary.new()
+	var rig: ClipSeams.Rig = ClipSeams.Rig.new(skeleton)
+	var to_join: Dictionary = {}  # animation name -> the whole take, as a ClipSeams.Clip
+	var wishes: Dictionary = {}  # animation name -> what trims.json asks of it
 	for take in takes:
 		var take_name: String = take.get_file().trim_suffix("_kp3d.npz")
 		var capture = KeypointsMotion.load_capture(take)
@@ -79,22 +89,25 @@ func _build() -> int:
 			push_error("[MocapEdit] %s: %s" % [take_name, capture.error])
 			continue
 		var trim: Dictionary = trims.get(take_name, {})
-		var kept: String = _trim(capture, trim)
+		var joined: bool = ClipSeams.is_loop(trim) or trim.has("from") or trim.has("to")
+		var kept: String = "" if joined else _trim(capture, trim)
 		take_name = String(trim.get("name", take_name))
 		var result = KeypointsMotion.convert(capture, skeleton, prefix, in_place)
 		if result.error != "":
 			push_error("[MocapEdit] %s: %s" % [take_name, result.error])
 			continue
-		var path: String = out_dir.path_join(take_name + ".res")
-		var saved: int = ResourceSaver.save(result.animation, path)
-		if saved != OK:
-			push_error("[MocapEdit] cannot save %s (%s)" % [path, error_string(saved)])
-			continue
-		# Loaded back from its file, the animation stays a file of its own in the scene (not a copy inside it).
-		var animation: Animation = ResourceLoader.load(path, "Animation", ResourceLoader.CACHE_MODE_REPLACE)
-		library.add_animation(StringName(take_name), animation)
-		print("MOCAPEDIT %s: %d frames @ %.0f fps (%.2f s)%s -> %s" % [take_name, result.frames, result.fps, animation.length,
-				kept, path])
+		if joined:
+			to_join[take_name] = ClipSeams.read(result.animation, result.fps, rig)
+			wishes[take_name] = trim
+		else:
+			_keep(library, take_name, result.animation, result.fps, kept)
+	var chained: Dictionary = ClipSeams.chain(to_join, wishes, rig)
+	if chained["error"] != "":
+		push_error("[MocapEdit] trims: %s" % chained["error"])
+		return 1
+	for clip_name in chained["clips"]:
+		var clip: ClipSeams.Clip = chained["clips"][clip_name]
+		_keep(library, clip_name, ClipSeams.write(clip, prefix, rig), clip.fps, ", " + String(chained["notes"][clip_name]))
 	if library.get_animation_list().is_empty():
 		return 1
 
@@ -124,6 +137,19 @@ func _build() -> int:
 		return 1
 	print("MOCAPEDIT wrote %s with %d takes (library 'mocap')" % [scene_path, library.get_animation_list().size()])
 	return 0
+
+
+## Saves an animation as a file of its own and puts it in the library.
+func _keep(library: AnimationLibrary, clip_name: String, animation: Animation, fps: float, note: String) -> void:
+	var path: String = out_dir.path_join(clip_name + ".res")
+	var saved: int = ResourceSaver.save(animation, path)
+	if saved != OK:
+		push_error("[MocapEdit] cannot save %s (%s)" % [path, error_string(saved)])
+		return
+	# Loaded back from its file, the animation stays a file of its own in the scene (not a copy inside it).
+	var kept: Animation = ResourceLoader.load(path, "Animation", ResourceLoader.CACHE_MODE_REPLACE)
+	library.add_animation(StringName(clip_name), kept)
+	print("MOCAPEDIT %s: %d frames @ %.0f fps (%.2f s)%s -> %s" % [clip_name, int(round(kept.length * fps)) + 1, fps, kept.length, note, path])
 
 
 ## The trims file as a Dictionary (empty when there is none).

@@ -357,8 +357,8 @@ static func convert(
 			var foot: int = skeleton.find_bone(StringName(SIDES[side] + "Foot"))
 			if turns.has(StringName(SIDES[side] + "Foot")):  # as filmed, wherever the shin copied from the person's left it
 				posed[foot] = (turns[StringName(SIDES[side] + "Foot")] as Quaternion) * (global_rest[foot] as Quaternion)
-		_reach(skeleton, order, posed, frame_locals, LEG_BONES, [stand[1], stand[2]], joints, false)
-		_reach(skeleton, order, posed, frame_locals, ARM_BONES,
+		reach_for(skeleton, order, posed, frame_locals, LEG_BONES, [stand[1], stand[2]], joints, false)
+		reach_for(skeleton, order, posed, frame_locals, ARM_BONES,
 				_wrist_offsets(skeleton, order, posed, frame_points, scale, stand[0], hands_as_filmed, arm_ratios), joints, true)
 		locals.append(frame_locals)
 
@@ -994,7 +994,7 @@ static func _meet(alone: Array[Vector3], shoulders: Array[Vector3], bones: Array
 	var give: Array[float] = []  # what MEET_BEND_DEG more or less changes to it, squared
 	for side in 2:
 		reach.append(alone[side].distance_to(shoulders[side]))
-		give.append(pow(_slack(reach[side], bones[side], MEET_BEND_DEG), 2.0))
+		give.append(pow(slack(reach[side], bones[side], MEET_BEND_DEG), 2.0))
 	# Least squares (shift, tilt and the two bends, each over its own measure), the arms' directions brought up to date.
 	var centre: Vector3 = middle
 	var half: Vector3 = between * 0.5
@@ -1020,7 +1020,7 @@ static func _meet(alone: Array[Vector3], shoulders: Array[Vector3], bones: Array
 
 ## What `deg` more or less of the elbow's (the knee's) bend changes to a limb now `length` long from end to end (m): next
 ## to nothing on a straight one.
-static func _slack(length: float, bones: Vector2, deg: float) -> float:
+static func slack(length: float, bones: Vector2, deg: float) -> float:
 	var both: float = bones.x * bones.y
 	var bend: float = acos(clampf((length * length - bones.length_squared()) / (2.0 * both), -1.0, 1.0))
 	return both * sin(maxf(bend, deg_to_rad(12.0))) / maxf(length, 0.01) * deg_to_rad(deg)
@@ -1051,8 +1051,18 @@ static func _stand(skeleton: Skeleton3D, order: PackedInt32Array, posed: Diction
 		var leg: Array[Vector3] = joints[side]
 		way.append(mid_rig + (p[L_ANKLE + side] - mid_capture) * scale - leg[0])
 		reach.append(leg[0].distance_to(leg[2]))
-		give.append(pow(_slack(reach[side], Vector2(leg[0].distance_to(leg[1]), leg[1].distance_to(leg[2])), STAND_BEND_DEG), 2.0))
-	# Least squares: the hips' move over STAND_SHIFT_M, each knee's over STAND_BEND_DEG.
+		give.append(pow(slack(reach[side], Vector2(leg[0].distance_to(leg[1]), leg[1].distance_to(leg[2])), STAND_BEND_DEG), 2.0))
+	var shift: Vector3 = give_way(way, reach, give)
+	var offsets: Array[Vector3] = [shift]
+	for side in 2:
+		offsets.append(way[side] - shift - ((joints[side][2] as Vector3) - (joints[side][0] as Vector3)))
+	return offsets
+
+
+## How far to move the hips for both feet to be reached, each `way` from its hip, with the leg `reach` long from hip to ankle
+## (the knee bent as filmed). Least squares: the hips' move over STAND_SHIFT_M, each knee's over STAND_BEND_DEG (`give`: what
+## that changes to the leg's length, squared).
+static func give_way(way: Array[Vector3], reach: Array[float], give: Array[float]) -> Vector3:
 	var shift: Vector3 = Vector3.ZERO
 	for step in 4:
 		var normal: Basis = Basis.from_scale(Vector3.ONE / (STAND_SHIFT_M * STAND_SHIFT_M))
@@ -1065,10 +1075,7 @@ static func _stand(skeleton: Skeleton3D, order: PackedInt32Array, posed: Diction
 			normal.z += u * u.z / give[side]
 			pull += u * (left.length() - reach[side] + u.dot(shift)) / give[side]
 		shift = normal.inverse() * pull
-	var offsets: Array[Vector3] = [shift]
-	for side in 2:
-		offsets.append(way[side] - shift - ((joints[side][2] as Vector3) - (joints[side][0] as Vector3)))
-	return offsets
+	return shift
 
 
 ## How far an arm of `length` goes towards something at `distance`: all the way up to REACH_SOFT of its length,
@@ -1120,7 +1127,7 @@ static func stretch_arms(capture: Capture, skeleton: Skeleton3D, ratio: Vector2)
 ## knee) staying in the limb's own (captured) bend plane. The hand (the foot) keeps the way it is turned in space: two
 ## palms that meet stay face to face, a sole stays on the floor. `roll`: the forearm takes the hand's roll, as a real
 ## one does.
-static func _reach(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
+static func reach_for(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
 		limb: Array[String], offsets: Array, joints: Dictionary, roll: bool) -> void:
 	var origins: Dictionary = _origins(skeleton, order, posed)
 	for side in 2:
