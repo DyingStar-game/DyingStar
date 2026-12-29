@@ -25,6 +25,11 @@ const GameLook := preload("res://scenes/common/game_look.gd")
 ## By path, not by class name: a class added without a re-import is not known by its name yet.
 const MediumPassScript := preload("res://scenes/player/medium_pass.gd")
 const GroundPassFlagScript := preload("res://scenes/planet/ground_pass_flag.gd")
+const StarViewScript := preload("res://scenes/player/star_view.gd")
+## The clouds are marched as thick as their soft light needs, but what the star sends straight into the eye has to miss every drop:
+## what they let through of it is what they let through of the rest, to this power. Its disc is tens of thousands of times as bright
+## as they are: without it, it stays a dot on the darkest cloud.
+const DISC_THROUGH := 4.0
 ## The look of the frame (apply_look): exposure before the AgX tone mapper, then saturation and contrast after
 ## it (1 = unchanged). Set in GameLook; named here too for the readers that know them by this class.
 const LOOK_EXPOSURE := GameLook.LOOK_EXPOSURE
@@ -77,10 +82,6 @@ const LUT_KEYS : Array[String] = ["planet_radius", "atmosphere_top", "rayleigh_b
 ## frame, and at night the stars ARE the frame. 0.05 restores the look the night had before adaptation
 ## was switched on, whose eye opened about twenty times less far.
 @export var star_brightness: float = 1.0
-## Softness of the star's limb, as a fraction of its radius. Pushed from here so it can be tuned live:
-## the right value depends on the field of view and the screen, because it exists to keep a disc near
-## the resolution limit from aliasing into a polygon.
-@export var star_limb_softness: float = 0.5
 
 @export_group("Debug")
 ## Look at another altitude without going there. OFF in play; a development tool, kept because it is
@@ -128,10 +129,14 @@ var _wall_light_target: Vector4 = DustLight.NO_WALLS
 var _storm_hue: Vector3 = Vector3.ONE
 ## How far the ambient has turned to the sea's or the storm's diffuse light (_push_overcast): 0 the sky dome.
 var _overcast_share: float = 0.0
+## What the clouds leave of the sun where the eye is (CloudSky, set_clouds): 1 without clouds.
+var cloud_beam: float = 1.0
 ## The lamps that light that dust (DustLights), made with the renderer.
 var _dust_lights: DustLights = null
 
 var _sky_material: ShaderMaterial = null
+## The star's disc, corona and dazzle (StarView), made with the sky.
+var star_view: StarViewScript = null
 var _aerial_material: ShaderMaterial = null
 var _aerial_quad: MeshInstance3D = null
 ## The aerial pass's table (aerial_perspective_lut.gdshader): the march of the air done once per cell of a
@@ -239,6 +244,7 @@ func _build_environment() -> void:
 	_sky_material = ShaderMaterial.new()
 	_sent.clear()  # a new material: every uniform sent again
 	_sky_material.shader = load("res://scenes/_universe/environment/sky.gdshader")
+	star_view = StarViewScript.new(_sky_material)
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
 	var env := Environment.new()
@@ -474,6 +480,7 @@ func _build_aerial_quad() -> void:
 func _process(delta: float) -> void:
 	var perf: int = ClientPerf.scope_begin()
 	_update_atmosphere(delta)
+	_share_aerial_uniforms()
 	_share_air_values()
 	ClientPerf.scope_end("atmosphere", perf)  # its parts: dust, atmo:sea, atmo:profile, atmo:overcast
 
@@ -658,6 +665,59 @@ func dust_light_here() -> Dictionary:
 	return {"beam": exp(-tau / maxf(sin_e, 0.02)), "overcast": _overcast_share, "hue": _storm_hue}
 
 
+## Materials drawn AFTER this pass that must add the same air to what they draw (the trade described in
+## _build_aerial_quad): the level sea's transparent techniques (sea_refraction, sea_coverage, PlanetTerrain), which
+## read the aerial table through aerial_lut.gdshaderinc. Every frame, each gets the uniforms its shader shares
+## with the aerial pass — the table, the atmosphere's constants, the wind's dust — so the haze over the sea and
+## over the land next to it come from the same numbers. Weak references: a material let go is dropped.
+static var _aerial_sharers: Array[WeakRef] = []
+## Per shader: the names of the uniforms it shares with the aerial pass's shader.
+static var _shared_names: Dictionary = {}
+## Per sharing material (instance id): the values last handed to it.
+var _aerial_sent: Dictionary = {}
+
+
+## Hand the aerial pass's uniforms to [param material] every frame from now on (see _aerial_sharers).
+static func share_aerial(material: ShaderMaterial) -> void:
+	for ref: WeakRef in _aerial_sharers:
+		if ref.get_ref() == material:
+			return
+	_aerial_sharers.append(weakref(material))
+
+
+func _share_aerial_uniforms() -> void:
+	if _aerial_material == null or _aerial_sharers.is_empty():
+		return
+	for k in range(_aerial_sharers.size() - 1, -1, -1):
+		var material := _aerial_sharers[k].get_ref() as ShaderMaterial
+		if material == null or material.shader == null:
+			_aerial_sharers.remove_at(k)
+			continue
+		# Only what changed: most of these are the atmosphere's constants, and a set costs a RenderingServer call.
+		var sent: Dictionary = _aerial_sent.get_or_add(material.get_instance_id(), {})
+		for uniform_name: StringName in _shared_uniforms(material.shader):
+			var value: Variant = _aerial_material.get_shader_parameter(uniform_name)
+			if not sent.has(uniform_name) or typeof(sent[uniform_name]) != typeof(value) or sent[uniform_name] != value:
+				material.set_shader_parameter(uniform_name, value)
+				sent[uniform_name] = value
+
+
+## The uniforms [param shader] declares that the aerial pass's shader declares too.
+func _shared_uniforms(shader: Shader) -> Array:
+	var key := shader.get_rid()
+	if _shared_names.has(key):
+		return _shared_names[key]
+	var ours := {}
+	for u: Dictionary in _aerial_material.shader.get_shader_uniform_list(true):
+		ours[StringName(u.name)] = true
+	var names: Array[StringName] = []
+	for u: Dictionary in shader.get_shader_uniform_list(true):
+		if ours.has(StringName(u.name)) and int(u.get("type", TYPE_NIL)) != TYPE_NIL:
+			names.append(StringName(u.name))
+	_shared_names[key] = names
+	return names
+
+
 func _update_atmosphere(_delta: float) -> void:
 	if not is_instance_valid(player) or player.camera == null or not is_instance_valid(sun):
 		return
@@ -676,7 +736,7 @@ func _update_atmosphere(_delta: float) -> void:
 	if lag_data != null:
 		lag_data.end_dune_lag()
 	var profile: AtmosphereProfile = current_profile()
-	_show_star_mesh(profile == null)
+	_show_star_mesh(false)
 	storm_tau_above = DustLight.glide_tau(storm_tau_above, _storm_tau_target, _delta)
 	for k in 4:
 		wall_light[k] = DustLight.glide_tau(wall_light[k], _wall_light_target[k], _delta)
@@ -692,6 +752,7 @@ func _update_atmosphere(_delta: float) -> void:
 		dust_sea.off(self)
 		_push_overcast()
 		_push_airless(star_direction)
+		_draw_star(star_direction, null, _delta)
 		return
 	var tok: int = ClientPerf.scope_begin()
 	if lag_data != null:
@@ -706,6 +767,29 @@ func _update_atmosphere(_delta: float) -> void:
 	tok = ClientPerf.scope_begin()
 	_push_overcast()
 	ClientPerf.scope_end("atmo:overcast", tok)
+	_draw_star(star_direction, profile, _delta)
+
+
+## The star itself (StarView), at its true distance, through the air of [param profile] (null: none).
+func _draw_star(star_direction: Vector3, profile: AtmosphereProfile, delta: float) -> void:
+	var star: Node3D = sun.get_star()
+	if star == null or star_view == null:
+		return
+	var up: Vector3 = sun.stable_up()
+	var squash: float = 1.0
+	if profile != null:
+		var altitude: float = altitude_above_sphere()
+		var elevation: float = rad_to_deg(asin(clampf(star_direction.dot(up), -1.0, 1.0)))
+		var scale_height: float = maxf(profile.rayleigh_scale_height, 1.0)
+		var density: float = profile.surface_pressure_pa / maxf(profile.gravity * scale_height, 1.0) / 1.225 \
+				* exp(-maxf(altitude, 0.0) / scale_height)
+		squash = StarViewScript.squash_at(elevation, density, sqrt(profile.planet_radius / scale_height))
+	var air: Color = sun.air_light
+	var color: Color = StarViewScript.PROFILE.color
+	var light: Vector3 = Vector3(air.r * color.r, air.g * color.g, air.b * color.b) * (PI * sun.sun_energy * pow(cloud_beam, DISC_THROUGH))
+	star_view.update(player.camera, player.get_world_3d().environment, star_direction,
+			star.global_position.distance_to(player.camera.global_position), star.global_basis, light, up, squash,
+			Globals.RENDER_MASK_LOCAL, delta)
 
 
 ## Under the dust sea the world is lit by its overcast, not by the sky dome: the dome is the profile's
@@ -767,14 +851,39 @@ func set_walls(light: Vector4) -> void:
 	_wall_light_target = light
 
 
+## The clouds of a planet with water, drawn by CloudSky: their light for the sky's ambient, their shadow on the land and what they
+## leave of the haze's light. [param values]: the uniforms of cloud_shade.gdshaderinc and the sky's cloud_dome.
+func set_clouds(on: bool, values: Dictionary, beam: float = 1.0) -> void:
+	cloud_beam = beam if on else 1.0
+	if _sky_material != null:
+		_sky_material.set_shader_parameter("clouds_on", on)
+		if values.has("cloud_dome"):
+			_sky_material.set_shader_parameter("cloud_dome", values["cloud_dome"])
+	if _aerial_material == null:
+		return
+	_set_aerial(&"clouds_on", on)
+	for key: String in values:
+		if key != "cloud_dome":
+			_set_aerial(StringName(key), values[key])
+	# CloudSky runs after this frame's _share_aerial_uniforms: a map just moved would be read for a frame with the axes it had before.
+	for ref: WeakRef in _aerial_sharers:
+		var material := ref.get_ref() as ShaderMaterial
+		if material == null or material.shader == null or not _shared_uniforms(material.shader).has(&"cloud_shades"):
+			continue
+		var sent: Dictionary = _aerial_sent.get_or_add(material.get_instance_id(), {})
+		for key: StringName in values:  # the picture of the clouds too: the sea mirrors them (sea_common.gdshaderinc)
+			if (typeof(sent.get(key)) != typeof(values[key]) or sent[key] != values[key]):
+				material.set_shader_parameter(key, values[key])
+				sent[key] = values[key]
+
+
 ## Hand the star's disc to whichever of the two things that draw it is right here.
 ##
 ## scenes/_universe/environment/space/star.tscn is an additive quad with `fog_disabled` that writes no
 ## depth, so the aerial perspective pass skips its pixels as empty sky and it shone through Sandbox's
-## dust storm at full strength — where the real transmittance is 6e-12. Inside an atmosphere the sky
-## shader already draws that disc, at the body's real angular diameter and dimmed by the transmittance
-## it has just integrated, so the mesh is redundant AND the wrong one of the two. In space the sky
-## draws none (there is no irradiance to spread), and the mesh comes back.
+## dust storm at full strength — where the real transmittance is 6e-12. The sky shader draws the star
+## everywhere, at its real size and dimmed by the transmittance it has just integrated (StarView), so the
+## mesh stays hidden while this node lives.
 ##
 ## Only visibility is touched. Everything else reads the node's POSITION — PlayerSunLight for the star
 ## direction, PlanetBody and PlanetTerrain for their own lighting — and that is untouched.
@@ -929,6 +1038,9 @@ func _update_wind_dust(delta: float) -> void:
 		add_child(_dust_lights)
 	var body: Planet = current_body()
 	if body == null:
+		# Straight from the ground to open space: the last planet's dust would stay across half the sky.
+		if _dust_sent.get(&"dust_density", 0.0) != 0.0 or _dust_sent.get(&"dust_far_density", 0.0) != 0.0:
+			_clear_wind_dust()
 		return
 	var perf: int = ClientPerf.scope_begin()
 	var t0: int = Time.get_ticks_usec()
@@ -1130,8 +1242,6 @@ func _push_profile(profile: AtmosphereProfile, star_direction: Vector3) -> void:
 	_refresh_transmittance_lut(values, profile)
 	values["sky_bounce"] = sky_bounce(profile)  # after the LUT: it changes every frame, the LUT does not need it
 	_apply(values)
-	_sky_material.set_shader_parameter("star_angular_diameter", profile.star_angular_diameter)
-	_sky_material.set_shader_parameter("star_limb_softness", star_limb_softness)
 	_sky_material.set_shader_parameter("star_brightness", star_brightness)
 	_sky_material.set_shader_parameter("star_disc_dust", star_disc_dust())
 
@@ -1179,7 +1289,8 @@ func _haze_values(profile: AtmosphereProfile) -> Dictionary:
 		"haze_falloff": DustSea.THIN_FALLOFF_M}
 
 
-## Open space, or an airless body: zero the coefficients so scatter() returns nothing and its
+## Open space, or an airless body: zero the coefficients so scatter() returns nothing (the star, drawn at the
+## strength its distance gives, is all the light there is) and its
 ## transmittance stays 1. The stars then burn at full strength on black, which is exactly right —
 ## no altitude fudge factor is involved, unlike the shader this replaces.
 func _push_airless(star_direction: Vector3) -> void:
@@ -1191,10 +1302,13 @@ func _push_airless(star_direction: Vector3) -> void:
 		"mie_beta": Vector3.ZERO,
 		"absorption_beta": Vector3.ZERO,
 		"to_star": star_direction,
-		"star_irradiance": 0.0,
+		"star_irradiance": 1.0,
+		"star_color": Vector3(StarViewScript.PROFILE.color.r, StarViewScript.PROFILE.color.g, StarViewScript.PROFILE.color.b),
+		"sky_exposure": PI * sun.sun_energy,
 		"sky_bounce": Vector3.ZERO,
 	})
-	_sky_material.set_shader_parameter("star_brightness", star_brightness)
+	# Near the star, or behind the solar filter, the eye has closed down on it: the others are too faint for it.
+	_sky_material.set_shader_parameter("star_brightness", star_brightness * (star_view.faint_share() if star_view != null else 1.0))
 	_sky_material.set_shader_parameter("star_disc_dust", 1.0)
 
 

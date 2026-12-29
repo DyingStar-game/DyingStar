@@ -1,0 +1,61 @@
+// What every pass of the clouds (CloudSky) knows of the frame: one buffer, filled once a frame. Lengths in metres, directions in
+// the planet's own turning frame, positions from its centre (float32 holds them to half a metre, enough for a cloud).
+const int CLOUD_SYSTEMS = 40;
+const int CLOUD_FLASHES = 6;
+const int CLOUD_WAVES = 12;
+const int CLOUD_SCALES = 5;
+const float PI = 3.14159265358979;
+
+layout(set = 0, binding = 0, std140) uniform Frame {
+	vec4 cam;           // the eye; w: its height over the sphere, worked out in double precision
+	vec4 right;         // the camera's axes; w: the tangent of half the view's width
+	vec4 up;            // w: of half its height
+	vec4 back;          // w: the frame's number
+	vec4 old_right;     // the same, the frame before
+	vec4 old_up;
+	vec4 old_back;      // w: 1 when the frame before can be used again
+	vec4 moved;         // how far the eye went since
+	vec4 key;           // towards the light that makes the clouds' relief; w: 1 the star, 0 a moon
+	vec4 key_light;     // what it sends, before the air; w: the clouds' overall density
+	vec4 star;          // towards the star; w: its longitude (rad)
+	vec4 star_light;    // what it sends, on the scale the sky is drawn with; w: what the night sky leaves
+	vec4 planet;        // radius, top of the air, scale heights of the air and of its haze
+	vec4 rayleigh;      // w: the haze's asymmetry
+	vec4 mie;           // w: the haze's albedo
+	vec4 puff_at;       // where the eye is in the puffs' noise (periods); w: periods a metre
+	vec4 wisp_at;       // the same in the fine noise
+	vec4 broad_at;      // the puffs' noise again, six times as wide: what breaks up the rule's smooth edges
+	vec4 drift[3];      // the puffs' noise turns slowly round the planet's axis: its rows
+	vec4 clock;         // seconds (wrapped), month 0..12, steps along a ray, how far a ray looks (m)
+	vec4 size;          // the marched picture, the picture kept
+	vec4 map_east[3];   // the three maps round the eye; w: half their width
+	vec4 map_north[3];  // w: 1 once the map is filled
+	vec4 map_up[3];     // w: which picture of the pile it is in
+	vec4 shade_east[3]; // the three maps of the clouds' shadow on the ground; w: half their width
+	vec4 shade_north[3];
+	vec4 shade_up[3];
+	vec4 world[3];      // from the world's axes to the planet's: rows
+	vec4 rule_a[CLOUD_SCALES];    // the rule's scales: where the first of the two takes is in the noise; w: its weight
+	vec4 rule_b[CLOUD_SCALES];     // the second
+	vec4 rule_run[CLOUD_SCALES];   // how long the wind has carried each take (s), periods a metre, weight of the scale
+	vec4 count;         // systems, flashes, the picture's sub-pixel, how much a step grows with the distance
+	vec4 sys_at[CLOUD_SYSTEMS];    // a system's centre; w: 1 / sigma^2 (on the unit sphere)
+	vec4 sys_what[CLOUD_SYSTEMS];  // how much it lifts the air (-: it sinks), its turn (rad), its wind / sigma, its eye (0..1)
+	vec4 flash_at[CLOUD_FLASHES];  // from the eye; w: how bright
+	vec4 wave[CLOUD_WAVES];        // the great eddies' stream, a sum of waves on the unit sphere; w: phase
+	vec4 stir;                     // how long the belts have carried the air (s), how far the eddies have (rad)
+	vec4 gyre_at;                  // the great cyclone's eye; w: how strong it is (0: there is none)
+	vec4 gyre;                     // which way it turns (1, -1), its arms' phase (rad)
+	vec4 damp;                     // the damp air the sun's shafts show in: how thick at sea level (1/m), its scale height (m)
+} f;
+
+float sat(float x) { return clamp(x, 0.0, 1.0); }
+float remap(float x, float a, float b, float c, float d) { return c + (x - a) / (b - a) * (d - c); }
+
+// Height over the sphere, t metres along a ray that leaves the eye at an angle of cosine mu to the vertical: without the
+// difference of two numbers of millions of metres.
+float height_along(float t, float mu) {
+	float r0 = f.planet.x + f.cam.w;
+	float k = 2.0 * r0 * t * mu + t * t;
+	return f.cam.w + k / (sqrt(max(r0 * r0 + k, 0.0)) + r0);
+}
