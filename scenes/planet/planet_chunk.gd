@@ -79,6 +79,27 @@ const CanyonBlocks := preload("res://scenes/planet/canyon_blocks.gd")
 const MassifCrystals := preload("res://scenes/planet/volcano/massif_crystals.gd")
 
 
+## The ground overlay surfaces below (lunar ground, meadow grass_ground, forest ground, cliff, dry river bed) are
+## BaseMaterial3D drawn double-sided (CULL_DISABLED) on the base grid's own triangles. Those are wound (i00, i01, i10):
+## counter-clockwise seen from the side their normals point to, the BACK face for Godot (clockwise is the front). A
+## double-sided BaseMaterial3D turns a back face's normal around: the ground was lit as if it faced down, the sun never
+## on it, only some sky "from below" (2026-11-26: tarsis_4's meadow nearly black on foot, linear radiance 0.0003 against
+## 0.22 for its albedo alone; terrain_biome.gdshader writes NORMAL itself and never had the fault). Returns
+## [param idx] with every triangle whose geometric normal (b - a) x (c - a) points the way of its vertex normals
+## turned round (two corners swapped): front-facing from where its normals point. Degenerate triangles are kept.
+static func _overlay_front_up(idx: PackedInt32Array, verts: PackedVector3Array,
+		norms: PackedVector3Array) -> PackedInt32Array:
+	var out := idx.duplicate()
+	for t in range(0, out.size() - 2, 3):
+		var a := verts[out[t]]
+		var g := (verts[out[t + 1]] - a).cross(verts[out[t + 2]] - a)
+		if g.dot(norms[out[t]] + norms[out[t + 1]] + norms[out[t + 2]]) > 0.0:
+			var s := out[t + 1]
+			out[t + 1] = out[t + 2]
+			out[t + 2] = s
+	return out
+
+
 ## Works out a linear feature's half width in degrees, the field the vertex loops below read.
 ##
 ## Called on a freshly decoded tile BEFORE PlanetData caches it, while it is one thread's
@@ -828,6 +849,11 @@ static func nova_palette(vid: PackedInt32Array, soft: Dictionary = {}) -> Array:
 	return [weights, palette]
 
 
+## Coarsest level (nside) whose chunks carry the wetlands' sheet of water, on a body with Nova data. The sheet takes
+## whole quads: on coarser chunks they are hundreds of metres to kilometres wide and showed as white diamonds from orbit.
+const SHALLOW_WATER_MIN_NSIDE := 512
+
+
 ## Generate a visual [ArrayMesh] for one HEALPix terrain chunk ([param hp_nside], [param hp_ipix]).
 ## [param data] — planet configuration (heightmap, radius, etc.)
 ## [param resolution] — number of quads per edge (vertex count = res + 1)
@@ -1062,7 +1088,7 @@ static func generate_mesh_healpix(
 			continue
 		if _bd.is_liquid and data.has_ocean:
 			has_liquid_overlap = true
-		if _bd.get("has_shallow_water"):
+		if _bd.get("has_shallow_water") and (data.nova == null or hp_nside >= SHALLOW_WATER_MIN_NSIDE):
 			has_shallow_water_overlap = true
 		if CaveTerrain.is_cave_biome(_bd) \
 				or VolcanicGeothermalIceGeyserTerrain.matches_zone(_bd) \
@@ -1070,9 +1096,9 @@ static func generate_mesh_healpix(
 			has_point_overlap = true
 		if SpatialLunarGroundTerrain.matches_zone(_bd):
 			has_lunar_ground_overlap = true
-		if MeadowSteppeMeadowTerrain.matches_zone(_bd):
+		if MeadowSteppeMeadowTerrain.matches_zone(_bd) and (data.nova == null or not data.nova.own_meadow(_pz)):
 			has_meadow_overlap = true
-		if ForestTemperateForestTerrain.matches_zone(_bd):
+		if ForestTemperateForestTerrain.matches_zone(_bd) and (data.nova == null or not data.nova.own_forest(_pz)):
 			has_forest_ground_overlap = true
 		if RockyLandformCliffTerrain.matches_zone(_bd):
 			has_cliff_overlap = true
@@ -2950,7 +2976,7 @@ static func generate_mesh_healpix(
 			rg_arrays[Mesh.ARRAY_VERTEX]  = vertices
 			rg_arrays[Mesh.ARRAY_NORMAL]  = normals
 			rg_arrays[Mesh.ARRAY_TEX_UV]  = rg_uvs
-			rg_arrays[Mesh.ARRAY_INDEX]   = lunar_ground_indices
+			rg_arrays[Mesh.ARRAY_INDEX]   = _overlay_front_up(lunar_ground_indices, vertices, normals)
 			var rg_surface_idx := mesh.get_surface_count()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rg_arrays)
 			mesh.surface_set_material(rg_surface_idx, reg_mat)
@@ -2989,7 +3015,7 @@ static func generate_mesh_healpix(
 			gl_arrays[Mesh.ARRAY_VERTEX]  = vertices
 			gl_arrays[Mesh.ARRAY_NORMAL]  = normals
 			gl_arrays[Mesh.ARRAY_TEX_UV]  = gl_uvs
-			gl_arrays[Mesh.ARRAY_INDEX]   = meadow_indices
+			gl_arrays[Mesh.ARRAY_INDEX]   = _overlay_front_up(meadow_indices, vertices, normals)
 			var gl_surface_idx := mesh.get_surface_count()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, gl_arrays)
 			mesh.surface_set_material(gl_surface_idx, gl_mat)
@@ -3025,7 +3051,7 @@ static func generate_mesh_healpix(
 			fg_arrays[Mesh.ARRAY_VERTEX]  = vertices
 			fg_arrays[Mesh.ARRAY_NORMAL]  = normals
 			fg_arrays[Mesh.ARRAY_TEX_UV]  = fg_uvs
-			fg_arrays[Mesh.ARRAY_INDEX]   = forest_ground_indices
+			fg_arrays[Mesh.ARRAY_INDEX]   = _overlay_front_up(forest_ground_indices, vertices, normals)
 			var fg_surface_idx := mesh.get_surface_count()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, fg_arrays)
 			mesh.surface_set_material(fg_surface_idx, fg_mat)
@@ -3064,7 +3090,7 @@ static func generate_mesh_healpix(
 			cl_arrays[Mesh.ARRAY_VERTEX]  = vertices
 			cl_arrays[Mesh.ARRAY_NORMAL]  = normals
 			cl_arrays[Mesh.ARRAY_TEX_UV]  = cl_uvs
-			cl_arrays[Mesh.ARRAY_INDEX]   = cliff_indices
+			cl_arrays[Mesh.ARRAY_INDEX]   = _overlay_front_up(cliff_indices, vertices, normals)
 			var cl_surface_idx := mesh.get_surface_count()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cl_arrays)
 			mesh.surface_set_material(cl_surface_idx, cl_mat)
@@ -3418,7 +3444,7 @@ static func generate_mesh_healpix(
 				drb_arrays[Mesh.ARRAY_VERTEX]  = drb_verts
 				drb_arrays[Mesh.ARRAY_NORMAL]  = drb_norms
 				drb_arrays[Mesh.ARRAY_TEX_UV]  = drb_uvs
-				drb_arrays[Mesh.ARRAY_INDEX]   = drb_indices
+				drb_arrays[Mesh.ARRAY_INDEX]   = _overlay_front_up(drb_indices, drb_verts, drb_norms)
 				var drb_surface_idx := mesh.get_surface_count()
 				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, drb_arrays)
 				mesh.surface_set_material(drb_surface_idx, drb_mat)
