@@ -1159,6 +1159,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# v97 → v105: a canyon's walls break into blocks, kept with the mesh and in the collision, and the scatter stands on their
 		# finer ground (CanyonBlocks; v98 to v104 are other changes').
 		# v101, v105 → v106: the two together, "nova_fine" in one form for both.
+		# v106 → v107: the dunes are cut finer than the grid where they turn, on the ground drawn and in the collision
+		# (DuneMesh), the scatter stands on that cut, and the vertices carry how much of a hollow they are (UV2.x's fraction).
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1167,7 +1169,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v106%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v107%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]

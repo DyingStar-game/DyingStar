@@ -92,21 +92,14 @@ func test_slopes_stay_under_the_angle_of_repose() -> void:
 	assert_lt(worst, tan(deg_to_rad(50.0)), "and none is a wall")
 
 
-## V3 frozen on 2026-12-12 (Windows 11): no libm call in the field, so every machine must give these (to the last digits a
+## V4 frozen on 2026-12-23 (Windows 11): no libm call in the field, so every machine must give these (to the last digits a
 ## literal can carry).
 ## A change here is a change of the relief: bump DuneRelief.ALGO_VERSION and freeze again.
-const GOLDEN: Array = [1.2798199193363757,
-		1.336176888780271,
-		51.024341562481304,
-		1.3020615200225738,
-		57.077050821877556,
-		4.681349203168807,
-		51.026014174368676,
-		124.73184754598596,
-		35.87218669556887,
-		1.9316966750649893,
-		20.236671367361012,
-		102.96833285242754]
+const GOLDEN: Array = [
+	1.2798199193363757, 1.2355605166625963, 86.54388188490599, 1.3020615200225738,
+	0.9924322753513538, 5.842416744078653, 86.54955225755269, 99.50063779004434,
+	18.5570775666368, 1.9316966750649893, 30.446731111647473, 80.1758091116407,
+]
 
 
 func test_field_gives_the_frozen_heights() -> void:

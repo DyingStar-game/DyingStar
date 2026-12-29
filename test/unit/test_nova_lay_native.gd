@@ -75,6 +75,25 @@ func _ground(ipix: int) -> NovaScatter.Ground:
 	return NovaScatter.Ground.new(RES, grid, vid, center)
 
 
+## The same ground, two cells in three cut finer (the form of DuneMesh.ground_of), some of those left to the grid.
+func _cut_ground(ipix: int) -> NovaScatter.Ground:
+	var ground := _ground(ipix)
+	var levels := PackedByteArray()
+	var starts := PackedInt32Array()
+	var heights := PackedFloat32Array()
+	var turned := PackedByteArray()
+	for q in RES * RES:
+		levels.append([0, 1 + q % 5 % 3, GradeRefine.FINE_LEFT_OUT if q % 7 == 0 else 3][q % 3])
+		starts.append(heights.size())
+		if levels[q] == 0 or levels[q] == GradeRefine.FINE_LEFT_OUT:
+			continue
+		for i in ((1 << levels[q]) + 1) ** 2:
+			heights.append(24.0 + 1.5 * sin(q * 0.7 + i * 1.3))
+			turned.append((q + i) % 2)
+	ground.fine = [levels, starts, heights, turned, RADIUS]
+	return ground
+
+
 ## zone_context's answers for [param data]'s chunk.
 func _zones(data: ZonedPlanet, one := false) -> Dictionary:
 	var entries := PlanetChunk.nova_entries(data.nova, data.zones)
@@ -165,6 +184,17 @@ func test_the_ordinary_layers_come_out_the_same() -> void:
 				_layer(2, 16, {"site": 1}), _layer(2, 17, {"site": 4})]
 		assert_gt(_same(descs, ipix, _ground(ipix), _zones.bind(data), "chunk %d" % ipix), 3000)
 		assert_gt(_same([_layer(2, 11)], ipix, _ground(ipix), _zones.bind(data, true), "one variant"), 1000)
+
+
+## Dunes, a road's cutting, a canyon's walls: the objects stand on the finer triangles (NovaScatter.Ground.fine).
+func test_on_a_ground_cut_finer_the_layers_come_out_the_same() -> void:
+	var ipix := 4 * NSIDE * NSIDE + 4242
+	var data := _data(ipix)
+	var ground := _cut_ground(ipix)
+	var descs := [_layer(2, 21), _layer(3, 22, {"align": 1.0, "cos_slope": 0.95}), _layer(1, 23, {"wind_align": 0.7})]
+	assert_gt(_same(descs, ipix, ground, _zones.bind(data), "cut finer"), 1000)
+	var on_grid := NovaScatter.lay_chunk(descs, NSIDE, ipix, _ground(ipix), _zones(data))
+	assert_ne(NovaScatter.lay_chunk(descs, NSIDE, ipix, ground, _zones(data)), on_grid, "and not where the grid alone puts them")
 
 
 func test_what_the_script_goes_on_with_comes_out_the_same() -> void:

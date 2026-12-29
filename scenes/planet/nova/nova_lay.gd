@@ -42,14 +42,16 @@ func _notification(what: int) -> void:
 
 
 ## The chunk's laying in C#, null where the GDScript lays it all: [param zones] made without a body (tests), or an assembly without
-## the class, or a ground some cells of which are drawn finer than its grid ("fine": only the GDScript reads them).
+## the class.
 ## [param fxy]: the chunk's place on its face (HEALPix.pix2face_xy).
 static func begin(zones: Dictionary, fxy: Dictionary, ground: RefCounted) -> RefCounted:
-	if not use or not zones.has("lay") or ground.get("fine") or _usable() == null:
+	if not use or not zones.has("lay") or _usable() == null:
 		return null
 	var out := new()
 	out._native = _script.new()
 	out._native.Begin(fxy.face, fxy.ix, fxy.iy, ground.res, ground.grid, ground.center)
+	if not (ground.fine as Array).is_empty():
+		out._native.SetFine(ground.fine)
 	var said: Array = zones["lay"]
 	var asks: Asks = out._asks
 	asks.give = said[2]
@@ -57,7 +59,10 @@ static func begin(zones: Dictionary, fxy: Dictionary, ground: RefCounted) -> Ref
 	out._native.SetZones(said[0], said[1], asks.tile, said[3], float(zones.get("ground_radius", 0.0)))
 	out._native.SetCliffs(zones.get("shore"))
 	out._sites = not (zones.get("sites", []) as Array).is_empty()
-	out._roads = zones.get("clearance") != null
+	# Beside a cutting's walls the script asks more of the wide objects (GradeBed.CutGround.near).
+	var cut: GradeBed.CutGround = zones.get("cut")
+	out._roads = zones.get("clearance") != null \
+			or (not (ground.fine as Array).is_empty() and cut != null and not cut._lines().is_empty())
 	if asks.ground_at.is_valid():
 		out._native.SetGround(asks.ground)
 	return out
@@ -111,7 +116,7 @@ static func _usable() -> Script:
 	if not _tried:
 		_tried = true
 		_script = NativeScript.load_usable("res://scenes/planet/native/NovaLayNative.cs",
-				["Begin", "SetZones", "SetCliffs", "SetGround", "Lay", "Sieve"])
+				["Begin", "SetFine", "SetZones", "SetCliffs", "SetGround", "Lay", "Sieve"])
 	var script := _script
 	_mutex.unlock()
 	return script
