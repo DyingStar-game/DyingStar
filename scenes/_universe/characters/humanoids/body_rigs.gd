@@ -46,6 +46,9 @@ const RAIL_MARGIN_M: float = 0.08
 ## where the palm faces.
 const GRIPS: Array[StringName] = [&"GripLeft", &"GripRight"]
 const GRIP_CURL: float = 0.85
+## A crate turned in the arms keeps its bottom edges where its box has them while its faces are square to the body: each within the
+## angle of this cosine.
+const SQUARE: float = 0.98
 
 ## The bodies that ask to be among the nearest, by the instance id of their rigs: how far (m) from the camera.
 static var _asking: Dictionary = {}
@@ -88,6 +91,7 @@ var _slope: StandingSlope = null  # being read
 var _load: RigidBody3D = null  # what is carried, and its size as it is turned
 var _load_turn: Basis = Basis.from_scale(Vector3.ZERO)
 var _load_box: AABB = AABB()
+var _load_edges: bool = false  # whether it has bottom edges the fingers go under
 var _tool: Node3D = null  # the tool whose grips are known
 var _tool_grips: Array = []
 var _rails: Array = [null, null]  # the rail each hand rests on: [Handrails.Rail, the place on it], or null
@@ -274,11 +278,11 @@ func _drive_hands(delta: float, stands: bool, s: Dictionary) -> void:
 	var to_skeleton: Transform3D = _in_body().affine_inverse()
 	for side in 2:
 		var h: Array = holds[side] if not holds.is_empty() else []
-		if h.is_empty() or not _within_reach(side, to_skeleton * (h[0] as Vector3), h.size() > 4):
+		if h.is_empty() or not _within_reach(side, to_skeleton * (h[0] as Vector3), BodyHands.grip_of(h) == BodyHands.Grip.POINTS):
 			_hands.let_go(side)
 		else:
 			_hands.hold(side, to_skeleton * (h[0] as Vector3), to_skeleton.basis * (h[1] as Vector3), to_skeleton.basis * (h[2] as Vector3),
-					h[3], h.size() > 4)
+					h[3], BodyHands.grip_of(h))
 	_hands.drive(delta)
 
 
@@ -310,11 +314,11 @@ static func touching(point: Vector3, side: int) -> Array:
 	var mirror := Vector3(1.0 if side == 1 else -1.0, 1.0, 1.0)
 	var fingers: Vector3 = (point - REACH_FROM * mirror).normalized() + Vector3.FORWARD
 	fingers = fingers.normalized() if fingers.length_squared() > 1e-6 else Vector3.FORWARD  # (a point right behind: no way halfway)
-	return [point, REACH_PALM * mirror, fingers, REACH_CURL, true]
+	return [point, REACH_PALM * mirror, fingers, REACH_CURL, BodyHands.Grip.POINTS]
 
 
-## What the two hands hold now, left then right: each [at, palm, fingers, curl] in the body's frame, and true after them for an
-## index that points (BodyHands.hold), empty for a hand that is free; or nothing at all. What is carried first, then a tool, unless
+## What the two hands hold now, left then right: each [at, palm, fingers, curl] in the body's frame, and after them how it closes
+## when not all round it (BodyHands.Grip), empty for a hand that is free; or nothing at all. What is carried first, then a tool, unless
 ## [param seated], then a rail; and one hand goes to what has just been worked, whatever it held.
 func _wanted(seated: bool) -> Array:
 	var holds: Array = _of_the_load()
@@ -347,9 +351,19 @@ func _of_the_load() -> Array:
 	if not _load.basis.is_equal_approx(_load_turn):  # it can be turned in the arms
 		_load_turn = _load.basis
 		_load_box = Globals.collision_aabb(_load, Transform3D(_load_turn, Vector3.ZERO))
+		_load_edges = _has_edges(_load)
 	if _load_box.size == Vector3.ZERO:
 		return []
-	return BodyHands.on_a_crate(_load.position + _load_box.get_center(), _load_box.size * 0.5)
+	return BodyHands.on_a_crate(_load.position + _load_box.get_center(), _load_box.size * 0.5, _load_edges)
+
+
+## Whether [param carried] is a crate, not a rock or a wheel, its faces square to the body that carries it.
+static func _has_edges(carried: Node3D) -> bool:
+	for axis in 3:
+		var along: Vector3 = carried.basis[axis].normalized().abs()
+		if along[along.max_axis_index()] < SQUARE:
+			return false
+	return carried.get_children().any(func(part: Node) -> bool: return part is CollisionShape3D and part.shape is BoxShape3D)
 
 
 func _of_the_tool() -> Array:

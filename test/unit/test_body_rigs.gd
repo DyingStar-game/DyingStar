@@ -134,6 +134,23 @@ func test_a_crate_carried_is_held_by_both_hands() -> void:
 	assert_false(_hands().holds(0) or _hands().holds(1), "put down: free again")
 
 
+func test_a_crate_square_to_the_body_is_held_by_its_edges() -> void:
+	_carry()
+	_live(0.6)
+	assert_eq(_hands()._holds[0].grip, BodyHands.Grip.EDGE, "the fingers under it")
+	var crate: RigidBody3D = _rigs._load
+	crate.basis = Basis(Vector3.UP, PI / 2.0)
+	_live(0.6)
+	assert_eq(_hands()._holds[0].grip, BodyHands.Grip.EDGE, "turned to another of its sides as well")
+	crate.basis = Basis(Vector3.UP, 0.6)
+	_live(0.6)
+	assert_eq(_hands()._holds[0].grip, BodyHands.Grip.ROUND, "turned askew, its edges are not where its box has them")
+	assert_true(_hands().holds(0) and _hands().holds(1), "it is held all the same")
+	crate.basis = Basis.IDENTITY
+	(crate.get_child(0) as CollisionShape3D).shape = SphereShape3D.new()
+	assert_false(BodyRigs._has_edges(crate), "a boulder has none")
+
+
 # Was (2026-12-25): off the screen the three rigs went on with the skeleton, and back on it the feet and the hands were seen on their
 # way to where they already were.
 func test_a_body_nobody_sees_costs_nothing_and_is_found_as_it_is() -> void:
@@ -298,7 +315,7 @@ func test_the_fingertips_touch_what_is_worked() -> void:
 		for side in 2:
 			var held: Array = BodyRigs.touching(point, side)
 			assert_eq(held[0], point)
-			assert_true(held[4], "touched with the tip of the index")
+			assert_eq(held[4], BodyHands.Grip.POINTS, "touched with the tip of the index")
 			assert_lt((held[2] as Vector3).z, -0.5, "pointing ahead")
 			assert_lt((held[1] as Vector3).y, 0.0, "the palm down")
 			assert_lt((held[1] as Vector3).x * (1.0 if side == 1 else -1.0), 0.0, "and turned in")

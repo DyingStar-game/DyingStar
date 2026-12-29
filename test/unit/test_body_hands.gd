@@ -44,7 +44,7 @@ func _hold(holds: Array, seconds: float) -> void:
 				_rig.let_go(side)
 			else:
 				var h: Array = holds[side]
-				_rig.hold(side, to * (h[0] as Vector3), to.basis * (h[1] as Vector3), to.basis * (h[2] as Vector3), h[3], h.size() > 4)
+				_rig.hold(side, to * (h[0] as Vector3), to.basis * (h[1] as Vector3), to.basis * (h[2] as Vector3), h[3], BodyHands.grip_of(h))
 		_rig.drive(DT)
 
 
@@ -74,6 +74,97 @@ func test_a_crate_is_held_by_its_sides() -> void:
 		var elbow: Vector3 = _to_skeleton().affine_inverse() * _skeleton.get_bone_global_pose(_rig._arms[side].lower).origin
 		assert_lt(elbow.y, 1.3, "the elbow hangs under the shoulder")
 		assert_gt(absf(elbow.x), 0.16, "beside the body, not in it")
+
+
+## The three joints of finger [param f] (0 the index) of hand [param side], knuckle out, and its tip: the body's frame.
+func _finger(side: int, f: int) -> PackedVector3Array:
+	var chain: Array = _rig._arms[side].fingers[f]
+	var hand: Transform3D = _to_skeleton().affine_inverse() * _skeleton.get_bone_global_pose(_rig._arms[side].hand).orthonormalized()
+	var bones: PackedVector3Array = BodyHands._bones_of(_skeleton, chain)
+	var out: PackedVector3Array = [hand * bones[0]]
+	var turned := Basis.IDENTITY
+	var rested := Basis.IDENTITY
+	for j in 3:
+		turned *= Basis(_skeleton.get_bone_pose_rotation(chain[j]))
+		rested *= _skeleton.get_bone_rest(chain[j]).basis.orthonormalized()
+		out.append(out[j] + hand.basis * turned * rested.inverse() * bones[j + 1])
+	return out
+
+
+# Was (2026-12-29): flat hands against its sides, the fingers ahead, whatever the clip; people who carry a box have them under it.
+func test_a_crate_has_the_fingers_under_it() -> void:
+	var half := Vector3(0.1977, 0.2057, 0.202)  # hauling_box.tscn, where it is carried
+	var middle := Vector3(0.0, 1.2115, -0.301)
+	var bottom: float = middle.y - half.y
+	var holds: Array = BodyHands.on_a_crate(middle, half)
+	for frame in 60:
+		_hold(holds, DT * 1.5)
+		_rig._process_modification_with_delta(DT)
+	for side in 2:
+		assert_eq(BodyHands.grip_of(holds[side]), BodyHands.Grip.EDGE)
+		var palm: Array = _palm(side)
+		assert_lt((palm[0] as Vector3).distance_to(holds[side][0]), 0.005, "the palm of hand %d is on the crate" % side)
+		assert_lt(rad_to_deg((palm[1] as Vector3).angle_to(holds[side][1])), 3.0, "against its side")
+		assert_between((palm[0] as Vector3).y - bottom, 0.0, 0.04, "at its bottom edge")
+		var arm: HandsOnWheel.Arm = _rig._arms[side]
+		var forearm: Vector3 = _skeleton.get_bone_global_pose(arm.hand).origin - _skeleton.get_bone_global_pose(arm.lower).origin
+		var reach: Vector3 = _skeleton.get_bone_global_pose(arm.hand).basis.orthonormalized() * arm.reach
+		assert_lt(rad_to_deg(forearm.angle_to(reach)), rad_to_deg(BodyHands.EDGE_WRIST) + 2.0, "its wrist bends no further than one does")
+		for f in 4:
+			var finger: PackedVector3Array = _finger(side, f)
+			var said: String = "finger %d of hand %d" % [f, side]
+			assert_true(finger[2].is_equal_approx(_to_skeleton().affine_inverse()
+					* _skeleton.get_bone_global_pose(arm.fingers[f][2]).origin), "%s: the test measures the finger there is" % said)
+			assert_lt(absf(finger[3].x), half.x - 0.01, "%s: its tip is under the crate" % said)
+			assert_almost_eq(bottom - finger[3].y, BodyHands.FINGER_M, 0.003, "%s: against it" % said)
+			for j in 3:
+				for k in 11:
+					var at: Vector3 = finger[j].lerp(finger[j + 1], k / 10.0)
+					var off := Vector2(maxf(0.0, absf(at.x) - half.x), maxf(0.0, bottom - at.y))
+					assert_gt(off.length(), BodyHands.FINGER_M - 0.003, "%s: it does not go through the crate (%d, %d)" % [said, j, k])
+
+
+func test_what_is_not_a_crate_to_hold_by_its_edges() -> void:
+	var middle := Vector3(0.0, 1.2, -0.3)
+	assert_eq(BodyHands.grip_of(BodyHands.on_a_crate(middle, Vector3(0.2, 0.2, 0.2))[0]), BodyHands.Grip.EDGE)
+	for other: Array in [["a rock", Vector3(0.2, 0.2, 0.2), false], ["a low crate", Vector3(0.2, 0.1, 0.2), true],
+			["a tall one", Vector3(0.2, 0.3, 0.2), true], ["a wide one", Vector3(0.3, 0.2, 0.2), true],
+			["a narrow one", Vector3(0.06, 0.2, 0.2), true]]:
+		var held: Array = BodyHands.on_a_crate(middle, other[1], other[2])
+		assert_eq(BodyHands.grip_of(held[0]), BodyHands.Grip.ROUND, "%s is held by its sides alone" % other[0])
+		assert_almost_eq((held[0][0] as Vector3).x, -(other[1] as Vector3).x, 0.001)
+
+
+## Whatever the height of its knuckle, a finger bends little by little, and stays out of the crate: under it, or on its side.
+func test_a_finger_goes_round_an_edge_without_a_jump() -> void:
+	var bones: PackedVector3Array = [Vector3.ZERO, Vector3.DOWN * 0.034, Vector3.DOWN * 0.027, Vector3.DOWN * 0.022]
+	var before: Array[float] = []
+	var most: float = 0.0
+	for step in range(-60, 401):  # the knuckle a quarter of a millimetre higher over the edge each time, 2 cm away from the side
+		var high: float = step * 0.00025
+		bones[0] = Vector3(-0.02, high, 0.0)
+		var bends: Array[float] = BodyHands.under_an_edge(bones, Vector3.BACK, Vector3.ZERO, Vector3.RIGHT, Vector3.DOWN)
+		var reaches: float = 0.083 - high  # how far under the edge, straight
+		var at: Vector3 = bones[0]
+		var bent: float = 0.0
+		for j in 3:
+			bent += bends[j]
+			var bone: Vector3 = bones[j + 1].rotated(Vector3.BACK, bent)
+			var nearest: float = INF
+			for k in 11:
+				var there: Vector3 = at + bone * k / 10.0
+				nearest = minf(nearest, Vector2(maxf(0.0, -there.x), maxf(0.0, -there.y)).length())
+			if reaches < BodyHands.ROUND_IT_M.x or reaches > BodyHands.ROUND_IT_M.y:
+				assert_gt(nearest, BodyHands.FINGER_M - 0.0025, "a knuckle at %.1f mm: bone %d is not in the crate" % [high * 1000.0, j])
+			at += bone
+			if not before.is_empty():
+				most = maxf(most, rad_to_deg(absf(bends[j] - before[j])))
+		before = bends
+		if reaches > BodyHands.ROUND_IT_M.y:
+			assert_gt(at.x, 0.0, "a knuckle at %.1f mm has its finger under the crate" % (high * 1000.0))
+		elif reaches < BodyHands.ROUND_IT_M.x:
+			assert_almost_eq(at.x, -BodyHands.FINGER_M, 0.0005, "one at %.1f mm has it on the side" % (high * 1000.0))
+	assert_lt(most, 12.0, "none of its joints jumps, in degrees for a quarter of a millimetre")
 
 
 func test_a_wide_crate_is_held_from_under() -> void:
@@ -208,7 +299,7 @@ func _tip(side: int) -> Vector3:
 
 ## Hand [param side] pointing at [param point] (the body's frame), as BodyRigs has it touch what is worked.
 static func _pointing(point: Vector3, side: int) -> Array:
-	return [point, Vector3(-0.6 if side == 1 else 0.6, -0.8, 0.0), Vector3(0.0, -0.15, -1.0), 0.55, true]
+	return [point, Vector3(-0.6 if side == 1 else 0.6, -0.8, 0.0), Vector3(0.0, -0.15, -1.0), 0.55, BodyHands.Grip.POINTS]
 
 
 func test_an_index_that_points_has_its_tip_there() -> void:
@@ -268,6 +359,24 @@ func test_the_back_gives_what_an_arm_lacks() -> void:
 	assert_almost_eq((pivot + back * (shoulders[0] - pivot)).distance_to(away[0]), 0.5, 0.003, "and no more than it takes")
 	var lost: Array[Vector3] = [Vector3(-0.18, 1.2, 1.5)]
 	assert_eq(BodyHands.back_needed(pivot, across, 0.3, shoulders, lost, reaches), 1.0, "out of reach: all of it")
+
+
+# Was (2026-12-29): all of its turn, 30 degrees, for a hand half a millimetre short, when that took the other hand further away.
+func test_the_back_does_not_take_a_hand_away_for_the_other() -> void:
+	var pivot := Vector3(0.0, 1.2, 0.0)
+	var shoulders: Array[Vector3] = [Vector3(-0.17, 1.45, 0.0), Vector3(0.17, 1.45, 0.0)]
+	var wrists: Array[Vector3] = [Vector3(-0.22, 1.07, -0.25), Vector3(0.22, 1.07, -0.25)]
+	var far: float = shoulders[0].distance_to(wrists[0])
+	var before: float = 0.0
+	for tenths in range(0, 120):  # the right hand falls short by a tenth of a millimetre more each time, the left has 5 mm to spare
+		var reaches: Array[float] = [far + 0.005, far - tenths * 0.0001]
+		var bend: float = BodyHands.back_needed(pivot, Vector3.ZERO, BodyHands.TURN_MOST, shoulders, wrists, reaches)
+		assert_lt(absf(bend - before), 0.1, "%.1f mm short: the back turns little by little" % (tenths * 0.1))
+		before = bend
+		var back := Basis(Vector3.UP, BodyHands.TURN_MOST * bend)
+		var left: float = (pivot + back * (shoulders[0] - pivot)).distance_to(wrists[0]) - reaches[0]
+		var right: float = (pivot + back * (shoulders[1] - pivot)).distance_to(wrists[1]) - reaches[1]
+		assert_lt(left, maxf(0.001, right + 0.001), "nor does the other hand fall shorter for it")
 
 
 func test_a_hand_that_falls_short_brings_its_shoulder() -> void:
@@ -365,7 +474,7 @@ func test_what_a_hand_does_comes_before_the_thigh() -> void:
 	var button := Vector3(0.2, 1.0, -0.4)
 	for frame in 40:
 		anim.advance(DT)
-		_rig.hold(1, to * button, to.basis * Vector3.DOWN, to.basis * Vector3.FORWARD, 0.5, true)
+		_rig.hold(1, to * button, to.basis * Vector3.DOWN, to.basis * Vector3.FORWARD, 0.5, BodyHands.Grip.POINTS)
 		_rig.drive(DT)
 		_rig._process_modification_with_delta(DT)
 	assert_lt(_tip(1).distance_to(button), 0.01, "the right hand on the button")
