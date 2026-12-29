@@ -1,6 +1,6 @@
 """The means of each origin and sex, 256 people's, beside FFHQ's thousands of photos (README.md: a check, the means are not set on it).
 
-    python against_photos.py <random_shapes.json> <random series> <people series> [means.json]
+    python against_photos.py <random_shapes.json> <random series> <people series>
 
 <random_shapes.json>: looks.tscn --random=<seed>:2000; its series and that of the 256 people (features.py's): photo_pairs.tscn
 --bare --front --rise=5, with landmarks.py's lm.npz. FFHQ: survey/adults_lm.npz (landmarks.py) and ethnicity.npz.
@@ -10,8 +10,8 @@ photographed; so is the height a photo was taken from; and how a nearer camera c
 between our random faces and the photos' is then told in the photos' own ways to differ, and the smallest change of the means
 that takes it off is looked for, along the keys as real heads vary along them: what all share, what a sex shares, then each group.
 
-Prints the gap before and after, in deviations of the photos; writes, where asked, what would have to be added to the means (population.py
-takes it).
+Prints the gap before and after, in deviations of the photos. (What it finds is not added to the means: photo_means.py's is, which lays
+photos beside photos.)
 """
 import json
 import os
@@ -215,13 +215,6 @@ def main():
     s2, r2 = spread(of[1][k], told(real, view)[k])
     print("random faces' measures vary %.2f times as the photos' (median); their correlations are %.3f apart" % (
         np.median(s / s2), together(r, r2)))
-    if len(sys.argv) > 4:
-        out = {}
-        for (g, m), v in zip(CELLS, add):
-            out.setdefault(name[g], {})["male" if m else "female"] = [0.0] + [round(float(q), 3) for q in v] \
-                + [0.0] * (len(population["keys"]) - 1 - len(keys))
-        with open(sys.argv[4], "w") as f:
-            json.dump({"means": out}, f)
 
 
 if __name__ == "__main__":

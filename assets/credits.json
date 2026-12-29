@@ -2581,6 +2581,15 @@
 		{
 			"asset": "face_shape.onnx",
 			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "DAViD",
+			"source": "Microsoft",
+			"id": "",
+			"url": "https://github.com/microsoft/DAViD",
+			"license": "MIT"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
 			"author": "FairFace",
 			"source": "Kärkkäinen & Joo",
 			"id": "",
@@ -2608,7 +2617,7 @@
 		{
 			"asset": "face_shape.onnx",
 			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
-			"author": "torchvision (MobileNetV3, ImageNet weights)",
+			"author": "torchvision (ConvNeXt-T, ImageNet weights)",
 			"source": "PyTorch",
 			"id": "",
 			"url": "https://github.com/pytorch/vision",
@@ -2923,7 +2932,7 @@
 		{
 			"asset": "human_bank.res",
 			"path": "res://assets/_universe/characters/human/human_bank.res",
-			"author": "FLAME 2023 Open (identity directions carried onto the Vitruvian head)",
+			"author": "FLAME 2023 Open (identity directions carried onto the Vitruvian head, the relief of its mean face)",
 			"source": "Max Planck Institute for Intelligent Systems",
 			"id": "",
 			"url": "https://flame.is.tue.mpg.de",

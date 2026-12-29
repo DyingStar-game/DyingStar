@@ -5,6 +5,7 @@
     (../face_survey/ava/fetch.py --smile-meshes smiles.json: those people's heads as they smile)
     python smile_keys.py learn [out dir] -> the keys, in build/character/human_bank.npz; pictures in [out dir]
     (then human_bank/pack_human_bank.tscn, and an --import)
+    python smile_keys.py ways            -> smile_ways.npz: how one's smile is not another's (for ../face_survey/shape_relief.py)
 
 For a smile with the lips shut (Smile_Real_Shut) and for one with the teeth showing (Smile_Real_Teeth), four keys: _Left and _Right, each
 half of the smile of somebody of thirty; _Aged, what YEARS more add to it; _Male, what a man's has over the mean of both sexes (a woman's
@@ -14,6 +15,9 @@ Each head is laid on the same person's at rest by what a smile leaves where it i
 common to those who smile, both sides alike: nobody's smile, and no fold (everybody's is elsewhere: skin_detail's map draws it). A smile
 drawn by hand before pulled the mouth's corners up and out, and left them on the front of the face, where people's go 7 mm back round
 their teeth: seen from the front it was a mouth too wide, its line longer than its lips.
+
+Once told how strong it is, somebody's smile is still 3.1 mm (rms over the front of the face) from the usual one's: nearly as far as two
+people's faces are. The WAYS main ways it is hold 0.86 of that.
 """
 import collections
 import json
@@ -60,6 +64,7 @@ TOGETHER = (8.0, 16.0)
 # Lips that go back over the teeth are drawn thin, not through them: their front stays at least this far before the teeth (mm), and what is
 # behind it as much nearer to them as at rest.
 THINNEST = 5.0
+WAYS = 24
 ROUND_THE_MOUTH = (12.0, 24.0)  # mm above and under the line between the lips: the skin that may meet the teeth, and none of it
 TEETH = 12.0                    # and the teeth and the gums it may meet
 
@@ -122,8 +127,8 @@ def laid_by(v, on, places):
     return x
 
 
-def told_moves(kind, chosen, z):
-    """By how much each vertex of the captures moves in a smile: that of somebody of thirty, what age adds, what a man's has more."""
+def each_moves(kind, chosen, z):
+    """The people who smile so (their rows of [z]), and by how much each vertex of their captures moves in it."""
     who = [str(w) for w in z["who"]]
     places, moves, people = still_places(), [], []
     for person, frame in chosen[kind].items():
@@ -132,7 +137,12 @@ def told_moves(kind, chosen, z):
             people.append(who.index(person))
             rest = z["opened"][people[-1]].astype(float)
             moves.append(laid_by(load_ply(path).astype(float), rest, places) - rest)
-    moves = np.array(moves)
+    return people, np.array(moves)
+
+
+def told_moves(kind, z, people, moves):
+    """By how much each vertex of the captures moves in a smile (each_moves'): that of somebody of thirty, what age adds, what a man's has
+    more."""
     told = np.c_[np.ones(len(people)), (np.clip(z["age"][people], *YEARS_TOLD) - YEARS[0]) / YEARS[1], np.where(z["male"][people] > 0.5, 1, -1)]
 
     def fitted(rows):
@@ -165,7 +175,7 @@ class Lips:
     ABOVE, UNDER = (0.0, 1580.0), (0.0, 1545.0)  # mm: the skin over the lips and the skin under them
 
     def __init__(self, face):
-        self.face = face
+        self.face, self.at = face, None
         long = face.weights.copy()
         long.data = 1 / long.data
         nearest = [np.argmin(((face.rest[:, :2] - at) ** 2).sum(1) - face.rest[:, 2]) for at in (self.ABOVE, self.UNDER)]
@@ -175,18 +185,25 @@ class Lips:
         self.edges = [inner[self.upper[inner]], inner[~self.upper[inner]]]  # where each lip ends, inside
         self.inward = csgraph.dijkstra(long, directed=False, indices=inner).min(0)
 
-    def on_ours(self, move, laid, good, mean, skin):
-        """The move of the captures' mesh told at our vertices, in our head's frame and size."""
-        face = self.face
+    def places(self, laid, mean, skin):
+        """Where each of our vertices lies on the captures' mesh: three of its vertices, and their shares."""
         lips = np.array([mean[line].mean(0) for line in (ava.LIP_UP, ava.LIP_DOWN)]).mean(0)
         centre = mean[skin].mean(1)
         near = (abs(centre[:, 0]) < abs(mean[ava.CORNERS[4:], 0]).max() - 1) & (centre[:, 2] > 20)
-        out = np.zeros((face.n, 3))
+        corners, shares = np.zeros((self.face.n, 3), int), np.zeros((self.face.n, 3))
         for ours, theirs in ((self.upper, ~(near & (centre[:, 1] < lips[1]))), (~self.upper, ~(near & (centre[:, 1] > lips[1])))):
-            _, tri, b, _ = head.closest_on_mesh(laid[ours], mean, skin[theirs])
-            out[ours] = (move[skin[theirs][tri]] * b[..., None]).sum(1)
-        r, s, _ = head.similarity(face.rest, laid, True)
-        return face.extend(face.even(out @ r / s), (good & good[face.other]).astype(float), SMOOTH)
+            _, tri, shares[ours], _ = head.closest_on_mesh(laid[ours], mean, skin[theirs])
+            corners[ours] = skin[theirs][tri]
+        return corners, shares
+
+    def on_ours(self, move, laid, good, mean, skin, even=True):
+        """The move of the captures' mesh told at our vertices, in our head's frame and size; both sides alike, or not."""
+        face = self.face
+        if self.at is None:
+            self.at = self.places(laid, mean, skin), head.similarity(face.rest, laid, True)
+        (corners, shares), (r, s, _) = self.at
+        out = (move[corners] * shares[..., None]).sum(1) @ r / s
+        return face.extend(face.even(out) if even else out, (good & good[face.other]).astype(float), SMOOTH)
 
     def shut(self, u):
         """A move with both lips going together where they meet: a shut mouth stays shut."""
@@ -272,7 +289,7 @@ def learn(pictures):
         def whole_smile(field):
             u = below * lips.on_ours(field, laid, good, mean, skin)
             return face.on_eyes(face.rest, mouth.drawn_thin(lips.shut(u) if kind == "shut" else u))
-        thirty, aged, male = told_moves(kind, chosen, z)
+        thirty, aged, male = told_moves(kind, z, *each_moves(kind, chosen, z))
         smile = whole_smile(thirty)
         left = head.step(-MIDDLE, MIDDLE, face.rest[:, 0])[:, None]
         made.update({name + "_Left": smile * left, name + "_Right": smile * (1 - left),
@@ -292,9 +309,43 @@ def learn(pictures):
     print("%d shape keys in the bank" % len(targets))
 
 
+def ways():
+    """The main ways somebody's smile is not the usual one of their age and sex, once as strong: smile_ways.npz's "ways" (WAYS, vertices, 3; mm on
+    our face), one deviation each for a smile of 1, those of one side and of the other alike."""
+    face = head.Face()
+    lips = Lips(face)
+    with open(head.work("smiles.json")) as f:
+        chosen = json.load(f)
+    z, laid = np.load(head.work("heads.npz")), np.load(head.work("people.npz"))
+    good, laid = laid["good"], laid["laid"].astype(float)
+    mean, skin = z["mean"].astype(float), ava.mesh_faces(skin=True)
+    below = 1 - head.step(*BROWS, face.rest[:, 1] - head.EYE[1])
+    own = []
+    for kind in KEYS:
+        people, moves = each_moves(kind, chosen, z)
+        thirty, aged, male = told_moves(kind, z, people, moves)
+        for i, move in zip(people, moves):
+            usual = thirty + aged * (np.clip(z["age"][i], *YEARS_TOLD) - YEARS[0]) / YEARS[1] + male * (1 if z["male"][i] > 0.5 else -1)
+            usual, move = (lips.on_ours(u, laid, good, mean, skin, False) for u in (usual, move))
+            strong = (face.area * below) @ (usual * move).sum(1) / ((face.area * below) @ (usual ** 2).sum(1))
+            own.append((move - strong * usual) / max(strong, 0.5))
+    own = np.array(own, np.float32)
+    own = np.concatenate([own, own[:, face.other] * np.float32([-1, 1, 1])])
+    share = np.sqrt(face.area / face.area.mean() * (1 - face.still) * (face.rest[:, 2] > -20) * (face.rest[:, 1] > 1480))
+    rows = (own * share[:, None]).reshape(len(own), -1)
+    size, mix = np.linalg.eigh(rows @ rows.T / len(rows))
+    order = np.argsort(size)[::-1]
+    mix = mix[:, order[:WAYS]] * np.sqrt(len(rows))
+    np.savez(head.work("smile_ways.npz"), ways=(np.tensordot(mix.T, own, 1) / len(own)).astype(np.float32))
+    print("%d smiles, each %.2f mm from the usual one (rms); %d ways hold %.2f of it" % (
+        len(own) // 2, np.sqrt((rows ** 2).sum() / len(rows) / (share ** 2).sum()), WAYS, size[order[:WAYS]].sum() / size.sum()))
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["choose"]:
         choose()
+    elif sys.argv[1:2] == ["ways"]:
+        ways()
     elif sys.argv[1:2] == ["learn"]:
         learn(sys.argv[2] if len(sys.argv) > 2 else None)
     else:

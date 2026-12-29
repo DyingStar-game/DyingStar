@@ -4,10 +4,10 @@ extends Node
 ## photographed with a phone from several sides, each with a neutral scan). Two modes, run headless:
 ##
 ##   godot --headless --path . res://tools/character/face_survey/eval_now.tscn -- --model --out=<dir>
-## writes, per base body (a man's and a woman's, the default ones), our head's face as eval_now.py needs it to make
-## any face from its sliders: model_<base>.json (the face's vertices and triangles, the shape keys, the 7 NoW
-## landmarks as MediaPipe's on our head, "mediapipe": all 478 of them) and model_<base>.f32 (the vertices' rest
-## positions, then per key their moves at weight 1; m, x y z float32).
+## writes, per base body (a man's and a woman's, the default ones with their mean face), our head's face as eval_now.py needs it
+## to make any face from its sliders: model_<base>.json (the face's vertices and triangles, the shape keys, the 7 NoW
+## landmarks as MediaPipe's on our head, "mediapipe": all 478 of them) and model_<base>.f32 (the vertices' places
+## with that mean face, then per key their moves at weight 1; m, x y z float32).
 ##
 ##   godot ... -- --heads --root=<iphone_pictures> --list=<imagepathsvalidation.txt> --out=<dir> [--part=0/1]
 ## makes each person's character from their neutral photos as the creator does (FaceFromPhoto.make: their sex, age and
@@ -56,9 +56,7 @@ func _export_model(look: CharacterAppearance, stem: String, extra: PackedStringA
 	var morph: HumanMorph = HumanBuilder.prepare()
 	var bank: HumanBank = morph.bank
 	var data: FaceFitData = FaceFitData.load_shared()
-	var plain: CharacterAppearance = look.duplicate_appearance()
-	plain.modifiers = {}
-	var order: HumanBuilder.Order = HumanBuilder.order_for(plain, false)
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
 	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
 	var stature: float = HumanBuilder.stature_of(HumanBuilder.order_for(look, false))
 	var local: Dictionary = {}

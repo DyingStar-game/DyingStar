@@ -53,6 +53,19 @@ def mesh_faces(skin=False):
     return out[np.isin(out, OUTER).all(1)] if skin else out
 
 
+def in_photo(meta, frame, view, v):
+    """A head's vertices in a photo (px), and how many mm a pixel is at each: the camera's lens and all."""
+    pose, camera = np.array(meta["head_pose"][frame]), meta["cameras"][view]
+    k, place = np.array(camera["K"]), np.array(camera["T"])
+    p = (v @ pose[:, :3].T + pose[:, 3]) @ place[:3, :3].T + place[:3, 3]
+    x, y = p[:, 0] / p[:, 2], p[:, 1] / p[:, 2]
+    k1, k2, p1, p2 = camera["distortion"]
+    r = x * x + y * y
+    far = 1 + k1 * r + k2 * r * r
+    x, y = x * far + 2 * p1 * x * y + p2 * (r + 2 * x * x), y * far + p1 * (r + 2 * y * y) + 2 * p2 * x * y
+    return np.stack([k[0, 0] * x + k[0, 2], k[1, 1] * y + k[1, 2]], 1), p[:, 2] / k[0, 0]
+
+
 def picture(path):
     """(person, frame, the capture's description) of one photo."""
     folder = os.path.dirname(path)

@@ -107,6 +107,46 @@ func test_surface_and_visible_triangles_match() -> void:
 			_gd.visible_triangles_gd(index, bank.body_vertex, hidden), "same visible triangles")
 
 
+# Was (2026-11-16 to 2026-12-28): Godot's binormal goes up a map, the skin's went down it: its wrinkles and lids were lit upside down.
+func test_a_relief_is_lit_the_right_way_up() -> void:
+	var bank: HumanBank = _native.bank
+	var seen: Dictionary = {}
+	for who in 12:
+		var order: HumanBuilder.Order = _order(who)
+		var body: PackedVector3Array = _native.morph(order.targets, order.weights)
+		if who == 0:
+			var skin: Array = _native.surface(body, bank.body_vertex, HumanBuilder._body_index, bank.body_tangent, Vector3.ZERO)
+			assert_gt(_share_up(skin, bank.body_uv, HumanBuilder._body_index), 0.98, "the skin's")
+		for asset: HumanAssetData in order.assets:
+			if asset.normal == null or seen.has(asset.id):
+				continue
+			seen[asset.id] = true
+			var cloth: Array = _native.surface(_native.fit(body, asset), asset.vertex, asset.index, asset.tangent, Vector3.ZERO)
+			assert_gt(_share_up(cloth, asset.uv, asset.index), 0.95, "%s %s" % [asset.kind, asset.id])
+	assert_gt(seen.size(), 3, "what they wear is looked at too")
+
+
+## How much of a surface has its binormal going up its map, against v, 0..1.
+func _share_up(surface: Array, uv: PackedVector2Array, index: PackedInt32Array) -> float:
+	var up: float = 0.0
+	var all: float = 0.0
+	for k in range(0, index.size() - 2, 3):
+		var i: int = index[k]
+		var d1: Vector2 = uv[index[k + 1]] - uv[i]
+		var d2: Vector2 = uv[index[k + 2]] - uv[i]
+		var turned: float = d1.cross(d2)
+		if absf(turned) < 1e-10:
+			continue
+		var e1: Vector3 = surface[0][index[k + 1]] - surface[0][i]
+		var e2: Vector3 = surface[0][index[k + 2]] - surface[0][i]
+		var along: Vector3 = (surface[1][i] as Vector3).cross(Vector3(surface[2][i * 4], surface[2][i * 4 + 1], surface[2][i * 4 + 2]))
+		var size: float = e1.cross(e2).length()
+		all += size
+		if (e2 * d1.x - e1 * d2.x).dot(along * surface[2][i * 4 + 3]) * turned < 0.0:
+			up += size
+	return up / maxf(all, 1e-9)
+
+
 func test_face_unit_and_picked_surface_match() -> void:
 	var order: HumanBuilder.Order = _order(9)
 	var bank: HumanBank = _native.bank

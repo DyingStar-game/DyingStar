@@ -6,10 +6,12 @@ extends RefCounted
 ## (FacePhotoCheck), its face found (FaceDetectNative: ONNX Runtime), and who it shows read from the front one by the photo's
 ## network: a woman or a man, how old, of which origins (PhotoTraits; the player's word over it), the haircut, the beard and the
 ## colours (PhotoLook). The face's shape is that of the likeliest person of theirs who looks as the photos do (PhotoShape) and whose
-## landmarks fall on theirs (FaceFit), then as full as the front one's outline (PhotoOutline). The skin's warmth, the eyes, a
-## lipstick (PhotoAppearance) and the make-up of the eyes (PhotoMakeup) are read from the front one's colours, its eyebrows
-## measured (PhotoBrows), its lines and its chin's dimple read (PhotoLines), and the haircut read is laid over the photo and moved until it
-## covers its hair (PhotoHairFit).
+## landmarks fall on theirs (FaceFit). The skin's warmth, the eyes, a lipstick (PhotoAppearance) and the make-up of the eyes
+## (PhotoMakeup) are read from the front one's colours, its eyebrows measured (PhotoBrows), its lines and its chin's dimple read
+## (PhotoLines), and the haircut read is laid over the photo and moved until it covers its hair (PhotoHairFit).
+## (Where the face ends on its photo was read too, along 14 rays, to make the head as full. Since PhotoShape reads the picture, that took
+## it further from the true one: 0.34 of what sets a face apart told instead of 0.33 at rest, 0.19 instead of 0.16 in a smile, by
+## 192 photos of 96 people whose heads are known, 2026-12-28.)
 ##
 ## What the character then shows is not yet what the photo does: PhotoMirror looks at it as the photo looks at its person, and has its
 ## brows, its lids and its hair built again by what differs. Not the rest of its face: read on a drawing, a face is drawn back to
@@ -42,13 +44,16 @@ static func detector() -> Object:
 	return _detector
 
 
+## Whether a photo can make a character here: its C# and its models are there. On the main thread: what bakes a skin is loaded there, for
+## the thread a photo is read on to find it (PhotoSeed).
 static func available() -> bool:
+	ComplexionMaps.adopt_native()
 	return detector() != null and FaceFit.native() != null and FaceFitData.load_shared() != null
 
 
 ## The face's shape from the [param front] photo's landmarks, the [param sides]' and what the pictures show of it ([param shown]:
 ## PhotoShape's, {} for none) over [param base]: FaceFit.fit()'s, and "near": 1 over the metres the front one was taken from; {} without
-## the solver. Before its outline and its bridge (_face_of()).
+## the solver. Before its bridge (_face_of()).
 static func shape_of(base: CharacterAppearance, front: PackedVector3Array, sides: Array[PackedVector3Array] = [],
 		shown: Dictionary = {}) -> Dictionary:
 	var views: Array[PackedVector3Array] = [front]
@@ -133,8 +138,7 @@ static func uneven_smile(front: PackedVector3Array, face: Dictionary) -> float:
 ## "reads": read()'s of each, "used": the places in [param photos] of those that serve, "photos", "front": its landmarks,
 ## "sides": theirs, "shape": what they all show of the face's (PhotoShape.together()'s), "traits", "base": the new character they
 ## are the character of (PhotoTraits.blank), "beard": _beard_of()'s and its looks "over" the skin (PhotoAppearance.beard_over_skin),
-## "outline": PhotoOutline.measure's ("bearded" where a beard longer than a stubble hides the jaw's), "colours":
-## PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "lines": PhotoLines.read's, "bridge": the profile's outline }.
+## "colours": PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "lines": PhotoLines.read's, "bridge": the profile's outline }.
 static func see(photos: Array[Image], profile: Image = null, said: Dictionary = {}) -> Dictionary:
 	var problems: Array = []
 	var reads: Array[Dictionary] = []
@@ -167,18 +171,16 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 	out["sides"] = sides
 	out["shape"] = PhotoShape.together(shapes)
 	out["traits"] = PhotoTraits.told(reads[0]["traits"], said)
-	var base: CharacterAppearance = PhotoTraits.blank(out["traits"])
+	var whose: Dictionary = (out["traits"] as Dictionary).duplicate()
+	whose["groups"] = PhotoShape.kin(out["shape"], out["traits"])
+	var base: CharacterAppearance = PhotoTraits.blank(whose)
 	out["base"] = base
 	out["traits"]["look"] = (out["traits"]["look"] as Dictionary).duplicate()
 	out["traits"]["look"]["tied"] = PhotoLook.tied(out["traits"]["look"], base.is_female(), float(out["traits"]["hat"]),
 			PhotoHair.amount_of(front))
-	# How full the face is, which the landmarks hardly tell, by its outline. Under a beard its edge is not the jaw's.
 	var beard: Dictionary = {"slot": 0, "cut": null} if base.is_female() else _beard_of(out["traits"])
 	beard["over"] = PhotoAppearance.beard_over_skin(photos[0], front["points"], _zones_of(beard["cut"]))
 	out["beard"] = beard
-	out["outline"] = PhotoOutline.measure(front)
-	if beard["cut"] != null and not (beard["cut"] as BeardCut).is_stubble() and not (out["outline"] as Dictionary).is_empty():
-		out["outline"]["bearded"] = true
 	if not profile_read.is_empty() and (profile_read["problems"] as Array).is_empty():
 		out["bridge"] = profile_read["profile"]
 	out["colours"] = PhotoAppearance.measure(photos[0], front)
@@ -188,14 +190,13 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 
 
 ## The face of whom the photos show ([param seen]: see()'s, which keeps it as "face"; {} without the solver): shape_of()'s, its "look" then
-## as full as the front photo's outline and with the bridge a profile shows, whose fit is its "profile"; and the brows and the lids of that.
+## with the bridge a profile shows, whose fit is its "profile"; and the brows and the lids of that.
 static func _face_of(seen: Dictionary) -> Dictionary:
 	if seen.has("face"):
 		return seen["face"]
 	var face: Dictionary = shape_of(seen["base"], seen["front"], seen["sides"], seen["shape"])
 	if face.is_empty():
 		return {}
-	face["look"] = PhotoOutline.fit(face["look"], seen["outline"], seen["front"], face)
 	# The bridge, which only a profile shows (on NoW's real profiles the nose 1.45 -> 1.37 mm).
 	if seen.has("bridge"):
 		var bridge: Dictionary = FaceFit.fit_profile(face["look"], seen["bridge"])

@@ -1,5 +1,7 @@
 using System;
+using System.Runtime.CompilerServices;
 using Godot;
+using Several = System.Numerics.Vector<double>;
 
 /// <summary>
 /// A face's shape from its landmarks on one or more photos (FaceFit, the game's photo-to-character): the likeliest weights of a few shape
@@ -81,48 +83,6 @@ public partial class FaceFitNative : RefCounted
     /// <summary>A landmark counts on a photo as its skin faces the camera: none under this cosine, all over the second
     /// (on a profile, the hidden half's landmarks are MediaPipe's guesses).</summary>
     private const double HiddenBelow = 0.05, SeenAbove = 0.35;
-
-    /// <summary>
-    /// How far a surface reaches from [centre] along each of [ways] (unit vectors), in the photo's pixels (x right, y down) once
-    /// [toPhoto] has laid it there, as from afar, and [pivot] and [near] from as near as it was taken (Bent): per way the furthest crossing
-    /// with a side of one of its [triangles] (three of [points] each), 0 where there is none. A head's outline, whatever way it is
-    /// turned (PhotoOutline).
-    /// </summary>
-    public float[] Reach(Vector3[] points, int[] triangles, Transform3D toPhoto, Vector3 pivot, double near, Vector2 centre, Vector2[] ways)
-    {
-        var x = new double[points.Length];
-        var y = new double[points.Length];
-        var laid = new bool[points.Length];
-        foreach (int i in triangles)
-        {
-            if (laid[i])
-                continue;
-            Vector3 p = Bent(toPhoto * points[i], pivot, near);
-            x[i] = p.X - centre.X;
-            y[i] = -p.Y - centre.Y;
-            laid[i] = true;
-        }
-        var reach = new float[ways.Length];
-        for (int w = 0; w < ways.Length; w++)
-        {
-            double dx = ways[w].X, dy = ways[w].Y, most = 0.0;
-            for (int t = 0; t < triangles.Length; t += 3)
-            {
-                for (int e = 0; e < 3; e++)
-                {
-                    int a = triangles[t + e], b = triangles[t + (e + 1) % 3];
-                    double ca = dx * y[a] - dy * x[a], cb = dx * y[b] - dy * x[b];
-                    if (ca * cb > 0.0 || ca == cb)
-                        continue;
-                    double f = ca / (ca - cb), at = (dx * x[a] + dy * y[a]) * (1.0 - f) + (dx * x[b] + dy * y[b]) * f;
-                    if (at > most)
-                        most = at;
-                }
-            }
-            reach[w] = (float)most;
-        }
-        return reach;
-    }
 
     /// <summary>A photo the head is fitted to, and what is looked for of it alone.</summary>
     private sealed class Photo
@@ -299,79 +259,121 @@ public partial class FaceFitNative : RefCounted
     /// Adds to the normal equations [a] x = [b] what [photo] says of the unknowns: the keys' weights, how much it has of each way the reader
     /// errs (both as they are, [w] being the last found), and a step of its stance. [shows]: its Shown() landmarks.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void Gather(Photo photo, Vector3[] shows, Vector3[] normals, float[] deltas, int k, double[] w, double[,] a, double[] b)
     {
         int n = shows.Length, weights = k + photo.WayCount, count = weights + StanceUnknowns;
         Stance pose = photo.Stance;
         float[] seen = Visible(normals, photo.Counts, pose.Turn);
-        // One row a landmark shown and an axis: per unknown what it moves there, and that times the row's weight.
-        var moved = new double[count][];
-        var weighed = new double[count][];
-        for (int j = 0; j < count; j++)
-        {
-            moved[j] = new double[2 * n];
-            weighed[j] = new double[2 * n];
-        }
+        Vector3 toX = pose.Turn.Row0, toY = pose.Turn.Row1, toZ = pose.Turn.Row2;
+        double xx = toX.X, xy = toX.Y, xz = toX.Z, yx = toY.X, yy = toY.Y, yz = toY.Z, zx = toZ.X, zy = toZ.Y, zz = toZ.Z;
+        // One row a landmark shown and an axis: what each unknown moves there, what is told there, and what it counts.
+        var moved = new double[2 * n][];
         var told = new double[2 * n];
+        var counts = new double[2 * n];
         var steps = new double[2, StanceUnknowns];
         int rows = 0;
         for (int i = 0; i < n; i++)
         {
-            double counts = seen[i];
-            if (counts <= 0.0)
+            if (seen[i] <= 0.0f)
                 continue;
             // On the photo, at the head's scale, about the head of the weights so far: what a move towards the camera enlarges.
             Vector3 q = pose.Before(shows[i]);
-            double f = 1.0 / (1.0 - pose.Near * q.Z), bend = f * f * pose.Near;
-            told[rows] = (photo.Points[i].X - pose.At.X) / pose.Scale - q.X * f;
-            told[rows + 1] = (photo.Points[i].Y - pose.At.Y) / pose.Scale - q.Y * f;
+            double f = 1.0 / (1.0 - pose.Near * q.Z), bendX = q.X * f * f * pose.Near, bendY = q.Y * f * f * pose.Near;
+            double toldX = (photo.Points[i].X - pose.At.X) / pose.Scale - q.X * f, toldY = (photo.Points[i].Y - pose.At.Y) / pose.Scale - q.Y * f;
+            double[] across = moved[rows] = new double[count], up = moved[rows + 1] = new double[count];
             for (int j = 0; j < weights; j++)
             {
                 float[] from = j < k ? deltas : photo.Ways;
                 int at = ((j < k ? j : j - k) * n + i) * 3;
-                Vector3 move = pose.Turn * new Vector3(from[at], from[at + 1], from[at + 2]);
-                double x = move.X * f + q.X * bend * move.Z, y = move.Y * f + q.Y * bend * move.Z;
+                double dx = from[at], dy = from[at + 1], dz = from[at + 2], nearer = zx * dx + zy * dy + zz * dz;
+                double x = (xx * dx + xy * dy + xz * dz) * f + bendX * nearer, y = (yx * dx + yy * dy + yz * dz) * f + bendY * nearer;
                 double now = w[j < k ? j : photo.WaysAt + j - k];
-                moved[j][rows] = x;
-                moved[j][rows + 1] = y;
-                told[rows] += now * x;
-                told[rows + 1] += now * y;
+                across[j] = x;
+                up[j] = y;
+                toldX += now * x;
+                toldY += now * y;
             }
-            StanceRows(q, f, bend, steps);
+            StanceRows(q, f, f * f * pose.Near, steps);
             for (int j = 0; j < StanceUnknowns; j++)
             {
-                moved[weights + j][rows] = steps[0, j];
-                moved[weights + j][rows + 1] = steps[1, j];
+                across[weights + j] = steps[0, j];
+                up[weights + j] = steps[1, j];
             }
-            for (int j = 0; j < count; j++)
-            {
-                weighed[j][rows] = counts * moved[j][rows];
-                weighed[j][rows + 1] = counts * moved[j][rows + 1];
-            }
+            told[rows] = toldX;
+            told[rows + 1] = toldY;
+            counts[rows] = counts[rows + 1] = seen[i];
             rows += 2;
         }
-        int Place(int j) => j < k ? j : j < weights ? photo.WaysAt + j - k : photo.StanceAt + j - weights;
-        // The unknowns against each other, on every core: nine tenths of the time a face takes to fit.
-        System.Threading.Tasks.Parallel.For(0, count, j =>
+        // The unknowns against each other, two landmarks at a time: most of the time a face takes to fit.
+        var together = new double[count][];
+        for (int j = 0; j < count; j++)
+            together[j] = new double[count];
+        for (int r = 0; r < rows; r += 4)
         {
-            double[] mine = weighed[j];
+            double[] none = moved[r];
+            bool last = r + 2 >= rows;
+            Together(together, moved[r], moved[r + 1], last ? none : moved[r + 2], last ? none : moved[r + 3], counts[r], last ? 0.0 : counts[r + 2]);
+        }
+        int Place(int j) => j < k ? j : j < weights ? photo.WaysAt + j - k : photo.StanceAt + j - weights;
+        for (int j = 0; j < count; j++)
+        {
             int row = Place(j);
             for (int l = j; l < count; l++)
             {
-                double[] other = moved[l];
-                double sum = 0.0;
-                for (int r = 0; r < rows; r++)
-                    sum += mine[r] * other[r];
-                a[row, Place(l)] += sum;
+                a[row, Place(l)] += together[j][l];
                 if (l != j)
-                    a[Place(l), row] += sum;
+                    a[Place(l), row] += together[j][l];
             }
             double all = 0.0;
             for (int r = 0; r < rows; r++)
-                all += mine[r] * told[r];
+                all += counts[r] * told[r] * moved[r][j];
             b[row] += all;
-        });
+        }
         HoldStance(a, b, photo.StanceAt, pose.Near, photo.Near < 0.0);
+    }
+
+    /// <summary>
+    /// Adds to [sums], from its diagonal on, the products of the unknowns of four rows with each other: those of a landmark ([x], [y]), which
+    /// count [first], and of another's ([z], [t]), which count [second].
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void Together(double[][] sums, double[] x, double[] y, double[] z, double[] t, double first, double second)
+    {
+        int count = x.Length, each = Several.Count;
+        for (int j = 0; j < count; j++)
+        {
+            double[] sum = sums[j];
+            double p = first * x[j], q = first * y[j], r = second * z[j], s = second * t[j];
+            var (ps, qs, rs, ss) = (new Several(p), new Several(q), new Several(r), new Several(s));
+            int l = j;
+            for (; l <= count - each; l += each)
+                (new Several(sum, l) + ps * new Several(x, l) + qs * new Several(y, l) + rs * new Several(z, l) + ss * new Several(t, l)).CopyTo(sum, l);
+            for (; l < count; l++)
+                sum[l] += p * x[l] + q * y[l] + r * z[l] + s * t[l];
+        }
+    }
+
+    /// <summary>
+    /// The sum of the products of the first [count] of [x] and of [y], as many at once as the processor takes. (Compiled at its best the first
+    /// time: a photo is one fit, over before the runtime would have made it fast.)
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static double Products(double[] x, double[] y, int count)
+    {
+        int each = Several.Count, i = 0;
+        Several p = Several.Zero, q = Several.Zero, r = Several.Zero, s = Several.Zero;
+        for (; i <= count - 4 * each; i += 4 * each)
+        {
+            p += new Several(x, i) * new Several(y, i);
+            q += new Several(x, i + each) * new Several(y, i + each);
+            r += new Several(x, i + 2 * each) * new Several(y, i + 2 * each);
+            s += new Several(x, i + 3 * each) * new Several(y, i + 3 * each);
+        }
+        double sum = System.Numerics.Vector.Sum(p + q + r + s);
+        for (; i < count; i++)
+            sum += x[i] * y[i];
+        return sum;
     }
 
     /// <summary>
@@ -501,28 +503,48 @@ public partial class FaceFitNative : RefCounted
     }
 
     /// <summary>
-    /// The likeliest change of a head fitted to a photo's landmarks once its outline is told too: its keys' steps. [sure] (K x K): how surely
-    /// they are known from the landmarks (Fit's); [moves] (K x R): how far each moves the outline along each ray at weight 1 (m), [gap]: how
-    /// much further each ray must go (m), [counts]: how surely it is read (1 over the square of the metres it is off; 0: not told).
+    /// How well what a reader says of a face ([told], [sure]: Retold's) goes with each of several usual ones ([usuals]: per one its T weights,
+    /// end to end), from which people differ by [root] (T x T): the logarithm of how likely it is from each, 0 for the likeliest. What it
+    /// says past the first T keys (a photo's smiles) tells nothing of it.
     /// </summary>
-    public float[] Outlined(float[] sure, float[] moves, float[] gap, float[] counts)
+    public float[] Kin(float[] told, float[] sure, float[] usuals, float[] root)
     {
-        int rays = gap.Length, k = moves.Length / Math.Max(rays, 1);
-        var a = new double[k, k];
-        var b = new double[k];
-        for (int j = 0; j < k; j++)
+        int count = told.Length, mixed = (int)Math.Round(Math.Sqrt(root.Length)), faces = usuals.Length / mixed;
+        var surely = new double[count, count];
+        for (int j = 0; j < count; j++)
         {
-            for (int l = 0; l < k; l++)
-            {
-                double sum = sure[j * k + l];
-                for (int r = 0; r < rays; r++)
-                    sum += counts[r] * (double)moves[j * rays + r] * moves[l * rays + r];
-                a[j, l] = sum;
-            }
-            for (int r = 0; r < rays; r++)
-                b[j] += counts[r] * (double)moves[j * rays + r] * gap[r];
+            for (int l = 0; l < count; l++)
+                surely[j, l] = sure[j * count + l];
         }
-        return Singles(SolveFixed(a, b, new double?[k]), 0, k);
+        // How far from a usual face its word is as a rule: by its own errors, and as people are.
+        var apart = new double[mixed, mixed];
+        for (int l = 0; l < mixed; l++)
+        {
+            var one = new double[count];
+            one[l] = 1.0;
+            double[] errors = SolveFixed(surely, one, new double?[count]);
+            for (int j = 0; j < mixed; j++)
+            {
+                apart[j, l] = errors[j];
+                for (int c = 0; c < mixed; c++)
+                    apart[j, l] += (double)root[j * mixed + c] * root[l * mixed + c];
+            }
+        }
+        var likely = new double[faces];
+        double most = double.NegativeInfinity;
+        for (int g = 0; g < faces; g++)
+        {
+            var gap = new double[mixed];
+            for (int j = 0; j < mixed; j++)
+                gap[j] = told[j] - (double)usuals[g * mixed + j];
+            double[] weighed = SolveFixed(apart, gap, new double?[mixed]);
+            for (int j = 0; j < mixed; j++)
+                likely[g] -= 0.5 * gap[j] * weighed[j];
+            most = Math.Max(most, likely[g]);
+        }
+        for (int g = 0; g < faces; g++)
+            likely[g] -= most;
+        return Singles(likely, 0, faces);
     }
 
     /// <summary>
@@ -873,6 +895,7 @@ public partial class FaceFitNative : RefCounted
     }
 
     /// <summary>Solves ata w = atb with some weights held (Cholesky on the free ones).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static double[] SolveFixed(double[,] ata, double[] atb, double?[] fixedAt)
     {
         int k = atb.Length;
@@ -881,50 +904,41 @@ public partial class FaceFitNative : RefCounted
             if (fixedAt[j] == null)
                 free.Add(j);
         int m = free.Count;
-        var a = new double[m, m];
-        var b = new double[m];
+        var a = new double[m][];  // (its rows, up to the diagonal)
+        var left = new double[m];
         for (int x = 0; x < m; x++)
         {
             int j = free[x];
-            b[x] = atb[j];
+            left[x] = atb[j];
             for (int l = 0; l < k; l++)
                 if (fixedAt[l] != null)
-                    b[x] -= ata[j, l] * fixedAt[l].Value;
-            for (int y = 0; y < m; y++)
-                a[x, y] = ata[j, free[y]];
+                    left[x] -= ata[j, l] * fixedAt[l].Value;
+            a[x] = new double[x + 1];
+            for (int y = 0; y <= x; y++)
+                a[x][y] = ata[j, free[y]];
         }
         // Cholesky: a = L L^T.
         for (int x = 0; x < m; x++)
         {
+            double[] row = a[x];
             for (int y = 0; y <= x; y++)
             {
-                double sum = a[x, y];
-                for (int z = 0; z < y; z++)
-                    sum -= a[x, z] * a[y, z];
-                a[x, y] = x == y ? Math.Sqrt(Math.Max(sum, 1e-18)) : sum / a[y, y];
+                double sum = row[y] - Products(row, a[y], y);
+                row[y] = x == y ? Math.Sqrt(Math.Max(sum, 1e-18)) : sum / a[y][y];
             }
+            left[x] = (left[x] - Products(row, left, x)) / row[x];
         }
-        var u = new double[m];
-        for (int x = 0; x < m; x++)
-        {
-            double sum = b[x];
-            for (int z = 0; z < x; z++)
-                sum -= a[x, z] * u[z];
-            u[x] = sum / a[x, x];
-        }
-        var sol = new double[m];
         for (int x = m - 1; x >= 0; x--)
         {
-            double sum = u[x];
-            for (int z = x + 1; z < m; z++)
-                sum -= a[z, x] * sol[z];
-            sol[x] = sum / a[x, x];
+            left[x] /= a[x][x];
+            for (int z = 0; z < x; z++)
+                left[z] -= a[x][z] * left[x];
         }
         var w = new double[k];
         for (int j = 0; j < k; j++)
             w[j] = fixedAt[j] ?? 0.0;
         for (int x = 0; x < m; x++)
-            w[free[x]] = sol[x];
+            w[free[x]] = left[x];
         return w;
     }
 

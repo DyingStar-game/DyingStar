@@ -140,12 +140,6 @@ const EYE_SHAPES: Array[String] = ["Eyes_Real_Female", "Eyes_Real_Male"]
 ## What full old age (OLD_AT_YEARS) does to a face, a woman's and a man's: how those same heads differ with their years,
 ## carried on past the eldest of them (55 years for most) as straight as it goes.
 const AGE_FACES: Array[String] = ["Age_Face_Female", "Age_Face_Male"]
-## A woman's face changes fastest between these ages (x to y, years): WOMAN_TURN_YEARS of ageing are added to its shape over them. The
-## 256 heads cannot show it, six of their women being over 55. Among 88 people of 26 to 90 years, women's faces changed about twice as
-## fast as men's, and up to three times as fast from 50 to 60 (Windhager and others 2019, https://doi.org/10.1002/ajpa.23878). Without
-## it, the characters made from photos of women past 50 were read as years younger than the photos.
-const WOMAN_TURN := Vector2(45.0, 60.0)
-const WOMAN_TURN_YEARS: float = 15.0
 ## What it does to the body and the neck: the base model's own old-age key, its face taken out.
 const AGE_BODY: String = "Age_Body"
 ## AGE_BODY's weight at OLD_AT_YEARS, for a man and for a woman: half for her, whose neck and shoulders the key, an old
@@ -200,13 +194,6 @@ static func old_of(macros: Dictionary) -> float:
 	return clampf(inverse_lerp(OLD_FROM_YEARS, OLD_AT_YEARS, years), 0.0, 1.0)
 
 
-## How aged the shape of a woman's face is: old_of(), and what WOMAN_TURN adds to it.
-static func old_woman_of(macros: Dictionary) -> float:
-	var years: float = years_of(float(macros.get("age", DEFAULTS["age"])))
-	var turned: float = clampf(inverse_lerp(WOMAN_TURN.x, WOMAN_TURN.y, years), 0.0, 1.0)
-	return old_of(macros) + turned * WOMAN_TURN_YEARS / (OLD_AT_YEARS - OLD_FROM_YEARS)
-
-
 ## How closed a face's lids are at rest, 0..1 of a blink, from its macro sliders.
 static func lids_at_rest(macros: Dictionary) -> float:
 	return REST_LIDS + OLD_LIDS * old_of(macros)
@@ -234,7 +221,7 @@ static func target_stack(config: Dictionary, macros: Dictionary, origins: Packed
 	var old: float = old_of(macros)
 	if old > 0.0:
 		out.append([AGE_BODY, old * lerpf(OLD_SHAPE_GAIN, OLD_SHAPE_GAIN_FEMALE, female)])
-		out.append([AGE_FACES[0], old_woman_of(macros) * (1.0 - man)])
+		out.append([AGE_FACES[0], old * (1.0 - man)])
 		out.append([AGE_FACES[1], old * man])
 		for key: String in AGE_FEATURES:
 			out.append([key, AGE_FEATURES[key] * old])

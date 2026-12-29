@@ -446,7 +446,7 @@ def export(args):
 
     import makeup_read
     from cleft_measure import HIGH, WIDE
-    from look_export import halved
+    from look_export import in_bytes
     from lines_stats import CROP_WIDE
     from lines_stats import HIGH as FACE_HIGH
 
@@ -466,7 +466,7 @@ def export(args):
              for high, wide in ((FACE_HIGH, CROP_WIDE), (HIGH, WIDE), (makeup_read.HIGH, makeup_read.WIDE))]
     takes, gives = ["face", "chin", "eyes"], ["lines", "chin_told", "eyes_told"]
     torch.onnx.export(whole, tuple(shown), args.out, input_names=takes, output_names=gives, opset_version=17, dynamo=False)
-    halved(args.out)
+    in_bytes(args.out)
     with torch.no_grad():
         read = whole(*shown)
     np.savez(args.out + ".check.npz", **{name: one.numpy() for name, one in zip(takes + gives, [*shown, *read])})

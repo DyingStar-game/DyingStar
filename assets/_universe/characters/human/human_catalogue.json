@@ -902,6 +902,12 @@
    "unipolar": false
   },
   {
+   "key": "Eyes_EyebrowsTail",
+   "tab": "eyes",
+   "label": "%%CHAR_MOD_EYES_EYEBROWSTAIL",
+   "unipolar": false
+  },
+  {
    "key": "Head_Real_00",
    "tab": "flame",
    "label": "%%CHAR_MOD_HEAD_REAL_00",
@@ -1220,6 +1226,54 @@
    "unipolar": false
   },
   {
+   "key": "Head_Real_53",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_53",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_54",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_54",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_55",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_55",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_56",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_56",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_57",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_57",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_58",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_58",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_59",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_59",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_60",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_60",
+   "unipolar": false
+  },
+  {
    "key": "Head_Uneven_01",
    "tab": "flame",
    "label": "%%CHAR_MOD_HEAD_UNEVEN_01",
@@ -1265,12 +1319,6 @@
    "key": "Head_Uneven_08",
    "tab": "flame",
    "label": "%%CHAR_MOD_HEAD_UNEVEN_08",
-   "unipolar": false
-  },
-  {
-   "key": "Eyes_EyebrowsTail",
-   "tab": "eyes",
-   "label": "%%CHAR_MOD_EYES_EYEBROWSTAIL",
    "unipolar": false
   }
  ],

@@ -1,7 +1,7 @@
 extends Node
 
 ## Packs where MediaPipe's landmarks lie on our heads (corr.npz, tools/character/real_heads/reader_marks.py), how they are misread on
-## photos (misread.npz, misread.py there) and what a smile does to them (smile.npz, smile_learn.py), into the game's FaceFitData resource,
+## photos (misread.npz, misread.py there) and what a smile does to them (smile.npz, smile_learn.py) into the game's FaceFitData resource,
 ## for fitting a face to photos in the game. Each alone leaves the others as they are there. Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/pack_face_fit.tscn -- --npz=<corr.npz> --misread=<misread.npz> \
 ##       --smiles=<smile.npz>

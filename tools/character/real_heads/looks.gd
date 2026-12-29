@@ -5,9 +5,12 @@ extends Node
 ##
 ##   godot --headless --path . res://tools/character/real_heads/looks.tscn -- --spec=<people.json> --out=<name>
 ##   godot --headless --path . res://tools/character/real_heads/looks.tscn -- --random=<first seed>:<count> --out=<name>
+##   godot --headless --path . res://tools/character/real_heads/looks.tscn -- --made=<made_0.json> --out=<name>
 ##
 ## people.json: {"<name>": {"male": 0..1, "years": 35, "origins": [12 weights], "sliders": {"<key>": weight}}}: a body no slider
-## moves but those, weights in their shape keys' units. --random: CharacterAppearance.random's people instead.
+## moves but those, weights in their shape keys' units. With "groups", PhotoTraits' seven odds, in the origins' place: the plain body a
+## photo of such a person begins with (PhotoTraits.blank). --random: CharacterAppearance.random's people instead. --made: those that
+## ../face_survey/photo_likeness.tscn made of photos, to lay their heads beside the people's own.
 ## Writes <name>_looks.json ({"<name>": "<encoded look>"}), <name>_shapes.json: "people", per name its sex, years, main
 ## origin, stature, sliders and "weights", every shape key its body is built with; and "sliders", the catalogue's: key, tab, range;
 ## and <name>_marks.f32, per name in that order: MediaPipe's 478 landmarks on its head (x y z, m, as tall as it stands), their normals.
@@ -22,6 +25,10 @@ func _ready() -> void:
 		var span: PackedStringArray = String(args["random"]).split(":")
 		for k in int(span[1]):
 			people["r%d" % (int(span[0]) + k)] = CharacterAppearance.random(int(span[0]) + k)
+	elif args.has("made"):
+		var made: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args["made"]))
+		for person: String in made:
+			people[person] = CharacterAppearance.decode(made[person]["look"])
 	else:
 		var spec: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args["spec"]))
 		for person: String in spec:
@@ -62,6 +69,8 @@ func _ready() -> void:
 
 
 func _made(told: Dictionary) -> CharacterAppearance:
+	if told.has("groups"):
+		return PhotoTraits.blank({"male": told["male"], "years": told["years"], "groups": PackedFloat32Array(told["groups"])})
 	var out := CharacterAppearance.new()
 	out.macros["gender"] = float(told["male"])
 	out.macros["age"] = HumanMacros.age_of(float(told["years"]))

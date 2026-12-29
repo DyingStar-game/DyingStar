@@ -197,8 +197,9 @@ def resampled(x, cut):
     return F.grid_sample(x, F.affine_grid(cut, (len(x), 3, SIZE, SIZE), align_corners=False), align_corners=False, padding_mode="zeros")
 
 
-def photographed(pictures, frames=None):
-    """The same as anybody might have taken them, and which are mirrored."""
+def photographed(pictures, frames=None, moved=False, loose=1.0):
+    """The same as anybody might have taken them, leant, sized and moved [loose] times as much as a face is badly cut out, and which are
+    mirrored; with [moved], where each place of them (-1..1) was on the picture given, too: n x 2 x 3."""
     x = torch.from_numpy(pictures).to(DEVICE, non_blocking=True).float().permute(0, 3, 1, 2) / 255.0
     n = len(x)
 
@@ -206,15 +207,18 @@ def photographed(pictures, frames=None):
         return torch.empty(n, *shape, device=DEVICE).uniform_(low, high)
 
     cut = (torch.eye(2, 3).expand(n, 2, 3) if frames is None else torch.from_numpy(frames)).to(DEVICE)
-    lean, wide = some(-0.2, 0.2), torch.exp(some(-0.2, 0.2))
+    lean, wide = some(-0.2, 0.2) * loose, torch.exp(some(-0.2, 0.2) * loose)
     flip = torch.rand(n, device=DEVICE) < 0.5
     way = 1 - 2 * flip.float()
-    held = torch.stack([torch.stack([torch.cos(lean) * wide * way, -torch.sin(lean) * wide, some(-0.1, 0.1)], 1),
-                        torch.stack([torch.sin(lean) * wide * way, torch.cos(lean) * wide, some(-0.1, 0.1)], 1)], 1)
-    x = resampled(x, torch.cat([cut[:, :, :2] @ held[:, :, :2], cut[:, :, :2] @ held[:, :, 2:] + cut[:, :, 2:]], 2))
+    held = torch.stack([torch.stack([torch.cos(lean) * wide * way, -torch.sin(lean) * wide, some(-0.1, 0.1) * loose], 1),
+                        torch.stack([torch.sin(lean) * wide * way, torch.cos(lean) * wide, some(-0.1, 0.1) * loose], 1)], 1)
+    held = torch.cat([cut[:, :, :2] @ held[:, :, :2], cut[:, :, :2] @ held[:, :, 2:] + cut[:, :, 2:]], 2)
+    x = resampled(x, held)
     # A face far away or badly filmed: made small, then large again.
     for i in torch.nonzero(torch.rand(n) < 0.5).flatten().split(16):
-        small = int(np.random.uniform(44, 140))
+        if not len(i):
+            continue  # (none, of a handful: the card refuses an empty one)
+        small = int(np.random.uniform(44, 0.8 * SIZE))
         x[i] = F.interpolate(F.interpolate(x[i], (small, small), mode="bilinear", antialias=True), (SIZE, SIZE), mode="bicubic").clamp(0, 1)
     # The light: gamma, exposure, a cast on the whole and another in the shades, colour and contrast lost or pushed, noise.
     x = x.clamp(1e-4, 1) ** torch.exp(some(-0.45, 0.6, 1, 1, 1))
@@ -236,7 +240,7 @@ def photographed(pictures, frames=None):
         else:
             u, v = np.random.randint(SIZE - w, size=2)
             x[i, :, u:u + w, v:v + w] = torch.rand(3, 1, 1, device=DEVICE)
-    return x, flip
+    return (x, flip, held) if moved else (x, flip)
 
 
 # --- what is asked ------------------------------------------------------------------------------------------------------------------

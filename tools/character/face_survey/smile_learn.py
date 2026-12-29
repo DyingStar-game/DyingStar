@@ -10,10 +10,12 @@ what showing the teeth adds to it, x to the photo's right, y up, z to the camera
 pack_face_fit.tscn --smiles=<out.npz> puts them in the game's face_fit.res, where FaceFit takes a photo's smile off its face.
 """
 import os
+import re
 import sys
 
 import numpy as np
 
+NATIVE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../scenes/_universe/characters/human/native/FaceDetectNative.cs")
 SURVEY = os.path.expanduser("~/datasets/ffhq/survey/adults_lm.npz")
 # What a smile leaves where it is: the forehead, the temples, the bridge of the nose and the eyes' corners. Heads are laid by them.
 STILL = [10, 338, 297, 332, 284, 251, 389, 356, 127, 162, 21, 54, 103, 67, 109, 151, 9, 8, 168, 6, 197, 195, 33, 133, 362, 263]
@@ -24,6 +26,13 @@ SHUT = 0.012
 # From this much of MediaPipe's own smile score a face smiles: the ordinary smile is the mean of those that do.
 SMILING = 0.4
 TURNED = 15.0  # degrees off the camera, past which a photo is left out
+
+
+def mirrored():
+    """Each landmark's on the other side of the face, as the game has them."""
+    with open(NATIVE) as f:
+        table = re.search(r"Mirrored =\s*\{(.*?)\}", f.read(), re.S).group(1)
+    return np.array([int(k) for k in table.split(",") if k.strip()])
 
 
 def lay(heads, on, by):

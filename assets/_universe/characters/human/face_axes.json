@@ -5,265 +5,297 @@
    "id": "width",
    "label": "%%CHAR_AXIS_WIDTH",
    "shares": {
-    "FLAME_Identity_00": 0.0559,
-    "FLAME_Identity_01": -0.1111,
-    "FLAME_Identity_02": -0.2188,
-    "FLAME_Identity_03": 0.1167,
-    "FLAME_Identity_04": 0.0523,
-    "FLAME_Identity_05": 0.0654,
-    "FLAME_Identity_06": 0.1822,
-    "FLAME_Identity_07": 0.3139,
-    "FLAME_Identity_08": -0.5194,
-    "FLAME_Identity_09": -0.0593,
-    "FLAME_Identity_10": 0.0116,
-    "FLAME_Identity_11": -0.0937,
-    "FLAME_Identity_12": 0.2531,
-    "FLAME_Identity_13": 0.2411,
-    "FLAME_Identity_14": 0.0934,
-    "FLAME_Identity_15": 0.0287,
-    "FLAME_Identity_16": -0.0755,
-    "FLAME_Identity_17": -0.0351,
-    "FLAME_Identity_18": -0.1576,
-    "FLAME_Identity_19": 0.0302,
-    "FLAME_Identity_20": 0.0148,
-    "FLAME_Identity_21": 0.0621,
-    "FLAME_Identity_22": -0.0071,
-    "FLAME_Identity_23": -0.0211,
-    "FLAME_Identity_24": 0.0179,
-    "FLAME_Identity_25": -0.0291,
-    "FLAME_Identity_26": 0.0323,
-    "FLAME_Identity_27": -0.0833,
-    "FLAME_Identity_28": 0.0385,
-    "FLAME_Identity_29": -0.0727,
-    "FLAME_Identity_30": 0.0081,
-    "FLAME_Identity_31": 0.0045,
-    "FLAME_Identity_32": -0.0135,
-    "FLAME_Identity_33": -0.0585,
-    "FLAME_Identity_34": 0.0083,
-    "FLAME_Identity_35": -0.0424,
-    "FLAME_Identity_36": 0.0083,
-    "FLAME_Identity_37": -0.0163,
-    "FLAME_Identity_38": 0.0177,
-    "FLAME_Identity_39": 0.0232,
-    "FLAME_Identity_40": -0.0031,
-    "FLAME_Identity_41": -0.0218,
-    "FLAME_Identity_42": 0.0237,
-    "FLAME_Identity_43": -0.0377,
-    "FLAME_Identity_44": -0.0195,
-    "FLAME_Identity_45": -0.0175,
-    "FLAME_Identity_46": 0.0263,
-    "FLAME_Identity_47": -0.0179,
-    "FLAME_Identity_48": 0.0235,
-    "FLAME_Identity_49": -0.0134
+    "FLAME_Identity_00": 0.1496,
+    "FLAME_Identity_01": -0.2155,
+    "FLAME_Identity_02": -0.1821,
+    "FLAME_Identity_03": 0.1094,
+    "FLAME_Identity_04": 0.0641,
+    "FLAME_Identity_05": 0.1364,
+    "FLAME_Identity_06": 0.2442,
+    "FLAME_Identity_07": 0.2293,
+    "FLAME_Identity_08": -0.4409,
+    "FLAME_Identity_09": -0.0234,
+    "FLAME_Identity_10": 0.0254,
+    "FLAME_Identity_11": -0.1213,
+    "FLAME_Identity_12": 0.1842,
+    "FLAME_Identity_13": 0.2391,
+    "FLAME_Identity_14": 0.0598,
+    "FLAME_Identity_15": 0.0049,
+    "FLAME_Identity_16": -0.1349,
+    "FLAME_Identity_17": -0.1051,
+    "FLAME_Identity_18": -0.2082,
+    "FLAME_Identity_19": 0.0187,
+    "FLAME_Identity_20": -0.0149,
+    "FLAME_Identity_21": 0.044,
+    "FLAME_Identity_22": 0.0138,
+    "FLAME_Identity_23": -0.0351,
+    "FLAME_Identity_24": 0.0344,
+    "FLAME_Identity_25": -0.0244,
+    "FLAME_Identity_26": 0.0775,
+    "FLAME_Identity_27": -0.0824,
+    "FLAME_Identity_28": 0.0211,
+    "FLAME_Identity_29": -0.1044,
+    "FLAME_Identity_30": 0.0243,
+    "FLAME_Identity_31": 0.0348,
+    "FLAME_Identity_32": -0.0373,
+    "FLAME_Identity_33": -0.1137,
+    "FLAME_Identity_34": 0.0407,
+    "FLAME_Identity_35": -0.0527,
+    "FLAME_Identity_36": 0.0275,
+    "FLAME_Identity_37": -0.0688,
+    "FLAME_Identity_38": 0.0287,
+    "FLAME_Identity_39": 0.04,
+    "FLAME_Identity_40": -0.0085,
+    "FLAME_Identity_41": -0.049,
+    "FLAME_Identity_42": 0.0153,
+    "FLAME_Identity_43": -0.0261,
+    "FLAME_Identity_44": -0.0091,
+    "FLAME_Identity_45": -0.0239,
+    "FLAME_Identity_46": 0.0623,
+    "FLAME_Identity_47": -0.0319,
+    "FLAME_Identity_48": 0.0116,
+    "FLAME_Identity_49": -0.0235
    },
    "among_people": {
     "Head_Real_01": [
-     0.2259,
-     0.06186
+     0.1686,
+     0.10474
     ],
     "Head_Real_02": [
-     -0.1539,
-     -0.01659
+     0.1752,
+     0.04973
     ],
     "Head_Real_03": [
-     0.3563,
-     0.17574
+     -0.2877,
+     -0.18226
     ],
     "Head_Real_04": [
-     -0.0645,
-     -0.05959
+     -0.0382,
+     -0.00894
     ],
     "Head_Real_05": [
-     -0.0309,
-     -0.02318
+     0.0295,
+     0.02131
     ],
     "Head_Real_06": [
-     0.0675,
-     -0.00384
+     0.2657,
+     0.13377
     ],
     "Head_Real_07": [
-     -0.0424,
-     0.00261
+     0.1075,
+     0.03081
     ],
     "Head_Real_08": [
-     0.1418,
-     0.01529
+     0.0166,
+     -0.00384
     ],
     "Head_Real_09": [
-     -0.0521,
-     -0.02437
+     0.0338,
+     0.01987
     ],
     "Head_Real_10": [
-     -0.0064,
-     -0.0054
+     -0.035,
+     -0.00625
     ],
     "Head_Real_11": [
-     -0.0742,
-     -0.0564
+     -0.1603,
+     -0.05895
     ],
     "Head_Real_12": [
-     0.2787,
-     0.14125
+     0.1605,
+     0.08175
     ],
     "Head_Real_13": [
-     -0.1445,
-     -0.04437
+     -0.0141,
+     -0.00712
     ],
     "Head_Real_14": [
-     0.0562,
-     0.03263
+     0.077,
+     0.08423
     ],
     "Head_Real_15": [
-     0.0296,
-     0.01482
+     0.1507,
+     0.1026
     ],
     "Head_Real_16": [
-     0.0608,
-     0.06344
+     -0.0292,
+     -0.03048
     ],
     "Head_Real_17": [
-     0.045,
-     -0.01345
+     0.0752,
+     0.04123
     ],
     "Head_Real_18": [
-     -0.3161,
-     -0.14639
+     -0.0436,
+     -0.02894
     ],
     "Head_Real_19": [
-     0.0841,
-     0.02953
+     -0.0425,
+     -0.00668
     ],
     "Head_Real_20": [
-     0.1261,
-     0.01923
+     0.1844,
+     0.11339
     ],
     "Head_Real_21": [
-     0.122,
-     0.04569
+     0.0109,
+     -0.02283
     ],
     "Head_Real_22": [
-     0.1855,
-     0.09745
+     -0.089,
+     -0.0428
     ],
     "Head_Real_23": [
-     -0.1568,
-     -0.0823
+     -0.0432,
+     -0.03509
     ],
     "Head_Real_24": [
-     0.029,
-     0.01284
+     -0.0272,
+     0.01687
     ],
     "Head_Real_25": [
-     0.0778,
-     0.02565
+     0.0053,
+     -0.00071
     ],
     "Head_Real_26": [
-     0.0508,
-     0.02189
+     -0.1232,
+     -0.06654
     ],
     "Head_Real_27": [
-     0.0301,
-     -0.02341
+     0.0323,
+     0.00574
     ],
     "Head_Real_28": [
-     0.0548,
-     0.01558
+     -0.1275,
+     -0.0851
     ],
     "Head_Real_29": [
-     0.0436,
-     0.0622
+     -0.0907,
+     -0.03868
     ],
     "Head_Real_30": [
-     0.0324,
-     -0.00796
+     -0.0552,
+     -0.03501
     ],
     "Head_Real_31": [
-     -0.0348,
-     -0.01752
+     0.0191,
+     0.01566
     ],
     "Head_Real_32": [
-     0.0124,
-     0.00199
+     0.0345,
+     0.04408
     ],
     "Head_Real_33": [
-     0.0274,
-     0.02483
+     -0.083,
+     -0.04959
     ],
     "Head_Real_34": [
-     -0.0028,
-     -0.00685
+     -0.0424,
+     -0.02266
     ],
     "Head_Real_35": [
-     0.0392,
-     0.04685
+     -0.1531,
+     -0.06308
     ],
     "Head_Real_36": [
-     -0.0099,
-     0.01775
+     -0.0335,
+     -0.02033
     ],
     "Head_Real_37": [
-     0.0096,
-     -0.01763
+     0.0065,
+     -0.00656
     ],
     "Head_Real_38": [
-     -0.0937,
-     -0.02719
+     -0.0744,
+     -0.03245
     ],
     "Head_Real_39": [
-     -0.0169,
-     -0.00593
+     0.0975,
+     0.04604
     ],
     "Head_Real_40": [
-     0.0381,
-     0.00314
+     -0.01,
+     -0.01864
     ],
     "Head_Real_41": [
-     -0.0394,
-     -0.01738
+     -0.0131,
+     0.01949
     ],
     "Head_Real_42": [
-     0.0801,
-     0.03193
+     -0.0358,
+     -0.01344
     ],
     "Head_Real_43": [
-     0.0232,
-     0.00274
+     -0.019,
+     0.002
     ],
     "Head_Real_44": [
-     0.0051,
-     -0.00541
+     -0.0754,
+     -0.01298
     ],
     "Head_Real_45": [
-     -0.0063,
-     -0.01749
+     -0.0374,
+     -0.00289
     ],
     "Head_Real_46": [
-     -0.0332,
-     -0.00459
+     -0.0021,
+     -0.00023
     ],
     "Head_Real_47": [
-     0.1146,
-     0.0377
+     -0.0477,
+     -0.02854
     ],
     "Head_Real_48": [
-     0.037,
-     0.01178
+     -0.038,
+     -0.02275
     ],
     "Head_Real_49": [
-     -0.0404,
-     0.0
+     0.0715,
+     0.01141
     ],
     "Head_Real_50": [
-     0.0058,
-     0.0
+     -0.0276,
+     0.00181
     ],
     "Head_Real_51": [
-     -0.0415,
-     0.0
+     0.0033,
+     0.00222
     ],
     "Head_Real_52": [
-     -0.0102,
-     0.0
+     0.0205,
+     0.0331
+    ],
+    "Head_Real_53": [
+     0.0533,
+     0.01101
+    ],
+    "Head_Real_54": [
+     0.0019,
+     0.00025
+    ],
+    "Head_Real_55": [
+     0.0085,
+     -0.01499
+    ],
+    "Head_Real_56": [
+     -0.0466,
+     0.00257
+    ],
+    "Head_Real_57": [
+     0.0471,
+     -0.00083
+    ],
+    "Head_Real_58": [
+     0.0801,
+     0.00112
+    ],
+    "Head_Real_59": [
+     -0.0131,
+     0.00756
+    ],
+    "Head_Real_60": [
+     -0.0525,
+     -0.01259
     ]
    }
   },
@@ -271,265 +303,296 @@
    "id": "length",
    "label": "%%CHAR_AXIS_LENGTH",
    "shares": {
-    "FLAME_Identity_00": -0.1105,
-    "FLAME_Identity_01": 0.1038,
-    "FLAME_Identity_02": -0.1395,
-    "FLAME_Identity_03": 0.0223,
-    "FLAME_Identity_04": -0.252,
-    "FLAME_Identity_05": 0.3184,
-    "FLAME_Identity_06": 0.1108,
-    "FLAME_Identity_07": 0.4446,
-    "FLAME_Identity_08": -0.1611,
-    "FLAME_Identity_09": -0.1263,
-    "FLAME_Identity_10": 0.0825,
-    "FLAME_Identity_11": -0.073,
-    "FLAME_Identity_12": 0.2209,
-    "FLAME_Identity_13": 0.3308,
-    "FLAME_Identity_14": 0.0904,
-    "FLAME_Identity_15": 0.0756,
-    "FLAME_Identity_16": -0.0717,
-    "FLAME_Identity_17": -0.0551,
-    "FLAME_Identity_18": -0.012,
-    "FLAME_Identity_19": -0.0322,
+    "FLAME_Identity_00": -0.097,
+    "FLAME_Identity_01": 0.0988,
+    "FLAME_Identity_02": -0.1501,
+    "FLAME_Identity_03": 0.0218,
+    "FLAME_Identity_04": -0.255,
+    "FLAME_Identity_05": 0.3137,
+    "FLAME_Identity_06": 0.1125,
+    "FLAME_Identity_07": 0.4447,
+    "FLAME_Identity_08": -0.1587,
+    "FLAME_Identity_09": -0.1318,
+    "FLAME_Identity_10": 0.0799,
+    "FLAME_Identity_11": -0.0776,
+    "FLAME_Identity_12": 0.2214,
+    "FLAME_Identity_13": 0.3324,
+    "FLAME_Identity_14": 0.0902,
+    "FLAME_Identity_15": 0.0748,
+    "FLAME_Identity_16": -0.0713,
+    "FLAME_Identity_17": -0.0552,
+    "FLAME_Identity_18": -0.006,
+    "FLAME_Identity_19": -0.0299,
     "FLAME_Identity_20": 0.0041,
-    "FLAME_Identity_21": 0.0242,
-    "FLAME_Identity_22": -0.0307,
-    "FLAME_Identity_23": -0.0593,
-    "FLAME_Identity_24": 0.0297,
-    "FLAME_Identity_25": -0.0929,
-    "FLAME_Identity_26": 0.0537,
-    "FLAME_Identity_27": -0.069,
-    "FLAME_Identity_28": 0.0108,
-    "FLAME_Identity_29": -0.0331,
-    "FLAME_Identity_30": 0.0751,
-    "FLAME_Identity_31": -0.0137,
-    "FLAME_Identity_32": -0.0416,
-    "FLAME_Identity_33": -0.0098,
-    "FLAME_Identity_34": 0.0431,
-    "FLAME_Identity_35": -0.017,
-    "FLAME_Identity_36": -0.0397,
-    "FLAME_Identity_37": 0.0449,
-    "FLAME_Identity_38": -0.0031,
-    "FLAME_Identity_39": -0.0141,
-    "FLAME_Identity_40": 0.0418,
-    "FLAME_Identity_41": -0.0324,
-    "FLAME_Identity_42": 0.0257,
-    "FLAME_Identity_43": -0.0024,
-    "FLAME_Identity_44": -0.0181,
-    "FLAME_Identity_45": -0.0155,
-    "FLAME_Identity_46": 0.0024,
-    "FLAME_Identity_47": -0.0032,
-    "FLAME_Identity_48": -0.0085,
-    "FLAME_Identity_49": 0.0023
+    "FLAME_Identity_21": 0.0251,
+    "FLAME_Identity_22": -0.0302,
+    "FLAME_Identity_23": -0.0615,
+    "FLAME_Identity_24": 0.0278,
+    "FLAME_Identity_25": -0.0948,
+    "FLAME_Identity_26": 0.0543,
+    "FLAME_Identity_27": -0.0683,
+    "FLAME_Identity_28": 0.0111,
+    "FLAME_Identity_29": -0.0323,
+    "FLAME_Identity_30": 0.0746,
+    "FLAME_Identity_31": -0.0143,
+    "FLAME_Identity_32": -0.0426,
+    "FLAME_Identity_33": -0.0097,
+    "FLAME_Identity_34": 0.0427,
+    "FLAME_Identity_35": -0.0161,
+    "FLAME_Identity_36": -0.0376,
+    "FLAME_Identity_37": 0.0442,
+    "FLAME_Identity_38": -0.0023,
+    "FLAME_Identity_39": -0.0131,
+    "FLAME_Identity_40": 0.0409,
+    "FLAME_Identity_41": -0.0292,
+    "FLAME_Identity_42": 0.0261,
+    "FLAME_Identity_44": -0.0194,
+    "FLAME_Identity_45": -0.015,
+    "FLAME_Identity_46": 0.0031,
+    "FLAME_Identity_47": -0.0048,
+    "FLAME_Identity_48": -0.0081,
+    "FLAME_Identity_49": 0.0035
    },
    "among_people": {
     "Head_Real_01": [
-     -0.3757,
-     -0.17336
+     -0.1234,
+     -0.06976
     ],
     "Head_Real_02": [
-     -0.4118,
-     -0.1172
+     -0.333,
+     -0.21924
     ],
     "Head_Real_03": [
-     0.0988,
-     0.03108
+     -0.1386,
+     -0.13833
     ],
     "Head_Real_04": [
-     0.3326,
-     0.01172
+     0.2777,
+     0.13597
     ],
     "Head_Real_05": [
-     -0.1337,
-     -0.03276
+     0.0408,
+     0.00885
     ],
     "Head_Real_06": [
-     -0.2125,
-     -0.08408
+     0.0025,
+     0.00889
     ],
     "Head_Real_07": [
-     0.24,
-     0.09098
+     0.1688,
+     0.09219
     ],
     "Head_Real_08": [
-     0.1582,
-     0.04901
+     -0.1309,
+     -0.06031
     ],
     "Head_Real_09": [
-     -0.0858,
-     -0.05439
+     0.0899,
+     0.07071
     ],
     "Head_Real_10": [
-     -0.0386,
-     -0.01089
+     -0.0283,
+     -0.07637
     ],
     "Head_Real_11": [
-     -0.042,
-     -0.04104
+     0.0468,
+     0.00486
     ],
     "Head_Real_12": [
-     0.1867,
-     0.09038
+     0.1885,
+     0.083
     ],
     "Head_Real_13": [
-     0.0195,
-     0.0078
+     0.0247,
+     0.02
     ],
     "Head_Real_14": [
-     0.082,
-     0.02265
+     0.0739,
+     0.01335
     ],
     "Head_Real_15": [
-     0.0627,
-     0.04611
+     0.0553,
+     0.05595
     ],
     "Head_Real_16": [
-     0.0535,
-     0.04773
+     -0.0254,
+     -0.02329
     ],
     "Head_Real_17": [
-     -0.0048,
-     -0.02311
+     0.05,
+     0.04181
     ],
     "Head_Real_18": [
-     -0.2018,
-     -0.0863
+     0.0576,
+     0.06382
     ],
     "Head_Real_19": [
-     0.0643,
-     0.03611
+     -0.0536,
+     -0.01699
     ],
     "Head_Real_20": [
-     0.1343,
-     0.04049
+     0.1513,
+     0.09626
     ],
     "Head_Real_21": [
-     0.0704,
-     0.02141
+     0.0559,
+     0.03907
     ],
     "Head_Real_22": [
-     0.01,
-     0.02437
+     -0.0064,
+     -0.00662
     ],
     "Head_Real_23": [
-     -0.0776,
-     -0.05299
+     -0.0808,
+     -0.05956
     ],
     "Head_Real_24": [
-     0.016,
-     -0.00393
+     0.0201,
+     -0.00245
     ],
     "Head_Real_25": [
-     0.0121,
-     -0.01126
+     -0.0068,
+     -0.0138
     ],
     "Head_Real_26": [
-     0.0752,
-     0.01699
+     -0.091,
+     -0.05249
     ],
     "Head_Real_27": [
-     0.0341,
-     0.0134
+     0.0283,
+     0.0081
     ],
     "Head_Real_28": [
-     0.0039,
-     0.01884
+     -0.1125,
+     -0.07201
     ],
     "Head_Real_29": [
-     0.0284,
-     0.04489
+     -0.0767,
+     -0.02658
     ],
     "Head_Real_30": [
-     -0.0216,
-     -0.02925
+     0.0122,
+     -0.00095
     ],
     "Head_Real_31": [
-     0.0163,
-     0.00895
+     0.0103,
+     0.01976
     ],
     "Head_Real_32": [
-     0.0417,
-     0.02215
+     0.0382,
+     0.0216
     ],
     "Head_Real_33": [
-     -0.0102,
-     -0.01017
+     -0.0047,
+     -0.02353
     ],
     "Head_Real_34": [
-     0.0274,
-     -0.00427
+     0.0005,
+     -0.00971
     ],
     "Head_Real_35": [
-     0.0248,
-     0.02262
+     -0.1094,
+     -0.03884
     ],
     "Head_Real_36": [
-     -0.0591,
-     -0.00128
+     -0.055,
+     -0.01132
     ],
     "Head_Real_37": [
-     -0.034,
-     -0.01366
+     -0.0384,
+     -0.01667
     ],
     "Head_Real_38": [
-     -0.0067,
-     -0.01938
+     0.0442,
+     -0.00685
     ],
     "Head_Real_39": [
-     -0.0638,
-     -0.00308
+     -0.018,
+     0.02448
     ],
     "Head_Real_40": [
-     0.0041,
-     -0.00861
+     -0.0423,
+     -0.03985
     ],
     "Head_Real_41": [
-     0.0201,
-     0.00138
+     0.0825,
+     0.02574
     ],
     "Head_Real_42": [
-     0.1579,
-     0.03578
+     -0.0347,
+     -0.01935
     ],
     "Head_Real_43": [
-     0.0336,
-     0.00202
+     0.0288,
+     0.00808
     ],
     "Head_Real_44": [
-     -0.0183,
-     -0.004
+     -0.0504,
+     -0.01599
     ],
     "Head_Real_45": [
-     -0.0176,
-     -0.01292
+     0.0505,
+     0.01303
     ],
     "Head_Real_46": [
-     -0.0141,
-     -0.00339
+     0.0475,
+     0.0007
     ],
     "Head_Real_47": [
-     0.1171,
-     0.02787
+     0.0168,
+     -0.0022
     ],
     "Head_Real_48": [
-     0.0226,
-     0.00871
+     -0.0037,
+     -0.01185
     ],
     "Head_Real_49": [
-     -0.0384,
-     0.0
+     0.0357,
+     0.00527
     ],
     "Head_Real_50": [
-     -0.0011,
-     0.0
+     -0.0467,
+     0.00996
     ],
     "Head_Real_51": [
-     -0.0309,
-     0.0
+     -0.0187,
+     -0.00116
     ],
     "Head_Real_52": [
-     0.0637,
-     0.0
+     0.0463,
+     0.01824
+    ],
+    "Head_Real_53": [
+     0.0727,
+     0.0166
+    ],
+    "Head_Real_54": [
+     0.0007,
+     -0.01326
+    ],
+    "Head_Real_55": [
+     0.0239,
+     -0.00291
+    ],
+    "Head_Real_56": [
+     0.0233,
+     0.01247
+    ],
+    "Head_Real_57": [
+     -0.0281,
+     -0.00685
+    ],
+    "Head_Real_58": [
+     -0.0496,
+     -0.00625
+    ],
+    "Head_Real_59": [
+     -0.0044,
+     0.00422
+    ],
+    "Head_Real_60": [
+     0.0369,
+     -0.00112
     ]
    }
   },
@@ -537,265 +600,296 @@
    "id": "jaw",
    "label": "%%CHAR_AXIS_JAW",
    "shares": {
-    "FLAME_Identity_00": 0.4377,
-    "FLAME_Identity_01": -0.303,
-    "FLAME_Identity_02": 0.1624,
-    "FLAME_Identity_03": 0.082,
-    "FLAME_Identity_04": -0.0419,
-    "FLAME_Identity_05": 0.2354,
-    "FLAME_Identity_06": 0.2302,
-    "FLAME_Identity_07": -0.1704,
-    "FLAME_Identity_08": 0.1182,
-    "FLAME_Identity_09": 0.1117,
-    "FLAME_Identity_10": 0.0618,
-    "FLAME_Identity_11": -0.0226,
-    "FLAME_Identity_12": -0.1085,
-    "FLAME_Identity_13": 0.0086,
-    "FLAME_Identity_14": -0.036,
-    "FLAME_Identity_15": 0.0394,
-    "FLAME_Identity_16": -0.1613,
-    "FLAME_Identity_17": -0.1212,
-    "FLAME_Identity_18": 0.002,
-    "FLAME_Identity_19": -0.0461,
-    "FLAME_Identity_20": -0.06,
-    "FLAME_Identity_21": -0.0272,
-    "FLAME_Identity_22": 0.0375,
-    "FLAME_Identity_23": 0.0967,
-    "FLAME_Identity_24": 0.0562,
-    "FLAME_Identity_25": -0.0658,
-    "FLAME_Identity_26": 0.1295,
-    "FLAME_Identity_27": -0.0218,
-    "FLAME_Identity_28": -0.0803,
-    "FLAME_Identity_29": -0.1108,
-    "FLAME_Identity_30": 0.1024,
-    "FLAME_Identity_31": 0.0479,
-    "FLAME_Identity_32": -0.0606,
-    "FLAME_Identity_33": -0.1488,
-    "FLAME_Identity_34": 0.1415,
-    "FLAME_Identity_35": 0.0216,
-    "FLAME_Identity_36": 0.052,
-    "FLAME_Identity_37": -0.0759,
-    "FLAME_Identity_38": 0.0237,
-    "FLAME_Identity_39": 0.0333,
-    "FLAME_Identity_40": -0.0287,
-    "FLAME_Identity_41": 0.0193,
-    "FLAME_Identity_42": 0.0253,
-    "FLAME_Identity_43": 0.0326,
-    "FLAME_Identity_44": 0.0712,
-    "FLAME_Identity_45": 0.0678,
-    "FLAME_Identity_46": -0.0451,
-    "FLAME_Identity_47": -0.0551,
-    "FLAME_Identity_48": -0.0687,
-    "FLAME_Identity_49": -0.0182
+    "FLAME_Identity_00": 0.3755,
+    "FLAME_Identity_01": -0.3475,
+    "FLAME_Identity_02": 0.1546,
+    "FLAME_Identity_03": 0.0804,
+    "FLAME_Identity_04": -0.0778,
+    "FLAME_Identity_05": 0.2633,
+    "FLAME_Identity_06": 0.266,
+    "FLAME_Identity_07": -0.1537,
+    "FLAME_Identity_08": 0.1117,
+    "FLAME_Identity_09": 0.0881,
+    "FLAME_Identity_10": 0.1061,
+    "FLAME_Identity_11": 0.0103,
+    "FLAME_Identity_12": -0.0626,
+    "FLAME_Identity_13": 0.0442,
+    "FLAME_Identity_14": -0.0257,
+    "FLAME_Identity_15": 0.0183,
+    "FLAME_Identity_16": -0.1328,
+    "FLAME_Identity_17": -0.1044,
+    "FLAME_Identity_18": 0.0168,
+    "FLAME_Identity_19": -0.0226,
+    "FLAME_Identity_20": 0.0122,
+    "FLAME_Identity_21": 0.0384,
+    "FLAME_Identity_22": -0.0137,
+    "FLAME_Identity_23": 0.0964,
+    "FLAME_Identity_24": 0.071,
+    "FLAME_Identity_25": -0.1503,
+    "FLAME_Identity_26": 0.1191,
+    "FLAME_Identity_27": 0.0046,
+    "FLAME_Identity_28": -0.0414,
+    "FLAME_Identity_29": -0.0741,
+    "FLAME_Identity_30": 0.1596,
+    "FLAME_Identity_31": 0.0515,
+    "FLAME_Identity_32": -0.0755,
+    "FLAME_Identity_33": -0.1197,
+    "FLAME_Identity_34": 0.1188,
+    "FLAME_Identity_36": 0.0327,
+    "FLAME_Identity_37": -0.0297,
+    "FLAME_Identity_38": -0.0116,
+    "FLAME_Identity_39": 0.0332,
+    "FLAME_Identity_40": -0.0232,
+    "FLAME_Identity_41": 0.0494,
+    "FLAME_Identity_42": 0.0272,
+    "FLAME_Identity_43": -0.0022,
+    "FLAME_Identity_44": 0.1177,
+    "FLAME_Identity_45": 0.114,
+    "FLAME_Identity_46": -0.0539,
+    "FLAME_Identity_47": -0.0624,
+    "FLAME_Identity_48": -0.0292,
+    "FLAME_Identity_49": 0.0317
    },
    "among_people": {
     "Head_Real_01": [
-     0.2587,
-     0.18859
+     -0.0442,
+     -0.13268
     ],
     "Head_Real_02": [
-     -0.1587,
-     -0.11114
+     0.2664,
+     0.15656
     ],
     "Head_Real_03": [
-     0.006,
-     -0.05181
+     -0.0921,
+     -0.05646
     ],
     "Head_Real_04": [
-     -0.0061,
-     0.01697
+     -0.1212,
+     -0.05737
     ],
     "Head_Real_05": [
-     -0.0317,
-     -0.04649
+     -0.1595,
+     -0.0412
     ],
     "Head_Real_06": [
-     -0.0358,
-     -0.01844
+     -0.0248,
+     -0.02211
     ],
     "Head_Real_07": [
-     0.3461,
-     0.13936
+     0.0342,
+     -0.01105
     ],
     "Head_Real_08": [
-     0.222,
-     0.08977
+     -0.2067,
+     -0.09496
     ],
     "Head_Real_09": [
-     -0.0674,
-     -0.01644
+     0.1814,
+     0.1078
     ],
     "Head_Real_10": [
-     -0.2055,
-     -0.1413
+     -0.2276,
+     -0.25938
     ],
     "Head_Real_11": [
-     -0.3177,
-     -0.11558
+     0.0982,
+     0.02549
     ],
     "Head_Real_12": [
-     -0.042,
-     -0.02278
+     0.2451,
+     0.08826
     ],
     "Head_Real_13": [
-     -0.0054,
-     0.00217
+     -0.1062,
+     -0.04258
     ],
     "Head_Real_14": [
-     0.0485,
-     0.01128
+     -0.0566,
+     -0.064
     ],
     "Head_Real_15": [
-     -0.0255,
-     0.01861
+     0.0144,
+     -0.01082
     ],
     "Head_Real_16": [
-     -0.0859,
-     -0.07319
+     0.0792,
+     0.01803
     ],
     "Head_Real_17": [
-     -0.127,
-     -0.03084
+     0.035,
+     -0.00053
     ],
     "Head_Real_18": [
-     0.0845,
-     0.05353
+     -0.0153,
+     0.01705
     ],
     "Head_Real_19": [
-     0.0814,
-     0.03795
+     -0.0965,
+     -0.04253
     ],
     "Head_Real_20": [
-     -0.0847,
-     -0.02993
+     -0.0004,
+     0.00908
     ],
     "Head_Real_21": [
-     0.0254,
-     -0.01085
+     0.1033,
+     0.09063
     ],
     "Head_Real_22": [
-     0.0306,
-     -0.00925
+     0.0875,
+     0.03651
     ],
     "Head_Real_23": [
-     0.163,
-     0.03339
+     -0.029,
+     -0.01335
     ],
     "Head_Real_24": [
-     -0.0507,
-     -0.0382
+     0.0466,
+     0.01088
     ],
     "Head_Real_25": [
-     -0.0797,
-     -0.04977
+     -0.0454,
+     -0.02382
     ],
     "Head_Real_26": [
-     0.0233,
-     0.00327
+     -0.0083,
+     -0.00287
     ],
     "Head_Real_27": [
-     0.0324,
-     0.01527
+     -0.1019,
+     -0.02011
     ],
     "Head_Real_28": [
-     -0.1293,
-     -0.01909
+     0.0694,
+     0.03663
     ],
     "Head_Real_29": [
-     -0.0005,
-     -0.02058
+     0.0606,
+     0.02498
     ],
     "Head_Real_30": [
-     -0.0486,
-     -0.01805
+     0.0337,
+     0.00984
     ],
     "Head_Real_31": [
-     0.0082,
-     0.00284
+     -0.0118,
+     -0.03342
     ],
     "Head_Real_32": [
-     -0.019,
-     -0.0201
+     -0.0665,
+     -0.0208
     ],
     "Head_Real_33": [
-     -0.0446,
-     -0.01734
+     0.0018,
+     0.01551
     ],
     "Head_Real_34": [
-     0.0081,
-     0.00303
+     -0.0752,
+     -0.02919
     ],
     "Head_Real_35": [
-     0.0429,
-     0.00233
+     0.1635,
+     0.0581
     ],
     "Head_Real_36": [
-     0.0533,
-     0.00895
+     0.0475,
+     0.03892
     ],
     "Head_Real_37": [
-     0.082,
-     0.03866
+     -0.0322,
+     -0.0106
     ],
     "Head_Real_38": [
-     0.1033,
-     0.04111
+     0.0521,
+     0.03129
     ],
     "Head_Real_39": [
-     0.0212,
-     0.01618
+     -0.0097,
+     0.00888
     ],
     "Head_Real_40": [
-     -0.0775,
-     -0.01591
+     -0.0439,
+     -0.03645
     ],
     "Head_Real_41": [
-     0.0164,
-     -0.00617
+     0.0485,
+     -0.01357
     ],
     "Head_Real_42": [
-     -0.0086,
-     -0.00672
+     0.0218,
+     0.01358
     ],
     "Head_Real_43": [
-     0.0016,
-     0.0
+     0.0158,
+     0.04759
     ],
     "Head_Real_44": [
-     0.0283,
-     0.0
+     -0.0099,
+     -0.01592
     ],
     "Head_Real_45": [
-     -0.0286,
-     0.0
+     -0.0341,
+     0.01483
     ],
     "Head_Real_46": [
-     0.0035,
-     0.0
+     -0.064,
+     -0.02013
     ],
     "Head_Real_47": [
-     -0.0129,
-     0.0
+     0.0226,
+     0.01018
     ],
     "Head_Real_48": [
-     -0.0375,
-     0.0
+     0.0449,
+     0.00616
     ],
     "Head_Real_49": [
-     0.0277,
-     0.0
+     -0.0214,
+     -0.01407
     ],
     "Head_Real_50": [
-     0.0173,
-     0.0
+     -0.0952,
+     -0.01989
     ],
     "Head_Real_51": [
-     0.054,
-     0.0
+     0.0043,
+     -0.00481
     ],
     "Head_Real_52": [
-     -0.009,
-     0.0
+     -0.084,
+     -0.0101
+    ],
+    "Head_Real_53": [
+     -0.0228,
+     0.02194
+    ],
+    "Head_Real_54": [
+     -0.0515,
+     -0.01905
+    ],
+    "Head_Real_55": [
+     -0.0149,
+     0.00135
+    ],
+    "Head_Real_56": [
+     0.0729,
+     0.01707
+    ],
+    "Head_Real_57": [
+     0.0311,
+     0.01425
+    ],
+    "Head_Real_58": [
+     -0.0288,
+     -0.01893
+    ],
+    "Head_Real_59": [
+     -0.0451,
+     -0.00962
+    ],
+    "Head_Real_60": [
+     0.0055,
+     0.0218
     ]
    }
   },
@@ -803,264 +897,297 @@
    "id": "features",
    "label": "%%CHAR_AXIS_FEATURES",
    "shares": {
-    "FLAME_Identity_00": -0.1583,
-    "FLAME_Identity_01": 0.2093,
-    "FLAME_Identity_02": -0.3421,
-    "FLAME_Identity_03": 0.1381,
-    "FLAME_Identity_04": 0.1222,
-    "FLAME_Identity_05": 0.1905,
-    "FLAME_Identity_06": 0.1008,
-    "FLAME_Identity_07": 0.29,
-    "FLAME_Identity_08": -0.2508,
-    "FLAME_Identity_09": 0.2339,
-    "FLAME_Identity_10": 0.0842,
-    "FLAME_Identity_11": -0.0436,
-    "FLAME_Identity_12": -0.1641,
-    "FLAME_Identity_13": -0.2464,
-    "FLAME_Identity_14": -0.0619,
-    "FLAME_Identity_15": 0.0998,
-    "FLAME_Identity_16": -0.058,
-    "FLAME_Identity_17": -0.0157,
-    "FLAME_Identity_18": 0.079,
-    "FLAME_Identity_19": -0.0397,
-    "FLAME_Identity_20": 0.1127,
+    "FLAME_Identity_00": -0.1777,
+    "FLAME_Identity_01": 0.1957,
+    "FLAME_Identity_02": -0.3589,
+    "FLAME_Identity_03": 0.1425,
+    "FLAME_Identity_04": 0.1285,
+    "FLAME_Identity_05": 0.1798,
+    "FLAME_Identity_06": 0.1114,
+    "FLAME_Identity_07": 0.2855,
+    "FLAME_Identity_08": -0.2339,
+    "FLAME_Identity_09": 0.2343,
+    "FLAME_Identity_10": 0.0923,
+    "FLAME_Identity_11": -0.0355,
+    "FLAME_Identity_12": -0.1635,
+    "FLAME_Identity_13": -0.245,
+    "FLAME_Identity_14": -0.0615,
+    "FLAME_Identity_15": 0.1041,
+    "FLAME_Identity_16": -0.0575,
+    "FLAME_Identity_17": -0.014,
+    "FLAME_Identity_18": 0.0758,
+    "FLAME_Identity_19": -0.0404,
+    "FLAME_Identity_20": 0.1106,
     "FLAME_Identity_21": 0.0235,
-    "FLAME_Identity_22": -0.0241,
-    "FLAME_Identity_23": -0.0667,
-    "FLAME_Identity_24": 0.1651,
-    "FLAME_Identity_25": 0.0608,
-    "FLAME_Identity_26": 0.0263,
-    "FLAME_Identity_27": 0.0921,
-    "FLAME_Identity_28": 0.1424,
-    "FLAME_Identity_29": -0.0583,
-    "FLAME_Identity_30": -0.1046,
-    "FLAME_Identity_31": -0.0029,
-    "FLAME_Identity_32": 0.0169,
-    "FLAME_Identity_33": -0.0377,
-    "FLAME_Identity_34": -0.0036,
-    "FLAME_Identity_35": -0.0214,
-    "FLAME_Identity_36": 0.0098,
-    "FLAME_Identity_37": 0.0115,
-    "FLAME_Identity_38": 0.0248,
-    "FLAME_Identity_39": -0.0372,
-    "FLAME_Identity_40": -0.0133,
-    "FLAME_Identity_41": -0.0239,
-    "FLAME_Identity_42": 0.0144,
-    "FLAME_Identity_43": 0.0209,
-    "FLAME_Identity_44": 0.0578,
-    "FLAME_Identity_45": 0.0081,
-    "FLAME_Identity_46": -0.0417,
-    "FLAME_Identity_48": -0.023,
-    "FLAME_Identity_49": -0.0056
+    "FLAME_Identity_22": -0.0254,
+    "FLAME_Identity_23": -0.0693,
+    "FLAME_Identity_24": 0.1674,
+    "FLAME_Identity_25": 0.0691,
+    "FLAME_Identity_26": 0.0287,
+    "FLAME_Identity_27": 0.0896,
+    "FLAME_Identity_28": 0.1347,
+    "FLAME_Identity_29": -0.051,
+    "FLAME_Identity_30": -0.0855,
+    "FLAME_Identity_31": 0.0036,
+    "FLAME_Identity_32": 0.0202,
+    "FLAME_Identity_33": -0.0347,
+    "FLAME_Identity_34": -0.0014,
+    "FLAME_Identity_35": -0.0221,
+    "FLAME_Identity_36": 0.0012,
+    "FLAME_Identity_37": 0.0213,
+    "FLAME_Identity_38": 0.0173,
+    "FLAME_Identity_39": -0.043,
+    "FLAME_Identity_40": -0.0062,
+    "FLAME_Identity_41": -0.0265,
+    "FLAME_Identity_42": 0.0136,
+    "FLAME_Identity_43": 0.0217,
+    "FLAME_Identity_44": 0.0646,
+    "FLAME_Identity_45": 0.0053,
+    "FLAME_Identity_46": -0.044,
+    "FLAME_Identity_47": 0.003,
+    "FLAME_Identity_48": -0.0277,
+    "FLAME_Identity_49": -0.0107
    },
    "among_people": {
     "Head_Real_01": [
-     0.1964,
-     0.06492
+     0.1352,
+     -0.0285
     ],
     "Head_Real_02": [
-     0.2264,
-     0.05334
+     0.0912,
+     -0.01208
     ],
     "Head_Real_03": [
-     0.0037,
-     -0.00817
+     -0.0419,
+     -0.05283
     ],
     "Head_Real_04": [
-     -0.038,
-     -0.03398
+     -0.0843,
+     -0.15626
     ],
     "Head_Real_05": [
-     -0.2442,
-     -0.11036
+     -0.1581,
+     -0.08132
     ],
     "Head_Real_06": [
-     -0.06,
-     0.00646
+     0.0713,
+     0.08107
     ],
     "Head_Real_07": [
-     -0.2262,
-     -0.09261
+     0.0635,
+     0.05685
     ],
     "Head_Real_08": [
-     0.3112,
-     0.14104
+     0.1358,
+     0.08904
     ],
     "Head_Real_09": [
-     -0.0748,
-     -0.02027
+     -0.2867,
+     -0.33263
     ],
     "Head_Real_10": [
-     0.3519,
-     0.15071
+     0.0116,
+     -0.00372
     ],
     "Head_Real_11": [
-     -0.1676,
-     -0.06464
+     0.0506,
+     0.02735
     ],
     "Head_Real_12": [
-     -0.077,
-     -0.04212
+     0.1417,
+     0.09678
     ],
     "Head_Real_13": [
-     -0.0851,
-     -0.02812
+     -0.1314,
+     -0.07201
     ],
     "Head_Real_14": [
-     0.2129,
-     0.08921
+     0.0779,
+     0.04114
     ],
     "Head_Real_15": [
-     0.0169,
-     -0.00749
+     -0.2195,
+     -0.09668
     ],
     "Head_Real_16": [
-     0.007,
-     0.02128
+     -0.1891,
+     -0.06059
     ],
     "Head_Real_17": [
-     0.0776,
-     0.04305
+     0.2163,
+     0.09885
     ],
     "Head_Real_18": [
-     -0.021,
-     -0.00508
+     0.0981,
+     0.06557
     ],
     "Head_Real_19": [
-     -0.0791,
-     -0.04498
+     0.0291,
+     -0.00492
     ],
     "Head_Real_20": [
-     0.0213,
-     0.01313
+     -0.063,
+     -0.06817
     ],
     "Head_Real_21": [
-     -0.1234,
-     -0.0698
+     0.0063,
+     -0.0342
     ],
     "Head_Real_22": [
-     -0.0619,
-     -0.04486
+     -0.0906,
+     0.00061
     ],
     "Head_Real_23": [
-     -0.0654,
-     -0.03622
+     0.0415,
+     0.0447
     ],
     "Head_Real_24": [
-     0.0357,
-     0.01668
+     -0.1186,
+     -0.06229
     ],
     "Head_Real_25": [
-     0.0519,
-     0.02351
+     -0.0162,
+     0.01078
     ],
     "Head_Real_26": [
-     -0.0554,
-     -0.03083
+     -0.0127,
+     -0.03791
     ],
     "Head_Real_27": [
-     0.0781,
-     0.00603
+     -0.005,
+     0.00562
     ],
     "Head_Real_28": [
-     -0.0679,
-     -0.02567
+     -0.0411,
+     0.00903
     ],
     "Head_Real_29": [
-     0.0191,
-     -0.02131
+     -0.0671,
+     -0.00737
     ],
     "Head_Real_30": [
-     -0.0278,
-     0.00726
+     -0.009,
+     -0.00974
     ],
     "Head_Real_31": [
-     -0.1076,
-     -0.03578
+     -0.0649,
+     -0.02814
     ],
     "Head_Real_32": [
-     -0.0807,
-     -0.03071
+     -0.049,
+     0.01754
     ],
     "Head_Real_33": [
-     0.0476,
-     0.01421
+     0.0891,
+     0.00667
     ],
     "Head_Real_34": [
-     -0.0789,
-     -0.01148
+     -0.0327,
+     -0.00475
     ],
     "Head_Real_35": [
-     -0.0255,
-     -0.0078
+     -0.0144,
+     -0.03104
     ],
     "Head_Real_36": [
-     -0.0497,
-     -0.01526
+     0.007,
+     -0.00873
     ],
     "Head_Real_37": [
-     -0.0348,
-     -0.00986
+     0.0606,
+     0.00555
     ],
     "Head_Real_38": [
-     -0.0508,
-     -0.01505
+     -0.0072,
+     0.0033
     ],
     "Head_Real_39": [
-     0.0365,
-     -0.00426
+     0.0594,
+     -0.00057
     ],
     "Head_Real_40": [
-     -0.0002,
-     0.00734
+     -0.027,
+     -0.02317
     ],
     "Head_Real_41": [
-     -0.036,
-     -0.01045
+     -0.0681,
+     -0.01321
     ],
     "Head_Real_42": [
-     0.0762,
-     0.01699
+     -0.0705,
+     -0.03381
     ],
     "Head_Real_43": [
-     -0.0264,
-     -0.002
+     -0.0038,
+     -0.01938
     ],
     "Head_Real_44": [
-     -0.0448,
-     -0.01983
+     -0.0466,
+     -0.00116
     ],
     "Head_Real_45": [
-     -0.0769,
-     -0.03344
+     0.0151,
+     0.00728
     ],
     "Head_Real_46": [
-     -0.034,
-     -0.02935
+     0.0099,
+     -0.00169
     ],
     "Head_Real_47": [
-     -0.0192,
-     -0.00343
+     -0.0213,
+     0.00473
     ],
     "Head_Real_48": [
-     -0.0388,
-     -0.00562
+     -0.0239,
+     -0.00115
     ],
     "Head_Real_49": [
-     -0.0118,
-     0.0
+     -0.0174,
+     -0.00745
     ],
     "Head_Real_50": [
-     0.0237,
-     0.0
+     0.0053,
+     -0.01381
     ],
     "Head_Real_51": [
-     0.0094,
-     0.0
+     0.0023,
+     -0.01631
     ],
     "Head_Real_52": [
-     -0.0513,
-     0.0
+     0.0068,
+     -0.00161
+    ],
+    "Head_Real_53": [
+     -0.0165,
+     0.00331
+    ],
+    "Head_Real_54": [
+     0.0221,
+     -0.02167
+    ],
+    "Head_Real_55": [
+     -0.0046,
+     0.00372
+    ],
+    "Head_Real_56": [
+     0.0359,
+     0.00929
+    ],
+    "Head_Real_57": [
+     -0.013,
+     -0.0062
+    ],
+    "Head_Real_58": [
+     -0.0625,
+     -0.02672
+    ],
+    "Head_Real_59": [
+     0.0,
+     0.00868
+    ],
+    "Head_Real_60": [
+     -0.0025,
+     -0.01552
     ]
    }
   },
@@ -1068,263 +1195,294 @@
    "id": "profile",
    "label": "%%CHAR_AXIS_PROFILE",
    "shares": {
-    "FLAME_Identity_00": 0.3225,
-    "FLAME_Identity_01": -0.0961,
-    "FLAME_Identity_02": 0.1107,
-    "FLAME_Identity_03": 0.065,
-    "FLAME_Identity_04": -0.5048,
-    "FLAME_Identity_05": 0.1356,
-    "FLAME_Identity_06": 0.0886,
-    "FLAME_Identity_07": 0.2616,
-    "FLAME_Identity_08": -0.3251,
-    "FLAME_Identity_09": -0.0915,
-    "FLAME_Identity_10": -0.0813,
-    "FLAME_Identity_11": -0.1671,
-    "FLAME_Identity_12": 0.1274,
-    "FLAME_Identity_13": 0.1379,
-    "FLAME_Identity_14": 0.0332,
-    "FLAME_Identity_15": -0.0491,
-    "FLAME_Identity_16": -0.0117,
-    "FLAME_Identity_17": -0.0286,
-    "FLAME_Identity_18": -0.027,
-    "FLAME_Identity_19": -0.0255,
-    "FLAME_Identity_20": 0.0124,
-    "FLAME_Identity_21": 0.0529,
-    "FLAME_Identity_22": 0.0018,
-    "FLAME_Identity_23": -0.0178,
-    "FLAME_Identity_24": -0.0115,
-    "FLAME_Identity_25": -0.1142,
-    "FLAME_Identity_26": 0.0215,
-    "FLAME_Identity_27": -0.0296,
-    "FLAME_Identity_28": -0.0494,
-    "FLAME_Identity_29": 0.0076,
-    "FLAME_Identity_30": 0.053,
-    "FLAME_Identity_31": -0.0045,
-    "FLAME_Identity_32": -0.0164,
-    "FLAME_Identity_34": 0.0031,
-    "FLAME_Identity_35": 0.0163,
-    "FLAME_Identity_36": -0.0065,
-    "FLAME_Identity_37": -0.0126,
-    "FLAME_Identity_38": 0.0124,
-    "FLAME_Identity_39": 0.0103,
-    "FLAME_Identity_40": -0.0114,
-    "FLAME_Identity_41": 0.0201,
-    "FLAME_Identity_42": 0.0178,
-    "FLAME_Identity_43": 0.0051,
-    "FLAME_Identity_44": -0.0053,
-    "FLAME_Identity_45": 0.0128,
-    "FLAME_Identity_46": -0.0129,
-    "FLAME_Identity_47": -0.0065,
-    "FLAME_Identity_48": 0.0125
+    "FLAME_Identity_00": 0.2946,
+    "FLAME_Identity_01": -0.0487,
+    "FLAME_Identity_02": 0.0858,
+    "FLAME_Identity_03": 0.0894,
+    "FLAME_Identity_04": -0.5007,
+    "FLAME_Identity_05": 0.0852,
+    "FLAME_Identity_06": 0.0927,
+    "FLAME_Identity_07": 0.3105,
+    "FLAME_Identity_08": -0.3421,
+    "FLAME_Identity_09": -0.1271,
+    "FLAME_Identity_10": -0.0719,
+    "FLAME_Identity_11": -0.1337,
+    "FLAME_Identity_12": 0.1556,
+    "FLAME_Identity_13": 0.1119,
+    "FLAME_Identity_14": 0.0329,
+    "FLAME_Identity_15": -0.0482,
+    "FLAME_Identity_16": 0.0028,
+    "FLAME_Identity_17": -0.0057,
+    "FLAME_Identity_18": 0.0131,
+    "FLAME_Identity_19": -0.0168,
+    "FLAME_Identity_21": 0.0457,
+    "FLAME_Identity_22": -0.004,
+    "FLAME_Identity_23": -0.0193,
+    "FLAME_Identity_24": -0.0054,
+    "FLAME_Identity_25": -0.1205,
+    "FLAME_Identity_26": 0.0413,
+    "FLAME_Identity_27": -0.0057,
+    "FLAME_Identity_28": -0.0379,
+    "FLAME_Identity_29": 0.0269,
+    "FLAME_Identity_30": 0.0698,
+    "FLAME_Identity_31": -0.003,
+    "FLAME_Identity_32": -0.0142,
+    "FLAME_Identity_33": -0.0092,
+    "FLAME_Identity_34": 0.0259,
+    "FLAME_Identity_35": 0.0288,
+    "FLAME_Identity_36": 0.0013,
+    "FLAME_Identity_38": 0.0243,
+    "FLAME_Identity_39": 0.0114,
+    "FLAME_Identity_40": -0.0013,
+    "FLAME_Identity_41": 0.0281,
+    "FLAME_Identity_42": 0.0092,
+    "FLAME_Identity_43": 0.0082,
+    "FLAME_Identity_44": -0.0049,
+    "FLAME_Identity_45": 0.0146,
+    "FLAME_Identity_46": -0.019,
+    "FLAME_Identity_48": 0.0152,
+    "FLAME_Identity_49": -0.0071
    },
    "among_people": {
     "Head_Real_01": [
-     -0.0915,
-     -0.06454
+     0.1135,
+     0.08102
     ],
     "Head_Real_02": [
-     0.0973,
-     0.04006
+     0.0812,
+     0.03042
     ],
     "Head_Real_03": [
-     -0.1685,
-     -0.02142
+     -0.0126,
+     0.04294
     ],
     "Head_Real_04": [
-     -0.1061,
-     -0.08725
+     0.0045,
+     0.07752
     ],
     "Head_Real_05": [
-     -0.128,
-     -0.0916
+     -0.3095,
+     -0.18102
     ],
     "Head_Real_06": [
-     -0.3825,
-     -0.21543
+     -0.1901,
+     -0.08585
     ],
     "Head_Real_07": [
-     -0.0545,
-     -0.00236
+     0.2516,
+     0.13178
     ],
     "Head_Real_08": [
-     0.1429,
-     -0.00074
+     0.101,
+     0.03877
     ],
     "Head_Real_09": [
-     -0.1231,
-     -0.08115
+     0.0194,
+     0.03752
     ],
     "Head_Real_10": [
-     -0.2013,
-     -0.10547
+     -0.1579,
+     -0.14094
     ],
     "Head_Real_11": [
-     -0.1564,
-     -0.08563
+     -0.1062,
+     -0.05023
     ],
     "Head_Real_12": [
-     -0.0462,
-     0.01839
+     0.2314,
+     0.09522
     ],
     "Head_Real_13": [
-     -0.2179,
-     -0.0814
+     0.0886,
+     0.04137
     ],
     "Head_Real_14": [
-     -0.0868,
-     -0.03538
+     -0.0517,
+     -0.02746
     ],
     "Head_Real_15": [
-     0.0279,
-     0.0124
+     0.1269,
+     0.08302
     ],
     "Head_Real_16": [
-     0.0834,
-     0.06164
+     -0.028,
+     -0.01493
     ],
     "Head_Real_17": [
-     0.0007,
-     -0.02248
+     0.0883,
+     0.04184
     ],
     "Head_Real_18": [
-     -0.2074,
-     -0.10425
+     -0.0267,
+     0.00179
     ],
     "Head_Real_19": [
-     -0.0238,
-     0.01115
+     -0.0247,
+     0.00681
     ],
     "Head_Real_20": [
-     0.1272,
-     0.02365
+     0.142,
+     0.10958
     ],
     "Head_Real_21": [
-     0.083,
-     0.02905
+     0.0365,
+     0.01701
     ],
     "Head_Real_22": [
-     0.2205,
-     0.09025
+     0.023,
+     0.00053
     ],
     "Head_Real_23": [
-     -0.0721,
-     -0.07034
+     0.0164,
+     -0.00504
     ],
     "Head_Real_24": [
-     0.0149,
-     0.03296
+     0.075,
+     0.04966
     ],
     "Head_Real_25": [
-     -0.0468,
-     -0.01454
+     -0.0252,
+     0.00501
     ],
     "Head_Real_26": [
-     0.0932,
-     0.00484
+     -0.0673,
+     -0.04048
     ],
     "Head_Real_27": [
-     0.0147,
-     -0.0095
+     0.0652,
+     0.00808
     ],
     "Head_Real_28": [
-     -0.0134,
-     0.00017
+     -0.224,
+     -0.09689
     ],
     "Head_Real_29": [
-     0.0604,
-     0.02532
+     -0.1047,
+     -0.03928
     ],
     "Head_Real_30": [
-     -0.0585,
-     -0.03518
+     -0.0217,
+     -0.00251
     ],
     "Head_Real_31": [
-     -0.0735,
-     -0.02885
+     -0.0266,
+     -0.00062
     ],
     "Head_Real_32": [
-     -0.0221,
-     0.0056
+     0.0421,
+     0.03833
     ],
     "Head_Real_33": [
-     0.0083,
-     -0.0073
+     -0.0202,
+     -0.00581
     ],
     "Head_Real_34": [
-     -0.0424,
-     -0.01079
+     -0.0307,
+     -0.03754
     ],
     "Head_Real_35": [
-     -0.003,
-     0.01333
+     0.0061,
+     -0.02134
     ],
     "Head_Real_36": [
-     -0.0745,
-     -0.00591
+     0.0142,
+     -0.00872
     ],
     "Head_Real_37": [
-     -0.0195,
-     -0.02228
+     -0.0002,
+     -0.00886
     ],
     "Head_Real_38": [
-     -0.0107,
-     -0.01004
+     -0.0311,
+     -0.02201
     ],
     "Head_Real_39": [
-     -0.083,
-     -0.01306
+     0.0307,
+     0.00787
     ],
     "Head_Real_40": [
-     0.0355,
-     -0.00043
+     -0.0512,
+     -0.0099
     ],
     "Head_Real_41": [
-     0.0291,
-     0.00285
+     0.0257,
+     -0.02057
     ],
     "Head_Real_42": [
-     0.0886,
-     0.0005
+     -0.0386,
+     -0.00735
     ],
     "Head_Real_43": [
-     0.0479,
-     0.00212
+     -0.0271,
+     -0.01779
     ],
     "Head_Real_44": [
-     -0.0205,
-     -0.00419
+     -0.0171,
+     0.00398
     ],
     "Head_Real_45": [
-     -0.0064,
-     -0.01357
+     0.0395,
+     0.03476
     ],
     "Head_Real_46": [
-     0.0263,
-     -0.00356
+     -0.0275,
+     -0.00996
     ],
     "Head_Real_47": [
-     0.0506,
-     0.02925
+     -0.0632,
+     -0.02097
     ],
     "Head_Real_48": [
-     0.0146,
-     0.00914
+     -0.0063,
+     -0.02022
     ],
     "Head_Real_49": [
-     -0.058,
-     0.0
+     -0.0082,
+     0.00183
     ],
     "Head_Real_50": [
-     0.0198,
-     0.0
+     -0.038,
+     -0.00822
     ],
     "Head_Real_51": [
-     -0.0125,
-     0.0
+     -0.0318,
+     -0.0019
     ],
     "Head_Real_52": [
-     0.0332,
-     0.0
+     0.0129,
+     0.01453
+    ],
+    "Head_Real_53": [
+     0.0628,
+     0.03267
+    ],
+    "Head_Real_54": [
+     -0.0304,
+     -0.01326
+    ],
+    "Head_Real_55": [
+     0.0048,
+     0.00021
+    ],
+    "Head_Real_56": [
+     -0.0145,
+     -0.0016
+    ],
+    "Head_Real_57": [
+     -0.0035,
+     0.00521
+    ],
+    "Head_Real_58": [
+     0.0061,
+     0.00026
+    ],
+    "Head_Real_59": [
+     -0.0561,
+     -0.00125
+    ],
+    "Head_Real_60": [
+     -0.0061,
+     0.00145
     ]
    }
   },
@@ -1332,265 +1490,297 @@
    "id": "mouth",
    "label": "%%CHAR_AXIS_MOUTH",
    "shares": {
-    "FLAME_Identity_00": -0.0523,
-    "FLAME_Identity_01": 0.1742,
-    "FLAME_Identity_02": -0.0548,
-    "FLAME_Identity_03": -0.0232,
-    "FLAME_Identity_04": -0.2248,
-    "FLAME_Identity_05": 0.0092,
-    "FLAME_Identity_06": -0.1389,
-    "FLAME_Identity_07": 0.052,
-    "FLAME_Identity_08": 0.2019,
-    "FLAME_Identity_09": -0.005,
-    "FLAME_Identity_10": 0.1215,
-    "FLAME_Identity_11": 0.145,
-    "FLAME_Identity_12": 0.0526,
-    "FLAME_Identity_13": 0.2854,
-    "FLAME_Identity_14": 0.1399,
-    "FLAME_Identity_15": 0.2241,
-    "FLAME_Identity_16": 0.101,
-    "FLAME_Identity_17": 0.0726,
-    "FLAME_Identity_18": 0.2847,
-    "FLAME_Identity_19": -0.048,
-    "FLAME_Identity_20": 0.0499,
-    "FLAME_Identity_21": -0.0425,
-    "FLAME_Identity_22": -0.1168,
-    "FLAME_Identity_23": -0.0763,
-    "FLAME_Identity_24": -0.0686,
-    "FLAME_Identity_25": -0.147,
-    "FLAME_Identity_26": 0.0892,
-    "FLAME_Identity_27": -0.0714,
-    "FLAME_Identity_28": 0.0415,
-    "FLAME_Identity_29": 0.0197,
-    "FLAME_Identity_30": -0.0062,
-    "FLAME_Identity_31": -0.1153,
-    "FLAME_Identity_32": -0.0576,
-    "FLAME_Identity_33": 0.1912,
-    "FLAME_Identity_34": 0.0484,
-    "FLAME_Identity_35": 0.121,
-    "FLAME_Identity_36": -0.0505,
-    "FLAME_Identity_37": 0.1062,
-    "FLAME_Identity_38": -0.0414,
-    "FLAME_Identity_39": -0.0211,
-    "FLAME_Identity_40": 0.096,
-    "FLAME_Identity_41": 0.122,
-    "FLAME_Identity_42": 0.0585,
-    "FLAME_Identity_43": 0.0552,
-    "FLAME_Identity_44": -0.1652,
-    "FLAME_Identity_45": -0.1683,
-    "FLAME_Identity_46": 0.0935,
-    "FLAME_Identity_47": -0.0368,
-    "FLAME_Identity_48": -0.0216,
-    "FLAME_Identity_49": -0.0872
+    "FLAME_Identity_00": -0.071,
+    "FLAME_Identity_01": 0.1872,
+    "FLAME_Identity_02": -0.0491,
+    "FLAME_Identity_03": -0.0108,
+    "FLAME_Identity_04": -0.2027,
+    "FLAME_Identity_05": 0.0107,
+    "FLAME_Identity_06": -0.1252,
+    "FLAME_Identity_07": 0.0422,
+    "FLAME_Identity_08": 0.2372,
+    "FLAME_Identity_09": -0.0032,
+    "FLAME_Identity_10": 0.1294,
+    "FLAME_Identity_11": 0.122,
+    "FLAME_Identity_12": 0.0752,
+    "FLAME_Identity_13": 0.2838,
+    "FLAME_Identity_14": 0.124,
+    "FLAME_Identity_15": 0.208,
+    "FLAME_Identity_16": 0.087,
+    "FLAME_Identity_17": 0.0708,
+    "FLAME_Identity_18": 0.283,
+    "FLAME_Identity_19": -0.0343,
+    "FLAME_Identity_20": 0.0386,
+    "FLAME_Identity_21": -0.0677,
+    "FLAME_Identity_22": -0.109,
+    "FLAME_Identity_23": -0.0837,
+    "FLAME_Identity_24": -0.0622,
+    "FLAME_Identity_25": -0.154,
+    "FLAME_Identity_26": 0.1073,
+    "FLAME_Identity_27": -0.0643,
+    "FLAME_Identity_28": 0.0426,
+    "FLAME_Identity_29": 0.0091,
+    "FLAME_Identity_30": 0.0045,
+    "FLAME_Identity_31": -0.1129,
+    "FLAME_Identity_32": -0.0704,
+    "FLAME_Identity_33": 0.1979,
+    "FLAME_Identity_34": 0.055,
+    "FLAME_Identity_35": 0.1187,
+    "FLAME_Identity_36": -0.0653,
+    "FLAME_Identity_37": 0.1228,
+    "FLAME_Identity_38": -0.0413,
+    "FLAME_Identity_39": -0.028,
+    "FLAME_Identity_40": 0.0988,
+    "FLAME_Identity_41": 0.118,
+    "FLAME_Identity_42": 0.0662,
+    "FLAME_Identity_43": 0.0494,
+    "FLAME_Identity_44": -0.159,
+    "FLAME_Identity_45": -0.17,
+    "FLAME_Identity_46": 0.0957,
+    "FLAME_Identity_47": -0.039,
+    "FLAME_Identity_48": -0.0276,
+    "FLAME_Identity_49": -0.0666
    },
    "among_people": {
     "Head_Real_01": [
-     -0.1871,
-     -0.13707
+     -0.1169,
+     0.14115
     ],
     "Head_Real_02": [
-     -0.0669,
-     0.0776
+     -0.1853,
+     -0.17146
     ],
     "Head_Real_03": [
-     -0.0405,
-     0.06968
+     0.0243,
+     0.02785
     ],
     "Head_Real_04": [
-     0.2389,
-     0.00699
+     0.1558,
+     0.03849
     ],
     "Head_Real_05": [
-     -0.1444,
-     -0.07165
+     0.063,
+     0.01654
     ],
     "Head_Real_06": [
-     0.1182,
-     0.04047
+     0.1684,
+     0.07502
     ],
     "Head_Real_07": [
-     0.0693,
-     0.08578
+     -0.0095,
+     0.03868
     ],
     "Head_Real_08": [
-     -0.1137,
-     -0.08512
+     -0.097,
+     -0.13021
     ],
     "Head_Real_09": [
-     0.0557,
-     0.04382
+     0.0441,
+     0.04529
     ],
     "Head_Real_10": [
-     0.1262,
-     0.08473
+     0.1621,
+     0.20553
     ],
     "Head_Real_11": [
-     -0.0748,
-     -0.06513
+     -0.0011,
+     -0.00446
     ],
     "Head_Real_12": [
-     0.1027,
-     0.07086
+     0.0456,
+     0.03254
     ],
     "Head_Real_13": [
-     0.0513,
-     0.02538
+     -0.0975,
+     -0.06071
     ],
     "Head_Real_14": [
-     0.0058,
-     -0.00169
+     -0.0512,
+     -0.07451
     ],
     "Head_Real_15": [
-     -0.085,
-     -0.05833
+     -0.0264,
+     -0.01237
     ],
     "Head_Real_16": [
-     0.0433,
-     0.03118
+     0.0829,
+     0.05059
     ],
     "Head_Real_17": [
-     0.005,
-     -0.03031
+     0.0605,
+     0.02977
     ],
     "Head_Real_18": [
-     0.0475,
-     0.03521
+     -0.0169,
+     -0.0034
     ],
     "Head_Real_19": [
-     0.1507,
-     0.05605
+     0.1701,
+     0.07206
     ],
     "Head_Real_20": [
-     0.0755,
-     0.04267
+     0.0501,
+     0.02674
     ],
     "Head_Real_21": [
-     0.0333,
-     0.01877
+     -0.0494,
+     -0.08441
     ],
     "Head_Real_22": [
-     -0.0599,
-     -0.02585
+     0.1168,
+     0.09138
     ],
     "Head_Real_23": [
-     -0.0904,
-     -0.04498
+     -0.0545,
+     -0.07286
     ],
     "Head_Real_24": [
-     0.0468,
-     0.01656
+     -0.0938,
+     -0.07416
     ],
     "Head_Real_25": [
-     0.024,
-     -0.00078
+     -0.1642,
+     -0.18909
     ],
     "Head_Real_26": [
-     0.1467,
-     0.09173
+     0.0305,
+     0.03608
     ],
     "Head_Real_27": [
-     0.0658,
-     0.03961
+     0.0896,
+     0.02835
     ],
     "Head_Real_28": [
-     0.0249,
-     -0.00406
+     -0.0134,
+     -0.00695
     ],
     "Head_Real_29": [
-     -0.1131,
-     -0.03401
+     -0.1039,
+     -0.05419
     ],
     "Head_Real_30": [
-     -0.2756,
-     -0.15986
+     0.172,
+     0.09055
     ],
     "Head_Real_31": [
-     -0.0987,
-     -0.04267
+     -0.0145,
+     0.01534
     ],
     "Head_Real_32": [
-     -0.0018,
-     0.01349
+     0.1766,
+     0.1051
     ],
     "Head_Real_33": [
-     0.087,
-     0.06122
+     -0.0896,
+     -0.05611
     ],
     "Head_Real_34": [
-     0.1121,
-     0.05633
+     -0.0095,
+     -0.02088
     ],
     "Head_Real_35": [
-     -0.0033,
-     -0.00921
+     -0.0661,
+     -0.03341
     ],
     "Head_Real_36": [
-     0.0647,
-     0.02486
+     -0.1015,
+     -0.02763
     ],
     "Head_Real_37": [
-     -0.1396,
-     -0.07504
+     0.1171,
+     0.05715
     ],
     "Head_Real_38": [
-     -0.1017,
-     -0.0542
+     -0.0706,
+     -0.02066
     ],
     "Head_Real_39": [
-     -0.0582,
-     -0.03773
+     -0.0671,
+     -0.03887
     ],
     "Head_Real_40": [
-     0.0663,
-     0.03266
+     0.0745,
+     0.03022
     ],
     "Head_Real_41": [
-     0.0757,
-     0.03961
+     0.0094,
+     0.01098
     ],
     "Head_Real_42": [
-     -0.0653,
-     -0.03885
+     0.0059,
+     -0.00901
     ],
     "Head_Real_43": [
-     0.0177,
-     0.0
+     0.0443,
+     0.00698
     ],
     "Head_Real_44": [
-     -0.0096,
-     0.0
+     -0.0426,
+     -0.00603
     ],
     "Head_Real_45": [
-     0.0296,
-     0.0
+     -0.0756,
+     -0.05751
     ],
     "Head_Real_46": [
-     -0.0663,
-     0.0
+     0.0061,
+     -0.01386
     ],
     "Head_Real_47": [
-     -0.0163,
-     0.0
+     -0.0772,
+     -0.02908
     ],
     "Head_Real_48": [
-     -0.0588,
-     0.0
+     0.0,
+     0.01748
     ],
     "Head_Real_49": [
-     0.1308,
-     0.06665
+     -0.0412,
+     -0.00894
     ],
     "Head_Real_50": [
-     0.2242,
-     0.11466
+     0.0446,
+     0.00852
     ],
     "Head_Real_51": [
-     0.1218,
-     0.03734
+     0.0261,
+     0.01268
     ],
     "Head_Real_52": [
-     -0.0441,
-     -0.01568
+     -0.0068,
+     -0.02499
+    ],
+    "Head_Real_53": [
+     0.0395,
+     0.01849
+    ],
+    "Head_Real_54": [
+     0.0049,
+     0.01409
+    ],
+    "Head_Real_55": [
+     0.0281,
+     0.02414
+    ],
+    "Head_Real_56": [
+     -0.0061,
+     0.01596
+    ],
+    "Head_Real_57": [
+     0.0503,
+     0.01664
+    ],
+    "Head_Real_58": [
+     -0.0632,
+     -0.0155
+    ],
+    "Head_Real_59": [
+     0.0449,
+     0.0119
+    ],
+    "Head_Real_60": [
+     0.0805,
+     0.0019
     ]
    }
   },
@@ -1598,264 +1788,297 @@
    "id": "nose",
    "label": "%%CHAR_AXIS_NOSE",
    "shares": {
-    "FLAME_Identity_00": 0.2299,
-    "FLAME_Identity_01": -0.0437,
-    "FLAME_Identity_02": 0.1473,
-    "FLAME_Identity_03": 0.0104,
-    "FLAME_Identity_04": -0.4554,
-    "FLAME_Identity_05": 0.1115,
-    "FLAME_Identity_06": 0.1238,
-    "FLAME_Identity_07": 0.3087,
-    "FLAME_Identity_08": -0.3176,
-    "FLAME_Identity_09": -0.1086,
-    "FLAME_Identity_10": -0.1459,
-    "FLAME_Identity_11": -0.2114,
-    "FLAME_Identity_12": 0.1575,
-    "FLAME_Identity_13": 0.0761,
-    "FLAME_Identity_14": 0.0223,
-    "FLAME_Identity_15": -0.0768,
-    "FLAME_Identity_16": -0.0967,
-    "FLAME_Identity_17": -0.0765,
-    "FLAME_Identity_18": -0.0965,
-    "FLAME_Identity_19": 0.0406,
-    "FLAME_Identity_20": 0.021,
-    "FLAME_Identity_21": 0.0158,
-    "FLAME_Identity_23": 0.0438,
-    "FLAME_Identity_24": -0.0122,
-    "FLAME_Identity_25": -0.0524,
-    "FLAME_Identity_26": 0.0144,
-    "FLAME_Identity_27": -0.0298,
-    "FLAME_Identity_28": -0.0614,
-    "FLAME_Identity_29": -0.0379,
-    "FLAME_Identity_30": 0.0403,
-    "FLAME_Identity_31": -0.0138,
-    "FLAME_Identity_32": -0.0449,
-    "FLAME_Identity_33": 0.0307,
-    "FLAME_Identity_34": 0.0317,
-    "FLAME_Identity_35": -0.0261,
-    "FLAME_Identity_36": -0.0231,
-    "FLAME_Identity_37": 0.0404,
-    "FLAME_Identity_38": -0.02,
-    "FLAME_Identity_39": 0.0413,
-    "FLAME_Identity_40": 0.0524,
-    "FLAME_Identity_41": 0.0706,
-    "FLAME_Identity_42": 0.0464,
-    "FLAME_Identity_43": -0.0786,
-    "FLAME_Identity_44": 0.0033,
-    "FLAME_Identity_45": 0.0394,
-    "FLAME_Identity_46": -0.0379,
-    "FLAME_Identity_47": -0.0419,
-    "FLAME_Identity_48": 0.0383,
-    "FLAME_Identity_49": -0.0275
+    "FLAME_Identity_00": 0.1955,
+    "FLAME_Identity_01": 0.0032,
+    "FLAME_Identity_02": 0.132,
+    "FLAME_Identity_03": 0.0241,
+    "FLAME_Identity_04": -0.4375,
+    "FLAME_Identity_05": 0.0684,
+    "FLAME_Identity_06": 0.1211,
+    "FLAME_Identity_07": 0.3543,
+    "FLAME_Identity_08": -0.3279,
+    "FLAME_Identity_09": -0.1425,
+    "FLAME_Identity_10": -0.1458,
+    "FLAME_Identity_11": -0.1882,
+    "FLAME_Identity_12": 0.1786,
+    "FLAME_Identity_13": 0.0462,
+    "FLAME_Identity_14": 0.0204,
+    "FLAME_Identity_15": -0.0784,
+    "FLAME_Identity_16": -0.0879,
+    "FLAME_Identity_17": -0.0617,
+    "FLAME_Identity_18": -0.0721,
+    "FLAME_Identity_19": 0.0531,
+    "FLAME_Identity_20": 0.0097,
+    "FLAME_Identity_21": 0.0063,
+    "FLAME_Identity_22": -0.0043,
+    "FLAME_Identity_23": 0.051,
+    "FLAME_Identity_24": -0.0069,
+    "FLAME_Identity_25": -0.0505,
+    "FLAME_Identity_26": 0.0301,
+    "FLAME_Identity_27": -0.0074,
+    "FLAME_Identity_28": -0.0556,
+    "FLAME_Identity_29": -0.0278,
+    "FLAME_Identity_30": 0.0506,
+    "FLAME_Identity_31": -0.0151,
+    "FLAME_Identity_32": -0.0465,
+    "FLAME_Identity_33": 0.0279,
+    "FLAME_Identity_34": 0.0534,
+    "FLAME_Identity_35": -0.0205,
+    "FLAME_Identity_36": -0.0174,
+    "FLAME_Identity_37": 0.0579,
+    "FLAME_Identity_38": -0.0167,
+    "FLAME_Identity_39": 0.0468,
+    "FLAME_Identity_40": 0.0697,
+    "FLAME_Identity_41": 0.0889,
+    "FLAME_Identity_42": 0.0439,
+    "FLAME_Identity_43": -0.0889,
+    "FLAME_Identity_44": 0.0034,
+    "FLAME_Identity_45": 0.0448,
+    "FLAME_Identity_46": -0.0472,
+    "FLAME_Identity_47": -0.0394,
+    "FLAME_Identity_48": 0.0451,
+    "FLAME_Identity_49": -0.0383
    },
    "among_people": {
     "Head_Real_01": [
-     -0.2415,
-     -0.19797
+     0.0268,
+     0.10249
     ],
     "Head_Real_02": [
-     0.1412,
-     0.09725
+     -0.0931,
+     -0.17442
     ],
     "Head_Real_03": [
-     -0.1959,
-     0.02689
+     0.1219,
+     0.11907
     ],
     "Head_Real_04": [
-     -0.0718,
-     -0.12504
+     0.0435,
+     -0.01456
     ],
     "Head_Real_05": [
-     -0.1942,
-     -0.12201
+     -0.2436,
+     -0.19062
     ],
     "Head_Real_06": [
-     -0.1631,
-     -0.07773
+     -0.0336,
+     0.03794
     ],
     "Head_Real_07": [
-     0.0732,
-     0.06823
+     0.2481,
+     0.13591
     ],
     "Head_Real_08": [
-     0.1787,
-     0.01793
+     0.0217,
+     -0.01297
     ],
     "Head_Real_09": [
-     -0.1782,
-     -0.11895
+     0.018,
+     0.00285
     ],
     "Head_Real_10": [
-     -0.2469,
-     -0.09834
+     -0.1362,
+     -0.18802
     ],
     "Head_Real_11": [
-     -0.0445,
-     -0.07628
+     -0.079,
+     -0.03749
     ],
     "Head_Real_12": [
-     -0.011,
-     0.00825
+     0.0901,
+     0.04429
     ],
     "Head_Real_13": [
-     -0.0773,
-     -0.02568
+     0.0102,
+     0.01892
     ],
     "Head_Real_14": [
-     0.0016,
-     0.01136
+     0.0424,
+     -0.02241
     ],
     "Head_Real_15": [
-     -0.0256,
-     -0.00561
+     0.1433,
+     0.10477
     ],
     "Head_Real_16": [
-     -0.0063,
-     0.04899
+     0.0163,
+     0.01127
     ],
     "Head_Real_17": [
-     -0.0017,
-     -0.0207
+     0.0253,
+     0.02328
     ],
     "Head_Real_18": [
-     -0.1752,
-     -0.0866
+     0.0212,
+     0.03238
     ],
     "Head_Real_19": [
-     0.0697,
-     0.01416
+     0.0019,
+     -0.00954
     ],
     "Head_Real_20": [
-     0.1989,
-     0.07475
+     0.2217,
+     0.1593
     ],
     "Head_Real_21": [
-     0.0961,
-     0.05705
+     0.0149,
+     -0.02932
     ],
     "Head_Real_22": [
-     0.2418,
-     0.10173
+     0.0782,
+     0.02406
     ],
     "Head_Real_23": [
-     -0.0958,
-     -0.06084
+     0.0396,
+     0.01183
     ],
     "Head_Real_24": [
-     0.0896,
-     0.05407
+     0.0977,
+     0.05576
     ],
     "Head_Real_25": [
-     -0.0438,
-     -0.0208
+     0.0022,
+     -0.02363
     ],
     "Head_Real_26": [
-     0.0866,
-     0.03677
+     -0.1017,
+     -0.0888
     ],
     "Head_Real_27": [
-     -0.0474,
-     -0.03755
+     0.0851,
+     0.00938
     ],
     "Head_Real_28": [
-     -0.0137,
-     -0.03146
+     -0.2131,
+     -0.0652
     ],
     "Head_Real_29": [
-     0.0696,
-     0.00873
+     -0.0704,
+     -0.00581
     ],
     "Head_Real_30": [
-     -0.03,
-     -0.02285
+     -0.0318,
+     -0.00932
     ],
     "Head_Real_31": [
-     -0.0547,
-     -0.01582
+     -0.0057,
+     0.0104
     ],
     "Head_Real_32": [
-     -0.0639,
-     -0.001
+     -0.0103,
+     0.0138
     ],
     "Head_Real_33": [
-     -0.0207,
-     -0.01071
+     -0.069,
+     -0.03136
     ],
     "Head_Real_34": [
-     -0.0229,
-     -0.00619
+     -0.0218,
+     -0.03483
     ],
     "Head_Real_35": [
-     0.0374,
-     0.03051
+     -0.0112,
+     -0.04634
     ],
     "Head_Real_36": [
-     -0.0466,
-     0.00182
+     -0.0763,
+     -0.01719
     ],
     "Head_Real_37": [
-     -0.0852,
-     -0.03747
+     -0.0359,
+     -0.03669
     ],
     "Head_Real_38": [
-     -0.0194,
-     -0.0015
+     -0.0398,
+     -0.0367
     ],
     "Head_Real_39": [
-     -0.059,
-     0.00894
+     -0.0202,
+     -0.01222
     ],
     "Head_Real_40": [
-     0.0238,
-     0.00721
+     -0.0745,
+     -0.02046
     ],
     "Head_Real_41": [
-     -0.0688,
-     -0.02781
+     0.0211,
+     -0.0295
     ],
     "Head_Real_42": [
-     0.1235,
-     0.0033
+     -0.0875,
+     -0.0149
     ],
     "Head_Real_43": [
-     0.0447,
-     0.00255
+     -0.013,
+     -0.0062
     ],
     "Head_Real_44": [
-     0.0098,
-     -0.00503
+     -0.068,
+     -0.01276
     ],
     "Head_Real_45": [
-     -0.0356,
-     -0.01627
+     0.0545,
+     0.04043
     ],
     "Head_Real_46": [
-     0.0077,
-     -0.00426
+     -0.0165,
+     -0.0318
     ],
     "Head_Real_47": [
-     0.0539,
-     0.03507
+     -0.1078,
+     -0.04656
     ],
     "Head_Real_48": [
-     0.0085,
-     0.01096
+     -0.0472,
+     -0.0189
     ],
     "Head_Real_49": [
-     -0.0357,
-     0.00012
+     -0.0295,
+     0.00734
     ],
     "Head_Real_50": [
-     0.027,
-     0.0
+     -0.0201,
+     0.0205
     ],
     "Head_Real_51": [
-     -0.0504,
-     0.0
+     -0.0219,
+     -0.01487
     ],
     "Head_Real_52": [
-     0.0531,
-     0.0
+     0.0548,
+     0.02528
+    ],
+    "Head_Real_53": [
+     0.0526,
+     0.04572
+    ],
+    "Head_Real_54": [
+     -0.0181,
+     -0.00406
+    ],
+    "Head_Real_55": [
+     0.0066,
+     -0.00972
+    ],
+    "Head_Real_56": [
+     -0.0036,
+     0.00702
+    ],
+    "Head_Real_57": [
+     0.0014,
+     -0.00186
+    ],
+    "Head_Real_58": [
+     0.0116,
+     0.00732
+    ],
+    "Head_Real_59": [
+     -0.0326,
+     0.00503
+    ],
+    "Head_Real_60": [
+     0.0377,
+     0.01147
     ]
    }
   },
@@ -1863,262 +2086,297 @@
    "id": "eyes",
    "label": "%%CHAR_AXIS_EYES",
    "shares": {
-    "FLAME_Identity_00": -0.4517,
-    "FLAME_Identity_01": 0.1533,
-    "FLAME_Identity_02": 0.0191,
-    "FLAME_Identity_03": 0.0648,
-    "FLAME_Identity_04": -0.1467,
-    "FLAME_Identity_05": 0.1687,
-    "FLAME_Identity_06": 0.0942,
-    "FLAME_Identity_07": 0.371,
-    "FLAME_Identity_08": -0.2723,
-    "FLAME_Identity_09": 0.0794,
-    "FLAME_Identity_10": 0.0422,
-    "FLAME_Identity_11": -0.191,
-    "FLAME_Identity_12": 0.1245,
-    "FLAME_Identity_13": 0.2226,
-    "FLAME_Identity_14": 0.0177,
-    "FLAME_Identity_15": 0.0597,
-    "FLAME_Identity_16": -0.1,
-    "FLAME_Identity_17": -0.0918,
-    "FLAME_Identity_18": -0.0523,
-    "FLAME_Identity_20": -0.0383,
-    "FLAME_Identity_21": 0.1134,
-    "FLAME_Identity_22": 0.1037,
-    "FLAME_Identity_23": 0.0144,
-    "FLAME_Identity_24": 0.0459,
-    "FLAME_Identity_25": 0.0531,
-    "FLAME_Identity_26": 0.0375,
-    "FLAME_Identity_27": 0.0099,
-    "FLAME_Identity_28": -0.0036,
-    "FLAME_Identity_29": -0.0208,
-    "FLAME_Identity_30": -0.0338,
-    "FLAME_Identity_31": 0.0217,
-    "FLAME_Identity_33": -0.0157,
-    "FLAME_Identity_34": 0.0485,
-    "FLAME_Identity_35": 0.0088,
-    "FLAME_Identity_36": -0.0129,
-    "FLAME_Identity_37": 0.0361,
-    "FLAME_Identity_38": 0.008,
-    "FLAME_Identity_39": -0.0374,
-    "FLAME_Identity_41": 0.0028,
-    "FLAME_Identity_42": 0.0543,
-    "FLAME_Identity_43": 0.0423,
-    "FLAME_Identity_44": 0.0577,
-    "FLAME_Identity_45": -0.0322,
-    "FLAME_Identity_46": 0.0594,
-    "FLAME_Identity_47": 0.0589,
-    "FLAME_Identity_48": 0.0043,
-    "FLAME_Identity_49": -0.0392
+    "FLAME_Identity_00": -0.3321,
+    "FLAME_Identity_01": 0.2864,
+    "FLAME_Identity_02": 0.0822,
+    "FLAME_Identity_03": 0.0868,
+    "FLAME_Identity_04": -0.0944,
+    "FLAME_Identity_05": 0.2181,
+    "FLAME_Identity_06": -0.0718,
+    "FLAME_Identity_07": 0.4612,
+    "FLAME_Identity_08": -0.2675,
+    "FLAME_Identity_09": 0.0024,
+    "FLAME_Identity_10": 0.0228,
+    "FLAME_Identity_11": -0.1026,
+    "FLAME_Identity_12": 0.1163,
+    "FLAME_Identity_13": 0.1153,
+    "FLAME_Identity_14": -0.0141,
+    "FLAME_Identity_15": 0.0728,
+    "FLAME_Identity_16": -0.004,
+    "FLAME_Identity_17": -0.0178,
+    "FLAME_Identity_18": -0.0988,
+    "FLAME_Identity_19": -0.0312,
+    "FLAME_Identity_20": -0.0721,
+    "FLAME_Identity_21": 0.0203,
+    "FLAME_Identity_22": 0.0509,
+    "FLAME_Identity_23": -0.0335,
+    "FLAME_Identity_24": 0.0615,
+    "FLAME_Identity_25": 0.0597,
+    "FLAME_Identity_26": 0.0724,
+    "FLAME_Identity_27": -0.024,
+    "FLAME_Identity_28": 0.0496,
+    "FLAME_Identity_29": 0.0069,
+    "FLAME_Identity_30": 0.0206,
+    "FLAME_Identity_31": 0.0028,
+    "FLAME_Identity_32": 0.0703,
+    "FLAME_Identity_33": -0.0728,
+    "FLAME_Identity_34": 0.1034,
+    "FLAME_Identity_35": 0.0081,
+    "FLAME_Identity_36": 0.0131,
+    "FLAME_Identity_37": -0.0214,
+    "FLAME_Identity_38": -0.0193,
+    "FLAME_Identity_39": 0.0153,
+    "FLAME_Identity_40": 0.0071,
+    "FLAME_Identity_41": -0.0727,
+    "FLAME_Identity_42": 0.0378,
+    "FLAME_Identity_43": 0.0324,
+    "FLAME_Identity_44": 0.0798,
+    "FLAME_Identity_45": -0.1043,
+    "FLAME_Identity_46": 0.0865,
+    "FLAME_Identity_47": 0.0236,
+    "FLAME_Identity_48": 0.0604,
+    "FLAME_Identity_49": -0.0564
    },
    "among_people": {
     "Head_Real_01": [
-     -0.2491,
-     -0.17709
+     -0.0645,
+     -0.01569
     ],
     "Head_Real_02": [
-     -0.1653,
-     -0.04671
+     -0.2129,
+     -0.2045
     ],
     "Head_Real_03": [
-     0.0795,
-     0.08348
+     0.0072,
+     -0.06903
     ],
     "Head_Real_04": [
-     0.1008,
-     -0.1182
+     0.0556,
+     -0.13317
     ],
     "Head_Real_05": [
-     -0.1567,
-     -0.08273
+     -0.0565,
+     -0.07884
     ],
     "Head_Real_06": [
-     -0.1701,
-     -0.09277
+     -0.1439,
+     -0.15632
     ],
     "Head_Real_07": [
-     0.051,
-     0.0086
+     -0.0135,
+     0.03694
     ],
     "Head_Real_08": [
-     0.1961,
-     0.02908
+     0.0979,
+     -0.04344
     ],
     "Head_Real_09": [
-     0.1244,
-     0.00413
+     0.0116,
+     0.0266
     ],
     "Head_Real_10": [
-     0.0635,
-     0.07114
+     0.0717,
+     0.08349
     ],
     "Head_Real_11": [
-     -0.0321,
-     -0.06821
+     0.0085,
+     -0.05841
     ],
     "Head_Real_12": [
-     0.0173,
-     0.00449
+     0.0262,
+     -0.10547
     ],
     "Head_Real_13": [
-     -0.0155,
-     0.00824
+     -0.0387,
+     -0.03609
     ],
     "Head_Real_14": [
-     0.0783,
-     0.06216
+     0.0808,
+     0.04391
     ],
     "Head_Real_15": [
-     -0.0249,
-     -0.03374
+     -0.1044,
+     -0.03996
     ],
     "Head_Real_16": [
-     0.0169,
-     0.06138
+     -0.0614,
+     -0.11421
     ],
     "Head_Real_17": [
-     -0.0247,
-     -0.07673
+     0.1681,
+     0.09564
     ],
     "Head_Real_18": [
-     -0.092,
-     -0.02266
+     -0.0113,
+     -0.06288
     ],
     "Head_Real_19": [
-     0.0854,
-     0.05366
+     0.0395,
+     0.11088
     ],
     "Head_Real_20": [
-     -0.1216,
-     -0.08408
+     0.0598,
+     0.0774
     ],
     "Head_Real_21": [
-     -0.064,
-     -0.0441
+     -0.0058,
+     -0.01569
     ],
     "Head_Real_22": [
-     0.1249,
-     0.10503
+     -0.0845,
+     -0.06335
     ],
     "Head_Real_23": [
-     0.0067,
-     -0.01989
+     0.043,
+     -0.01093
     ],
     "Head_Real_24": [
-     0.0643,
-     0.05485
+     0.0084,
+     -0.00367
     ],
     "Head_Real_25": [
-     0.1381,
-     0.07863
+     -0.0102,
+     -0.06565
     ],
     "Head_Real_26": [
-     -0.122,
-     -0.0878
+     -0.008,
+     -0.08139
     ],
     "Head_Real_27": [
-     -0.0466,
-     -0.03225
+     -0.097,
+     -0.1583
     ],
     "Head_Real_28": [
-     -0.0464,
-     0.00348
+     -0.058,
+     -0.0454
     ],
     "Head_Real_29": [
-     -0.0544,
-     -0.00036
+     0.1809,
+     0.11607
     ],
     "Head_Real_30": [
-     0.0932,
-     0.04163
+     0.0247,
+     0.03129
     ],
     "Head_Real_31": [
-     -0.03,
-     -0.00629
+     -0.0379,
+     -0.00971
     ],
     "Head_Real_32": [
-     -0.0631,
-     0.00514
+     -0.0319,
+     -0.05245
     ],
     "Head_Real_33": [
-     0.0306,
-     0.00856
+     -0.0142,
+     0.01414
     ],
     "Head_Real_34": [
-     0.0239,
-     0.01894
+     -0.1075,
+     -0.14982
     ],
     "Head_Real_35": [
-     0.0382,
-     0.04317
+     -0.1025,
+     -0.08172
     ],
     "Head_Real_36": [
-     0.0568,
-     0.05342
+     0.1465,
+     0.05684
     ],
     "Head_Real_37": [
-     -0.0108,
-     0.0034
+     0.0051,
+     -0.00291
     ],
     "Head_Real_38": [
-     -0.0559,
-     -0.01371
+     0.1067,
+     0.04893
     ],
     "Head_Real_39": [
-     -0.0959,
-     -0.037
+     -0.0775,
+     -0.02073
     ],
     "Head_Real_40": [
-     0.0129,
-     -0.0198
+     -0.0493,
+     -0.03906
     ],
     "Head_Real_41": [
-     -0.0499,
-     -0.0026
+     -0.0112,
+     -0.01353
     ],
     "Head_Real_42": [
-     0.0934,
-     0.03471
+     0.0813,
+     0.05943
     ],
     "Head_Real_43": [
-     -0.1389,
-     -0.07782
+     0.105,
+     0.10786
     ],
     "Head_Real_44": [
-     -0.3223,
-     -0.18018
+     0.0705,
+     -0.01378
     ],
     "Head_Real_45": [
-     0.0014,
-     0.00555
+     0.0099,
+     -0.02168
     ],
     "Head_Real_46": [
-     -0.0812,
-     -0.0499
+     0.224,
+     0.10453
     ],
     "Head_Real_47": [
-     0.0994,
-     0.04091
+     -0.0105,
+     -0.0266
     ],
     "Head_Real_48": [
-     -0.0368,
-     -0.00138
+     0.1051,
+     0.04926
     ],
     "Head_Real_49": [
-     -0.1184,
-     0.0
+     0.0758,
+     0.02067
     ],
     "Head_Real_50": [
-     0.0336,
-     0.0
+     -0.015,
+     0.01077
     ],
     "Head_Real_51": [
-     0.0038,
-     0.0
+     0.0549,
+     0.0383
     ],
     "Head_Real_52": [
-     -0.0032,
-     0.0
+     0.0722,
+     0.00342
+    ],
+    "Head_Real_53": [
+     0.0594,
+     0.04775
+    ],
+    "Head_Real_54": [
+     -0.0751,
+     -0.03726
+    ],
+    "Head_Real_55": [
+     0.03,
+     0.00138
+    ],
+    "Head_Real_56": [
+     0.0895,
+     0.03359
+    ],
+    "Head_Real_57": [
+     0.0178,
+     0.01671
+    ],
+    "Head_Real_58": [
+     0.0031,
+     0.01096
+    ],
+    "Head_Real_59": [
+     -0.0127,
+     -0.00656
+    ],
+    "Head_Real_60": [
+     -0.0182,
+     0.00039
     ]
    }
   }

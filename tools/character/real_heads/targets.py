@@ -65,7 +65,7 @@ def left_over(people, left):
     anchors, out = lay.read_anchors(), []
     for u in directions(people, alike, ALIKE) + directions(people, np.array(own), LOPSIDED):
         u = u * (1 - face.still)[:, None]
-        out.append(face.seal(face.on_eyes(face.rest, u, 9.0, shift=face.eye_shift(u, people.told)), anchors))
+        out.append(face.seal(face.on_eyes(face.rest, u, 9.0, shift=face.eye_shift(u)), anchors))
     return np.array(out)
 
 

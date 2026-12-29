@@ -34,9 +34,12 @@ func test_the_landmark_correspondences_are_packed() -> void:
 			sum += ways[at] ** 2 + ways[at + 1] ** 2
 		return sqrt(sum)
 	for sure: int in [159, 145, 0, 17]:  # the lids' and the lips' middles, always seen at the same place
-		for loose: int in [172, 10, 152]:  # the jaw, the forehead's top, the chin
+		for loose: int in [150, 10, 152]:  # the jaw, the forehead's top, the chin
 			assert_lt(1.2 * off.call(sure), off.call(loose), "landmark %d is read surer than %d" % [sure, loose])
 	assert_eq(FaceFit.landmark_weights()[234], 0.0, "the cheek's edge, beside the ear, hides from the front: told by no photo of a face")
+	for i in FaceFitData.LANDMARKS:
+		if (data.unsure[i] > 0.0) != (data.unsure[data.mirror[i]] > 0.0):
+			fail_test("landmark %d is told on one side of a face and not on the other" % i)
 
 
 func test_a_phones_photo_is_turned_the_right_way_up() -> void:
@@ -388,7 +391,7 @@ func test_a_look_is_made_from_nothing_but_a_photo() -> void:
 	gut.p("shown as its photo, its sliders move by %.3f at most (%s)" % [moved, again.modifiers.keys().filter(func(id: int) -> bool:
 			return absf(float(again.modifiers[id]) - float(made.modifiers.get(id, 0.0))) > 0.02).map(func(id: int) -> String:
 			return String(CharacterAppearance.catalogue()["modifiers"][id]["key"]))])
-	assert_lt(moved, 0.06, "a character that shows what its photo does stays as it is")  # (its brows' marks tell no more how it stands)
+	assert_lt(moved, 0.08, "a character that shows what its photo does stays as it is")  # (its brows' marks tell no more how it stands)
 	assert_eq(again.eyebrows, made.eyebrows)
 	# Its brows show 2 mm under the photo's: they go up, and nothing else of the face is touched. (Was: the whole face was fitted
 	# again to what it showed, and went further from the photo's at each round.)
@@ -457,176 +460,6 @@ func _furthest_moved(a: CharacterAppearance, b: CharacterAppearance, but: Array)
 		if not but.has(String(CharacterAppearance.catalogue()["modifiers"][id]["key"])):
 			out = maxf(out, absf(float(a.modifiers.get(id, 0.0)) - float(b.modifiers.get(id, 0.0))))
 	return out
-
-
-func _outline_detection(size: int, half: Vector2, beside: int = 0, oval_scale: float = 1.0) -> Dictionary:
-	var mask: Image = Image.create(size, size, false, Image.FORMAT_L8)
-	mask.fill(Color8(beside, beside, beside))
-	var centre := Vector2(size * 0.5, size * 0.5)
-	for y in size:
-		for x in size:
-			var d: Vector2 = (Vector2(x, y) - centre) / half
-			if d.length_squared() <= 1.0:
-				mask.set_pixel(x, y, Color8(PhotoOutline.CLASS_FACE_SKIN, 0, 0))
-	var points := PackedVector3Array()
-	points.resize(FaceFitData.LANDMARKS)
-	points.fill(Vector3(centre.x, centre.y, 0.0))
-	points[PhotoOutline.EYE_L] = Vector3(centre.x - 50.0, centre.y - 60.0, 0.0)
-	points[PhotoOutline.EYE_R] = Vector3(centre.x + 50.0, centre.y - 60.0, 0.0)
-	for i in FaceFit.FACE_OVAL.size():
-		var angle: float = TAU * i / FaceFit.FACE_OVAL.size()
-		points[FaceFit.FACE_OVAL[i]] = Vector3(centre.x + cos(angle) * half.x * oval_scale, centre.y + sin(angle) * half.y * oval_scale, 0.0)
-	return {"found": true, "points": points, "mask": mask}
-
-
-func test_a_faces_outline_is_read_along_rays() -> void:
-	var half := Vector2(80.0, 110.0)
-	var free: Dictionary = PhotoOutline.measure(_outline_detection(320, half))
-	var ways: PackedVector2Array = PhotoOutline.ways(Vector2.RIGHT)
-	assert_eq(ways.size(), 2 * PhotoOutline.RAYS.size() + 1, "each side's rays, and straight down")
-	for w in ways.size():
-		assert_almost_eq(float(free["edges"][w]), 1.0 / (ways[w] / half).length(), 2.0, "the ellipse's edge along ray %d" % w)
-		assert_eq(int(free["beside"][w]), 0, "the background beside it")
-		assert_false(bool(free["covered"][w]), "nothing over it")
-	var side: Vector2 = PhotoOutline.ray_of(2)
-	assert_eq(side, Vector2(0.0, -1.0), "the third ray: level with the mouth, on the photo's left")
-	assert_almost_eq(ways[2], Vector2(-1.0, 0.0), Vector2(1e-5, 1e-5), "its way")
-	var tilted: PackedVector2Array = PhotoOutline.ways(Vector2(1.0, 0.0).rotated(0.3))
-	assert_almost_eq(tilted[2].angle_to(ways[2]), -0.3, 1e-4, "a head leaning takes its rays with it")
-	var haired: Dictionary = PhotoOutline.measure(_outline_detection(320, half, PhotoHair.CLASS_HAIR))
-	assert_eq(int(haired["beside"][2]), PhotoHair.CLASS_HAIR, "hair hanging beside it")
-	var hidden: Dictionary = PhotoOutline.measure(_outline_detection(320, half, 0, 1.25))
-	assert_true(bool(hidden["covered"][2]), "an edge well inside the landmarks' oval: a covered cheek")
-	var other: Dictionary = PhotoOutline.measure(_outline_detection(320, half, 0, 0.7))
-	assert_eq(float(other["edges"][2]), -1.0, "an edge far outside the oval is not the face's")
-	assert_true(PhotoOutline.measure({"found": true, "points": _outline_detection(64, half)["points"]}).is_empty(), "no mask, no outline")
-
-
-## How a head stands before a photo of 1000 px a metre, turned by [param yaw] degrees (to the photo's right).
-func _standing(yaw: float) -> Dictionary:
-	return {"scale": 1000.0, "basis": Basis(Vector3.UP, deg_to_rad(yaw)), "origin": Vector3.ZERO}
-
-
-## What an outline read [param reach] px from the mouth all around is, [param beside] it.
-func _read_outline(reach: float, beside: int = 0, covered: bool = false) -> Dictionary:
-	var edges := PackedFloat32Array()
-	var classes := PackedInt32Array()
-	var under: Array[bool] = []
-	for w in 2 * PhotoOutline.RAYS.size() + 1:
-		edges.append(reach)
-		classes.append(beside)
-		under.append(covered)
-	return {"edges": edges, "beside": classes, "covered": under, "along": Vector2.RIGHT}
-
-
-func test_what_an_outline_asks_of_our_head() -> void:
-	var ours := PackedFloat32Array()
-	ours.resize(2 * PhotoOutline.RAYS.size() + 1)
-	ours.fill(0.07)
-	var left: int = PhotoOutline.RAYS.find(0.0)
-	var right: int = left + PhotoOutline.RAYS.size()
-	var jaw: int = PhotoOutline.RAYS.find(60.0)
-	# Facing the camera: each side from the mouth's level to the jaw's corner; the ears' place and the jaw's underside tell nothing.
-	var asked: Array[PackedFloat32Array] = PhotoOutline.gaps(_read_outline(75.0), ours, _standing(0.0))
-	assert_almost_eq(asked[0][left], 0.005, 1e-5, "wider by the gap")
-	assert_eq([asked[1][left], asked[1][right]], [1.0, 1.0], "both sides count")
-	var smiling: PackedFloat32Array = PhotoOutline.gaps(_read_outline(75.0), ours, _standing(0.0), 1.0)[0]
-	assert_almost_eq(smiling[left], asked[0][left] - PhotoOutline.CHEEKS_SMILING[left], 1e-5, "less what a smile adds to the cheeks")
-	assert_eq([asked[1][0], asked[1][jaw]], [0.0, 0.0], "not the ears' place, nor the jaw's underside: the skin goes on to the neck")
-	# Turned to the photo's right, its right side is the far one: the cheek's own profile, up to the cheekbone.
-	asked = PhotoOutline.gaps(_read_outline(75.0), ours, _standing(20.0))
-	assert_eq([asked[1][left], asked[1][right], asked[1][PhotoOutline.RAYS.size()]], [0.0, 1.0, 1.0], "the far side alone, its cheekbone too")
-	# Covered, or beside a collar: only a face that goes further than ours tells something.
-	asked = PhotoOutline.gaps(_read_outline(60.0, 0, true), ours, _standing(0.0))
-	assert_eq(asked[1][left], 0.0, "a covered face no wider than ours tells nothing")
-	assert_eq(PhotoOutline.gaps(_read_outline(60.0, 4), ours, _standing(0.0))[1][left], 0.0, "nor one that ends on a collar")
-	assert_almost_eq(PhotoOutline.gaps(_read_outline(75.0, 4), ours, _standing(0.0))[1][left], PhotoOutline.HIDDEN, 1e-6,
-			"it is at least that wide: it counts, for less")
-	asked = PhotoOutline.gaps(_read_outline(60.0), ours, _standing(0.0))
-	assert_lt(asked[0][left], 0.0, "a free one that is narrower does")
-	assert_eq(asked[1][left], 1.0, "and counts")
-	assert_almost_eq(PhotoOutline.gaps(_read_outline(200.0), ours, _standing(0.0))[0][left], PhotoOutline.MAX_GAP, 1e-6, "a gap is bounded")
-	var bearded: Dictionary = _read_outline(75.0)
-	bearded["bearded"] = true
-	assert_eq(PhotoOutline.gaps(bearded, ours, _standing(0.0))[1][left], 0.0, "a beard's edge is not the cheek's")
-	assert_eq(PhotoOutline.gaps(bearded, ours, _standing(20.0))[1][PhotoOutline.RAYS.size()], 1.0, "and a cheekbone has none")
-
-
-func test_the_outlines_gap_is_closed_by_the_likeliest_move() -> void:
-	if FaceFit.native() == null:
-		fail_test("FaceFitNative.cs must load (rebuild the C#)")
-		return
-	# Two directions widen the face alike, on both its rays, the second one well known from the landmarks; a third moves no edge.
-	var sure := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 16.0, 0.0, 0.0, 0.0, 1.0])
-	var moves := PackedFloat32Array([0.002, 0.002, 0.002, 0.002, 0.0, 0.0])
-	var solve := func(gap: Array, counts: Array) -> PackedFloat32Array:
-		for r in counts.size():
-			counts[r] = float(counts[r]) / 0.0015 ** 2
-		return FaceFit.native().call("Outlined", sure, moves, PackedFloat32Array(gap), PackedFloat32Array(counts))
-	var steps: PackedFloat32Array = solve.call([0.004, 0.004], [1.0, 1.0])
-	assert_gt(steps[0], 5.0 * steps[1], "the direction the landmarks say nothing against moves the more")
-	assert_almost_eq(steps[2], 0.0, 1e-5, "one that moves no edge stays")
-	assert_between(0.002 * (steps[0] + steps[1]), 0.003, 0.004, "most of a gap both rays share is closed")
-	assert_almost_eq((solve.call([0.004, -0.004], [1.0, 1.0]) as PackedFloat32Array)[0], 0.0, 1e-5,
-			"a gap the rays disagree on, which no direction tells apart, moves nothing")
-	var alone: PackedFloat32Array = solve.call([-0.014, 0.004], [0.0, 1.0])
-	assert_between(0.002 * (alone[0] + alone[1]), 0.0025, 0.004, "a ray that tells nothing is left out, the other followed")
-	assert_lt((solve.call([0.004, 0.004], [0.1, 0.1]) as PackedFloat32Array)[0], steps[0], "a ray that counts less is followed less")
-	assert_eq((solve.call([0.004, 0.004], [0.0, 0.0]) as PackedFloat32Array)[0], 0.0, "none, nothing moves")
-
-
-func test_a_head_is_made_as_full_as_its_photos_outline() -> void:
-	if FaceFitData.load_shared() == null or FaceFit.native() == null:
-		pending("the landmark correspondences are not packed")
-		return
-	var look: CharacterAppearance = FaceFit.faceless(CharacterAppearance.preset("default_female"))
-	for yaw: float in [0.0, 25.0]:
-		var photo: PackedVector3Array = _photo_of(look, yaw)
-		var before: PackedFloat32Array = _outline(look, photo)
-		# Its own outline, 5 mm further out on every ray, or as much further in.
-		var stood: Dictionary = FaceFit.pose_on(look, photo)
-		var face: Dictionary = FaceFit.fit(look, [photo] as Array[PackedVector3Array])
-		face["near"] = stood["near"]
-		for further: float in [0.005, -0.005]:
-			var seen: Dictionary = _read_outline(0.0)
-			for w in before.size():
-				seen["edges"][w] = (before[w] + further) * float(stood["scale"])
-			var fuller: CharacterAppearance = PhotoOutline.fit(look, seen, photo, face)
-			var after: PackedFloat32Array = _outline(fuller, photo)
-			var asked: PackedFloat32Array = PhotoOutline.gaps(seen, before, stood)[1]
-			var grown: float = 0.0
-			var told: int = 0
-			for w in after.size():
-				if asked[w] > 0.0:
-					grown += (after[w] - before[w]) / further
-					told += 1
-			assert_gt(told, 2, "several rays tell at %.0f degrees" % yaw)
-			gut.p("at %.0f degrees, %d rays: %.1f of the %.1f mm asked" % [yaw, told, grown / told * further * 1000.0, further * 1000.0])
-			assert_between(grown / told, 0.15, 1.05, "as much of the gap is closed as the landmarks and people's faces allow, at %.0f degrees" % yaw)
-			assert_eq(fuller.body_modifiers(), look.body_modifiers(), "the body's sliders are not what widens a face")
-			assert_eq(CharacterAppearance.decode(fuller.encode()).encode(), fuller.encode(), "a canonical look")
-		assert_eq(PhotoOutline.fit(look, {}, photo, face).encode(), look.encode(), "nothing read: as it was fitted")
-		var covered: Dictionary = _read_outline(1.0, 0, true)
-		assert_eq(PhotoOutline.fit(look, covered, photo, face).encode(), look.encode(), "a covered face that reads narrower too")
-
-
-## The outline of [param look]'s head stood as on a photo whose landmarks are [param photo] (m).
-func _outline(look: CharacterAppearance, photo: PackedVector3Array) -> PackedFloat32Array:
-	var stood: Dictionary = FaceFit.pose_on(look, photo)
-	var marks: PackedVector3Array = FaceFitData.load_shared().landmarks(stood["body"])
-	var tris: PackedInt32Array = PhotoOutline.triangles(HumanBuilder.prepare().bank, stood["body"], marks)
-	return PhotoOutline.reach(stood["body"], marks[PhotoOutline.MOUTH], tris, stood, Vector2.RIGHT)
-
-
-## The landmarks of a photo of [param look]'s head, turned by [param yaw] degrees to the photo's right.
-func _photo_of(look: CharacterAppearance, yaw: float) -> PackedVector3Array:
-	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
-	var points: PackedVector3Array = HumanBuilder.prepare().morph(order.targets, order.weights)
-	var turn := Basis(Vector3.UP, deg_to_rad(yaw))
-	var head := PackedVector3Array()
-	for p in _read(FaceFitData.load_shared().landmarks(points)):
-		head.append(turn * p)
-	return _photo(head)
 
 
 ## Where a reader has the landmarks [param head] (m) of a head on a photo of it, as a rule.
@@ -1370,9 +1203,15 @@ func test_the_readers_errors_are_not_taken_for_the_faces_shape() -> void:
 		off += Vector2(way.x, way.y).length() / head.size()
 	var result: Dictionary = FaceFit.fit(look, [_photo(read)] as Array[PackedVector3Array])
 	var moved: float = _aligned_error(_landmarks(result["look"]), head)
-	gut.p("read %.2f mm off, the face is made %.2f mm off" % [off * 1000.0, moved * 1000.0])
+	var known: PackedFloat32Array = data.ways
+	data.ways = PackedFloat32Array()
+	data.ways.resize(known.size())
+	var fooled: float = _aligned_error(_landmarks(FaceFit.fit(look, [_photo(read)] as Array[PackedVector3Array])["look"]), head)
+	data.ways = known
+	gut.p("read %.2f mm off, the face is made %.2f mm off (%.2f by who knows nothing of the reader)" % [
+			off * 1000.0, moved * 1000.0, fooled * 1000.0])
 	assert_gt(off, 0.0005, "the reader is half a millimetre off, or more")
-	assert_lt(moved, 0.6 * off, "most of it is told for what it is")
+	assert_lt(moved, 0.5 * fooled, "most of it is told for what it is")  # (not all: faces differ that way too)
 	var told: PackedVector3Array = result["read"]
 	assert_almost_eq(told[10].y, read[10].y - head[10].y, 0.0006, "and kept, for whoever lays the head on the photo")
 

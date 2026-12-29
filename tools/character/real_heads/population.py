@@ -1,7 +1,7 @@
 """How real faces spread, in the keys of keys.py -> assets/_universe/characters/human/face_population.json, which
 FacePopulation draws random faces from.
 
-    python population.py [means.json ...]      (what against_photos.py adds to the means, one file a round: they add up)
+    python population.py [means.json ...]      (what photo_means.py adds to the means; several files add up)
     python population.py --cheeks=<mm> <out.json>    only writes how much of each key brings the cheeks that far forward (CHEEKS)
 
 Per origin and sex, the mean; what fifteen years add; and how the keys go together: the lower triangle of a normal law's root,
@@ -24,10 +24,10 @@ RIDGE = 2 * np.r_[np.full(7, 0.5), 0.02, np.full(7, 4.0), 6.0, 12.0]
 SHRUNK = 0.08   # of the correlations, taken off: noise
 WIDER = 1.05    # the spread the keys lose of people's, given back
 UNEVEN = 0.8    # faces a little less lopsided than the captures say: part of it is the captures'
-# How much further forward than the captures have them the cheekbones stand (mm). A capture is smoother than its person: seen from three
-# quarters, the far cheek's edge on the captured people's own photos is further out than their heads' (outlines.py), over the bone by 1.5 mm
-# of travel for women (1.2 to 1.8) and 1.6 for men (1.1 to 2.0), under it by next to nothing.
-CHEEKS = {"female": 1.5, "male": 1.5}
+# How much further forward the cheekbones stand than on the heads the keys are learnt from (mm): seen from three quarters, the far cheek's
+# edge on the people's own photos is further out than theirs (outlines.py) by 0.5 mm of travel, women (0.1 to 0.8) and men (0.2 to 0.9). The
+# captures alone, smoother than the people, were 1.5 mm short of it; what relief.py read on the photos brought the rest.
+CHEEKS = {"female": 0.5, "male": 0.5}
 # Where that is, mm across and up from between the eyes, and what of it each place takes; and what stays as it was.
 FORWARD = {(50, -6): 0.3, (48, -14): 1.0, (44, -21): 1.0, (37, -26): 1.1, (31, -19): 1.0, (27, -28): 1.0, (34, -32): 0.8, (36, -38): 0.4,
            (45, -40): 0.25}
@@ -94,7 +94,7 @@ def main():
     rounds = []
     for path in sys.argv[1:]:
         with open(path) as f:
-            rounds.append(json.load(f)["means"])
+            rounds.append(json.load(f))
 
     def mean(group, sex):
         told = np.zeros(18)
@@ -104,12 +104,13 @@ def main():
     of = []
     for name, group in GROUPS.items():
         two = ['   "%s": %s' % (sex, numbers(mean(group, sign) + CHEEKS[sex] * cheeks
-                                                + sum(np.array(r[name][sex]) for r in rounds)))
+                                                + sum(np.array(r["means"][name][sex]) for r in rounds)))
                for sex, sign in (("female", -1.0), ("male", 1.0))]
         of.append('  "%s": {\n%s\n  }' % (name, ",\n".join(two)))
     lines.append(' "means": {\n%s\n }' % ",\n".join(of))
-    lines.append(' "per_15_years": {\n  "female": %s,\n  "male": %s\n }' % (
-        numbers(np.r_[0, m[16] - m[17]]), numbers(np.r_[0, m[16] + m[17]])))
+    lines.append(' "per_15_years": {\n  "female": %s,\n  "male": %s\n }' % tuple(
+        numbers(np.r_[0, m[16] + sign * m[17]] + sum(np.array(r["per_15_years"][sex]) for r in rounds))
+        for sex, sign in (("female", -1.0), ("male", 1.0))))
     lines += [' "mean_age": 35.0', ' "spread": [\n%s\n ]' % ",\n".join("  " + numbers(r[:i + 1]) for i, r in enumerate(root))]
     text = "{\n%s\n}\n" % ",\n".join(lines)
     json.loads(text)

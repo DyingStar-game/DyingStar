@@ -138,6 +138,26 @@ func test_faces_vary_as_real_heads_do() -> void:
 			assert_almost_eq(sums[i * watched + j], told, 0.14, "shapes %d and %d together" % [i, j])
 
 
+# Was (2026-12-28): White men's mean stood at five along the first shape, whose slider stops at four: every White face was cut there.
+func test_no_peoples_mean_face_is_further_than_its_sliders_go() -> void:
+	var furthest: float = 0.0
+	var where: String = ""
+	var spread: Array = _stored()["spread"]
+	for origin in 6:
+		for man: float in [0.0, 1.0]:
+			for years: float in [18.0, 80.0]:
+				var mean: PackedFloat32Array = FacePopulation.mean(_of(origin), man, years)
+				for k in range(1, mean.size()):
+					var deviation: float = 0.0
+					for share: float in spread[k - 1]:
+						deviation += share * share
+					var far: float = absf(mean[k]) + 2.0 * sqrt(deviation)
+					if far > furthest:
+						furthest = far
+						where = "%s, origin %d, %s of %d" % [FacePopulation.keys()[k], origin, "men" if man > 0.5 else "women", years]
+	assert_lt(furthest, FacePopulation.RANGE, "nor are those two deviations from it: " + where)
+
+
 func test_random_looks_wear_whole_faces_within_the_limits() -> void:
 	var keys: PackedStringArray = FacePopulation.keys()
 	var seen: Dictionary = {}

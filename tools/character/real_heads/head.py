@@ -10,6 +10,7 @@ import sys
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spl
+from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -92,6 +93,7 @@ class Face:
         self.eyes = {side: self._eyeball(side) for side in (1, -1)}  # 1 the left one (x > 0): centre, radius
         self._solved = {}
         self._targets = {}
+        self._upper = None
 
     def _zone(self, name):
         raw = self.raw
@@ -112,8 +114,13 @@ class Face:
                                      (self.n, self.n))
         degree = np.asarray(self.weights.sum(1)).ravel()
         self.laplacian = sp.diags(degree) - self.weights
-        self.bending = self.laplacian.T @ sp.diags(1 / np.maximum(degree / degree.mean(), 1e-3)) @ self.laplacian
+        self.bent = 1 / np.maximum(degree / degree.mean(), 1e-3)
+        self.bending = self.stiff(1.0)
         self.blur = sp.diags(1 / degree) @ self.weights
+
+    def stiff(self, by):
+        """What bending a field costs, [by] saying how much at each vertex, or everywhere."""
+        return self.laplacian.T @ sp.diags(by * self.bent) @ self.laplacian
 
     def _eyeball(self, side):
         p = self.body[self.zone_vertices("Sclera_Cornea")]
@@ -126,6 +133,10 @@ class Face:
         if name not in self._targets:
             self._targets[name] = self.bank.target(name)[self.ids] * 1000
         return self._targets[name]
+
+    def hold(self, fields):
+        """Shape keys taken as told here ({key: displacement at weight 1}), whatever the bank holds."""
+        self._targets.update(fields)
 
     def stack(self, weights, but=()):
         """The head that shape keys make at these weights ({key: weight}), some of them left out by the start of their name."""
@@ -156,25 +167,30 @@ class Face:
             return sp.diags(known + 60 * self.still ** 3 + 1e-7) + smooth * self.bending + 1e-4 * self.laplacian
         return self.solve((known.tobytes(), smooth), matrix, known[:, None] * u)
 
+    def _lids(self, rest, side, inner, outer):
+        """How much each vertex is an eye's lid (0 to 1), and how far it is from the eyeball's centre, on a head."""
+        centre, radius = self.eyes[side]
+        far = np.linalg.norm(rest - centre, axis=1)
+        gap, across = far - radius, (rest[:, 0] - centre[0]) * side
+        here = (rest[:, 0] * side > 0) & (far < radius + 14)
+        lid = (1 - step(1.5, 6.5, gap)) * step(-0.6, 0.2, gap) * here * (rest[:, 2] > centre[2] - 2)
+        return lid * step(-13.5, -inner, across) * (1 - step(outer, outer + 3, across)), far, here, across
+
     def on_eyes(self, rest, u, inner=8.0, outer=8.5, shift=None):
         """A field with the lids kept as far from the eyeballs as on [rest] (each eyeball itself moved by shift[side]), and
         what lies behind them under them still. Free from [inner] mm towards the nose and [outer] the other way: the corners."""
         out = u.copy()
         for side, (centre, radius) in self.eyes.items():
             moved = centre + (0 if shift is None else shift[side])
-            was = np.linalg.norm(rest - centre, axis=1)
+            lid, was, here, across = self._lids(rest, side, inner, outer)
             gap = was - radius
-            across = (rest[:, 0] - centre[0]) * side
-            here = (rest[:, 0] * side > 0) & (was < radius + 14)
-            near = (1 - step(1.5, 6.5, gap)) * step(-0.6, 0.2, gap) * here * (rest[:, 2] > centre[2] - 2)
-            near = near * step(-13.5, -inner, across) * (1 - step(outer, outer + 3, across))
 
             def towards(distance):
                 q = rest + out - moved
                 r = np.linalg.norm(q, axis=1)
                 return r, q * (distance / np.maximum(r, 1e-6))[:, None] - q
 
-            out += near[:, None] * towards(was)[1]
+            out += lid[:, None] * towards(was)[1]
             floor = np.minimum(was, radius + 1.2)
             r, up = towards(floor)
             low = here & (gap >= 0) & (r < floor)
@@ -184,14 +200,34 @@ class Face:
             out[high] += down[high]
         return out
 
-    def eye_shift(self, u, seen):
-        """How far a field moves each eye as a whole: {side: (3,)}."""
+    def eye_shift(self, u, loose=0.15):
+        """Where each eyeball goes for a field to change its lids least ({side: (3,)}): under them, not along with all that is round it,
+        which left a roll of skin under flat faces' eyes. loose: how little the lids' own move says of it beside their fit."""
         out = {}
         for side, (centre, _) in self.eyes.items():
-            across = (self.rest[:, 0] - centre[0]) * side
-            k = seen & (abs(across) < 11) & (abs(self.rest[:, 1] - centre[1]) < 8) & (self.rest[:, 2] > 50)
-            out[side] = (u[k] * self.area[k, None]).sum(0) / self.area[k].sum()
+            lid, was, _, _ = self._lids(self.rest, side, 9.0, 8.5)
+            w = (lid * self.area / (lid * self.area).sum())[:, None]
+            along = (u * w).sum(0)
+            shift = along
+            for _ in range(4):
+                q = self.rest + u - centre - shift
+                r = np.linalg.norm(q, axis=1)
+                way = q / np.maximum(r, 1e-6)[:, None]
+                shift = shift + np.linalg.solve((way * w).T @ way + loose ** 2 * np.eye(3),
+                                                (way * w).T @ (r - was) + loose ** 2 * (along - shift))
+            out[side] = shift
         return out
+
+    def upper_lip(self, anchors):
+        """Which vertices about the mouth go with the upper lip: those nearer to its line along the skin. Told by their height, some of
+        each lip were taken for the other's, a tooth of skin in the middle of a thin mouth."""
+        if self._upper is None:
+            along = self.weights.copy()
+            along.data = 1 / along.data
+            far = [dijkstra(along, indices=np.unique([self.local[v] for t, _, corners, b in anchors if t == tag
+                                                      for v, w in zip(corners, b) if w > 0.05]), min_only=True) for tag in ("in up", "in down")]
+            self._upper = far[0] < far[1]
+        return self._upper
 
     def seal(self, u, anchors):
         """Both lips moved alike where they meet, so that a closed mouth stays closed."""
@@ -204,8 +240,7 @@ class Face:
         near = (abs(p[:, 0]) < 24) & (p[:, 2] > 55) & (abs(p[:, 1] - 1563) < 9)
         share = (1 - step(0, 7, abs(p[:, 1] - LIP_LINE))) * near * (1 - step(20, 24, abs(p[:, 0])))
         gap = np.stack([np.interp(p[:, 0], x[order], half[:, k]) for k in range(3)], 1)
-        upper = p[:, 1] >= np.interp(p[:, 0], [-22, 0, 22], [1563.1, 1563.3, 1563.1])
-        return u + share[:, None] * np.where(upper[:, None], -gap, gap)
+        return u + share[:, None] * np.where(self.upper_lip(anchors)[:, None], -gap, gap)
 
     # --- pictures ---------------------------------------------------------------------------------------------------------
 

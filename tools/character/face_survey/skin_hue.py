@@ -103,11 +103,16 @@ def fitted(told, wanted):
     return law, off
 
 
-def developed(path):
-    """One of Ava-256's photos (linear, its sensor's colours) as an ordinary picture, its face as light as a portrait's; BGR."""
-    colours = np.maximum((cv2.imread(path)[:, :, ::-1] / 255.0 * WHITE) @ MATRIX.T, 1e-5)
-    high, wide = colours.shape[:2]
-    middle = colours[int(0.3 * high):int(0.7 * high), int(0.35 * wide):int(0.65 * wide), 1]
+def developed(path, front=None):
+    """One of Ava-256's photos (linear, its sensor's colours) as an ordinary picture, its face as light as a portrait's; BGR. [front]: the
+    same person's photo from the front, for one from a side, in whose middle there may be hair or nothing: the dome lights them alike (0.99
+    and 1.02 of the front's light, in the middle of 256 people)."""
+    def light(photo):
+        return np.maximum((cv2.imread(photo)[:, :, ::-1] / 255.0 * WHITE) @ MATRIX.T, 1e-5)
+
+    colours, facing = light(path), light(front or path)
+    high, wide = facing.shape[:2]
+    middle = facing[int(0.3 * high):int(0.7 * high), int(0.35 * wide):int(0.65 * wide), 1]
     lit = np.clip(colours * 0.36 / np.percentile(middle, 70), 0.0, 1.0)
     coded = np.where(lit <= 0.0031308, lit * 12.92, 1.055 * np.maximum(lit, 1e-9) ** (1 / 2.4) - 0.055)
     return (coded[:, :, ::-1] * 255.0 + 0.5).astype(np.uint8)

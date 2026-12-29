@@ -97,6 +97,76 @@ func test_a_smile_the_picture_shows_is_worn_as_a_smile() -> void:
 	assert_almost_eq(float(fitted.call(0.8)["expression"][FaceFit.SMILE]), 0.8, 0.1, "one seen is worn by the photo's expression")
 
 
+# Everyone smiles in their own way: the landmarks of a face that does were believed as those of a face at rest, and what is left of a smile
+# once the usual one is taken off went into the shape of the head (2026-12-28: 0.20 of its relief told, and 0.27 once they are not).
+func test_the_landmarks_of_a_smile_are_believed_less() -> void:
+	var points: PackedVector3Array = _photo_of(CharacterAppearance.preset("default_female"))
+	var errors := func(smile: float) -> PackedFloat32Array:  # (per landmark, the square of how far off it is read, ways and all)
+		var view: Dictionary = FaceFit._view(points, FaceFitData.Reading.PHOTO, -1.0, smile)
+		var ways: PackedFloat32Array = view["ways"]
+		assert_eq(ways.size() % (FaceFitData.LANDMARKS * 3), 0, "ways of all the landmarks")
+		var out := PackedFloat32Array()
+		out.resize(FaceFitData.LANDMARKS)
+		for at in ways.size():
+			out[at / 3 % FaceFitData.LANDMARKS] += ways[at] ** 2
+		for i in out.size():
+			out[i] += 1.0 / (view["counts"][i] * FaceFit.ALIKE) if view["counts"][i] > 0.0 else 0.0
+		return out
+	var rest: PackedFloat32Array = errors.call(0.0)
+	var smiling: PackedFloat32Array = errors.call(1.0)
+	assert_eq(errors.call(FaceFit.SMILING.x), rest, "a hint of a smile is a face at rest")
+	const CORNER: int = 61
+	const UPPER_LIP: int = 0
+	const NOSTRIL: int = 129
+	for i: int in [CORNER, UPPER_LIP, NOSTRIL]:
+		assert_gt(smiling[i], rest[i] * 2.0, "what a smile moves is less sure (%d)" % i)
+	var half: PackedFloat32Array = errors.call((FaceFit.SMILING.x + FaceFit.SMILING.y) * 0.5)
+	for i: int in [CORNER, UPPER_LIP, NOSTRIL]:
+		assert_almost_eq(half[i], (rest[i] + smiling[i]) * 0.5, rest[i] * 0.05, "in between, as much of one as of the other (%d)" % i)
+	assert_eq(PhotoShape.smile({}), 0.0, "nobody says so: at rest")
+	var law: int = FacePopulation.keys().size() - 1
+	var ways := PackedFloat32Array()
+	ways.resize(law)
+	ways.append_array([0.9, -0.2])
+	assert_almost_eq(PhotoShape.smile({"ways": ways}), 0.9, 1e-5)
+
+
+# The origins are read on the whole photo, and taken for others now and then: the shape was then told from the usual face of others, whose
+# nose it kept for what a photo does not tell (2026-12-28).
+func test_the_shape_of_a_face_tells_whose_usual_face_it_began_from() -> void:
+	if FaceFit.native() == null:
+		fail_test("FaceFitNative.cs must load (rebuild the C#)")
+		return
+	var each: int = FacePopulation.keys().size() - 1 + FaceFitData.SMILES.size()
+	var sure := PackedFloat32Array()
+	sure.resize(each * each)
+	for k in each:
+		sure[k * each + k] = 1e3
+	var alone := func(group: int) -> PackedFloat32Array:
+		var out := PackedFloat32Array()
+		out.resize(PhotoTraits.ORIGINS_OF.size())
+		out[group] = 1.0
+		return out
+	const BLACK: int = 1  # (of PhotoTraits.ORIGINS_OF)
+	const EAST_ASIAN: int = 3
+	var shown := func(group: int) -> Dictionary:
+		var ways: PackedFloat32Array = FacePopulation.mean(PhotoTraits.origins(alone.call(group)), PhotoTraits.MAN, 35.0).slice(1)
+		ways.append_array([0.0, 0.0])
+		return {"ways": ways, "sure": sure}
+	var doubted: PackedFloat32Array = alone.call(EAST_ASIAN)
+	doubted[EAST_ASIAN] = 0.55
+	doubted[BLACK] = 0.45
+	var traits: Dictionary = {"male": 1.0, "years": 35.0, "groups": doubted}
+	var found: PackedFloat32Array = PhotoShape.kin(shown.call(BLACK), traits)
+	assert_gt(found[BLACK], found[EAST_ASIAN], "one who has the usual face of others is of those")
+	assert_gt(PhotoShape.kin(shown.call(EAST_ASIAN), traits)[EAST_ASIAN], 0.55, "and of these, with theirs")
+	var total: float = 0.0
+	for odd in found:
+		total += odd
+	assert_almost_eq(total, 1.0, 1e-4)
+	assert_eq(PhotoShape.kin({}, traits), doubted, "without the network, as they are read")
+
+
 # The network speaks of keys and of smiles, the fit solves for the ways the keys go together in: what is said of the one must be what is
 # said of the other.
 func test_what_is_told_of_the_keys_and_the_smiles_is_told_of_the_ways() -> void:
@@ -194,7 +264,8 @@ func test_the_network_tells_a_drawn_face() -> void:
 	var law: PackedStringArray = FacePopulation.keys().slice(1)
 	var each: int = law.size() + FaceFitData.SMILES.size()
 	assert_eq((told["ways"] as PackedFloat32Array).size(), each, "a weight for each of the law's keys, then for each smile")
-	assert_between(told["ways"][law.size()], -0.5, 0.5, "a face at rest does not smile")
+	# (Told of a drawing: of 120 people at rest it says 0.08, give or take 0.16.)
+	assert_between(told["ways"][law.size()], -0.7, 0.7, "a face at rest does not smile")
 	var sure: PackedFloat32Array = told["sure"]
 	assert_eq(sure.size(), each * each)
 	for k in each:

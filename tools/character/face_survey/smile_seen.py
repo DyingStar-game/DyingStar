@@ -1,29 +1,40 @@
 #!/usr/bin/env python3
-"""What a smile leaves in the shape read off a photo, and how much shape_train.py's network sees a face smile, for it to be taken off.
+"""What a smile leaves in the shape read off a photo by its landmarks, and how much shape_train.py's network sees a face smile, for it to be
+taken off.
 
-    python smile_seen.py learn <net.pt> <metric.npz> <sure.npz> <shape_crops.py's dir> <fits> <smile_seen.npz>     (PyTorch's Python)
-    python smile_seen.py told <face_shape.onnx> <shape_crops.py's dir> <out dir>                                   (onnxruntime's)
-    python smile_seen.py left <metric.npz> <shape_crops.py's dir> <fits>
+    python smile_seen.py learn <net.pt> <shape_crops.py's dir> <fits> <smile_seen.npz>                               (PyTorch's Python)
+    python smile_seen.py told <face_shape.onnx> <shape_crops.py's dir> <photos or people> <out dir> [<one in so many>]   (onnxruntime's)
+    python smile_seen.py left <metric.npz> <shape_crops.py's dir> <out dir> <fits>
 
-<fits>: shape_marks.tscn's, those of FFHQ's photos in photos/ and of Ava-256's people in people/. The recipe is in README.md, "The shape a
-photo shows".
+<fits>: shape_marks.tscn's, those of FFHQ's photos (all, or as many as were fitted) in photos/ and of Ava-256's people in people/. The
+recipe is in README.md, "The shape a photo shows".
 
 A photo's face is read by its landmarks and by the network (FaceFit), and neither has seen one smile apart from the face that wears it.
 smile_learn.py's moves take off what a smile does to the landmarks of people in general, and leave some of it; the network, taught on
 faces drawn smiling and on people captured at rest, takes a photo's smile for the face itself. Together, a whole smile widened the mouth and
 the nose by one deviation of people each, thinned the lips and shortened the chin (2026-12-27).
 
-So, per unit of the smiles the landmarks' fit finds ("shut", then "teeth": FaceFitData.SMILES), two numbers for each of the ways of
-the law of faces: what it leaves in the landmarks' face, which goes to the smile's own moves ("shut", "teeth": pack_face_fit.tscn
---smiles), and what it leaves in what the network tells ("leaves": shape_export.py takes it off). Each from two sources, their mean kept:
+So how much a photo smiles is told before anything else, by a line drawn through what the network sees of it ("head", "base", as wrong as
+"off"), learnt on the detector's own score of a smile, whose units are smile_learn.py's (FaceFitData.SMILES: "shut", then "teeth"). By it
+the photo is read as one of a face at rest or as one that smiles: what its landmarks tell of its shape is then less sure (FaceFit.SMILING,
+../real_heads/misread.py), and so is the network's word (shape_sure.py, which also learns what a smile leaves in it). Written for all the
+photos, beside <smile_seen.npz>: smiles_photos.f32 and smiles_people.f32, for shape_marks.tscn --smiles, how far off each smile is told
+("off"), then by the photos' numbers how much of each they have; told_photos.npy, what the network tells of FFHQ's (shape_sure.py's too).
+
+And per unit of each smile, one number for each of the ways of the law of faces: what it leaves in the landmarks' face, which goes to
+the smile's own moves ("shut", "teeth": pack_face_fit.tscn --smiles). To be learnt over fits that were told the smile, as the game's are:
+left to find it by itself, a fit takes some of it for the face, and what it then leaves is not what is left in the game. From two sources,
+their mean kept:
 
 - 15 000 people of FFHQ's, one photo each, sex, age and origins being equal. A wide mouth is easily taken for a smile, by the same fit that
   finds it wide: what others say of the smile stands for it, the photo's label and how far apart its lips are.
 - Ava-256's 256 people, each at rest and smiling. They all wear the same smile, told to; but it is the same face under it.
 
-They agree, and what one of them teaches takes off the other's (0.28 and 0.10 left of 0.56 and 0.48, in deviations of people, over twelve
-measures of a face). How much a photo smiles is told by a line drawn through what the network sees of it ("head", "base", as wrong as
-"off"), learnt on the detector's own score of a smile, whose units are smile_learn.py's.
+Neither alone: what Ava's people teach leaves twice as much on FFHQ's faces, and the other way round (2026-12-28, in the faces made: 0.20
+and 0.06 of a deviation of people, over twelve measures of a face; 0.12 and 0.10; by both, 0.14 and 0.07).
+
+told and left tell what a smile still leaves once all is done: what the game's network reads on each photo (or on one in so many) and on
+its mirror image, for shape_marks.tscn --told; then the faces fitted.
 """
 import glob
 import json
@@ -35,7 +46,11 @@ import numpy as np
 import smile_learn
 from look_crops import FFHQ
 
-MARKS, WHO, WAYS, SMILES = 478, 9, 60, 2
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "../../../assets/_universe/characters/human/face_population.json")) as law:
+    WAYS = len(json.load(law)["spread"])  # the law of faces' own directions
+MARKS, WHO, SMILES = 478, 9, 2
+ROWS = {"photos": "marks", "people": "people"}   # shape_crops.py's rows of each
 RIDGE = 1000.0
 FOLDS = 5
 WIDE_OPEN = 0.3                # lips this far apart (over the eyes' distance) and more tell no more of a smile
@@ -50,23 +65,26 @@ MEASURES = {
 
 
 class Photos:
-    """The photos of a rows' file of shape_crops.py's, by their numbers: who they show, how far apart their lips are; and their fits."""
+    """The photos of a rows' file of shape_crops.py's, by their numbers: who they show, how far apart their lips are; and their fits, if
+    they are asked for: those that have none are left out."""
 
-    def __init__(self, crops, rows, fits):
+    def __init__(self, crops, rows, fits=None):
         rows = np.fromfile(os.path.join(crops, rows), np.float32).reshape(-1, 1 + WHO + MARKS * 3).astype(float)
         rows = rows[np.argsort(rows[:, 0])]
+        if fits:
+            width = 1 + WAYS * (WAYS + 2) + SMILES
+            kept = np.r_[0, 1 + WAYS:1 + 2 * WAYS, width - SMILES:width]
+            fit = np.concatenate([np.fromfile(path, np.float32).reshape(-1, width)[:, kept]
+                                  for path in sorted(glob.glob(os.path.join(fits, "fit_*.f32")))]).astype(float)
+            fit = fit[np.argsort(fit[:, 0])]
+            rows = rows[np.isin(rows[:, 0], fit[:, 0])]
+            assert len(fit) == len(rows), "not the fits of these photos: " + fits
+            self.shape, self.smiles = fit[:, 1:1 + WAYS], fit[:, 1 + WAYS:]
         self.numbers, who, points = rows[:, 0].astype(int), rows[:, 1:1 + WHO], rows[:, 1 + WHO:].reshape(-1, MARKS, 3)[..., :2]
         apart = [points[:, a] - points[:, b] for a, b in (smile_learn.LIPS_INSIDE, IRISES)]
         self.lips = np.hypot(*apart[0].T) / np.hypot(*apart[1].T)
         male, years = who[:, 0], who[:, 1] / 50
         self.alike = np.c_[np.ones(len(who)), male, years, years ** 2, male * years, who[:, 3:]]
-        width = 1 + WAYS * (WAYS + 2) + SMILES
-        kept = np.r_[0, 1 + WAYS:1 + 2 * WAYS, width - SMILES:width]
-        fit = np.concatenate([np.fromfile(path, np.float32).reshape(-1, width)[:, kept]
-                              for path in sorted(glob.glob(os.path.join(fits, "fit_*.f32")))]).astype(float)
-        fit = fit[np.argsort(fit[:, 0])]
-        assert (fit[:, 0].astype(int) == self.numbers).all(), "not the fits of these photos: " + fits
-        self.shape, self.smiles = fit[:, 1:1 + WAYS], fit[:, 1 + WAYS:]
 
 
 def labels(ids):
@@ -87,6 +105,11 @@ def scores(ids):
     return np.array([at.get(str(number), np.nan) for number in ids]), all_scores[all_scores > smile_learn.SMILING].mean()
 
 
+def said(photos, ids):
+    """What others say of how much each of FFHQ's [photos] smiles: its label, how far apart its lips are."""
+    return np.c_[labels(ids[photos.numbers]), np.minimum(photos.lips, WIDE_OPEN)]
+
+
 def by_others(of, smiles, words, alike):
     """What each unit of [smiles] adds to [of], people being [alike]; the smiles as others' [words] tell them (two-stage least squares)."""
     first = np.c_[words, alike]
@@ -100,19 +123,26 @@ def over_rest(of, who, smiling):
     return of - np.stack([rest[name] for name in who])
 
 
-def seen(net, pictures):
-    """What the network has of each picture and of its mirror's, together: its last layer (n x 960), and the shape it tells."""
+def in_a_mirror(points, mirror):
+    """Landmarks (n x 478 x 2, -1 to 1 from side to side) where a mirrored picture has them; [mirror]: each one's on the other side."""
+    return points[:, mirror] * np.array([-1, 1], points.dtype)
+
+
+def seen(net, pictures, points):
+    """What the network has of each picture ([points]: where its landmarks lie) and of its mirror's, together: what it sees of the whole of
+    it (n x 768), and the shape it tells."""
     import torch
 
     from shape_train import DEVICE, turned
 
-    whole, shape = [], []
+    whole, shape, mirror = [], [], net.mirror.cpu().numpy()
     with torch.no_grad(), torch.autocast(DEVICE, torch.float16):
         for part in np.array_split(np.arange(len(pictures)), max(1, len(pictures) // 128)):
             x = torch.from_numpy(np.asarray(pictures[part])).to(DEVICE).permute(0, 3, 1, 2).float() / 255
-            both = []
+            both, lie = [], np.asarray(points[part])
             for flipped in (False, True):
-                told_of, pooled = net.seen(x.flip(3) if flipped else x)
+                there = torch.from_numpy(in_a_mirror(lie, mirror) if flipped else lie).to(DEVICE)
+                told_of, pooled = net.seen(x.flip(3) if flipped else x, there)
                 both.append((pooled.float(), turned(told_of.float(), torch.full((len(x),), flipped, device=DEVICE))))
             whole.append((both[0][0] + both[1][0]).cpu().numpy() / 2)
             shape.append((both[0][1] + both[1][1]).cpu().numpy() / 2)
@@ -134,62 +164,57 @@ def line(seen_of, smiles):
     return head, slopes[-1] - middle @ head, told
 
 
-def learn(net, metric, sure, crops, fits, out):
+def learn(net, crops, fits, out):
     """Learns both and writes them."""
-    import torch
+    from shape_train import DEVICE, loaded
 
-    from shape_train import DEVICE, Net
-
-    kept = torch.load(net, map_location="cpu", weights_only=False)
-    net = Net(kept["ways"])
-    net.load_state_dict(kept["net"])
-    net = net.to(DEVICE).eval()
-    sure = np.load(sure)
+    net = loaded(net).to(DEVICE)
     photos, people = Photos(crops, "marks.f32", fits + "/photos"), Photos(crops, "people.f32", fits + "/people")
-    ids, of_people = np.load(crops + "/photos.npz")["ids"][photos.numbers], np.load(crops + "/people.npz")
+    ids, of_people = np.load(crops + "/photos.npz")["ids"], np.load(crops + "/people.npz")
     who, smiling = of_people["who"][people.numbers], of_people["smiling"][people.numbers]
-    # (the crops of FFHQ's are read whole, in their order: that is their numbers'.)
-    seen_photos, told_photos = seen(net, np.load(crops + "/photos.npy", mmap_mode="r"))
-    _, told_people = seen(net, np.load(crops + "/people.npy")[people.numbers])
-    word, (score, ordinary) = labels(ids), scores(ids)
-    known = np.isfinite(word) & np.isfinite(score)
-    lips = np.minimum(photos.lips, WIDE_OPEN)
-    left, agree = [], []
-    for name, of, theirs in (("landmarks", photos.shape, people.shape),
-                             ("network", told_photos[photos.numbers] @ sure["gain"].T, told_people @ sure["gain"].T)):
-        a = by_others(of[known], photos.smiles[known], np.c_[word, lips][known], photos.alike[known])
-        b = np.linalg.lstsq(over_rest(people.smiles, who, smiling)[smiling], over_rest(theirs, who, smiling)[smiling], rcond=None)[0]
-        left.append((a + b) / 2)
-        agree = [np.linalg.norm(x) for x in (*a, *b)] + [x @ y / np.linalg.norm(x) / np.linalg.norm(y) for x, y in zip(a, b)]
-        print("left in what the %s tell, in deviations: FFHQ's people %.1f (shut) %.1f (teeth), Ava's %.1f %.1f; alike %.2f %.2f" % (
-            name, *agree))
-    shows = np.maximum(photos.lips - smile_learn.SHUT, 0)
+    words = said(photos, ids)
+    known = np.isfinite(words).all(1)
+    a = by_others(photos.shape[known], photos.smiles[known], words[known], photos.alike[known])
+    b = np.linalg.lstsq(over_rest(people.smiles, who, smiling)[smiling], over_rest(people.shape, who, smiling)[smiling], rcond=None)[0]
+    left = (a + b) / 2
+    print("left in what the landmarks tell, in deviations: FFHQ's people %.1f (shut) %.1f (teeth), Ava's %.1f %.1f; alike %.2f %.2f" % (
+        *(np.linalg.norm(x) for x in (*a, *b)), *(x @ y / np.linalg.norm(x) / np.linalg.norm(y) for x, y in zip(a, b))))
+    (seen_photos, told_photos), (seen_people, _) = (
+        seen(net, np.load("%s/%s.npy" % (crops, name), mmap_mode="r"), np.load("%s/%s.points.npy" % (crops, name)))
+        for name in ("photos", "people"))
+    photos = Photos(crops, "marks.f32")
+    score, ordinary = scores(ids[photos.numbers])
+    known, shows = np.isfinite(score), np.maximum(photos.lips - smile_learn.SHUT, 0)
     smiles = np.c_[score / ordinary, shows / shows[score > smile_learn.SMILING].mean()][known]
     head, base, told = line(seen_photos[photos.numbers][known], smiles)
     off = (told - smiles).std(0)
     print("%d photos; a smile is seen %.2f off (r %.2f), the teeth's %.2f (r %.2f)" % (
         known.sum(), off[0], np.corrcoef(told[:, 0], smiles[:, 0])[0, 1], off[1], np.corrcoef(told[:, 1], smiles[:, 1])[0, 1]))
-    moves = np.fromfile(fits + "/photos/moves.f32", np.float32).reshape(1 + WAYS + SMILES, MARKS, 3).astype(float)
+    moves = np.fromfile(fits + "/people/moves.f32", np.float32).reshape(1 + WAYS + SMILES, MARKS, 3).astype(float)
     eyes = [moves[0][list(corners)].mean(0) for corners in smile_learn.EYES]
-    worn = (moves[1 + WAYS:] + np.einsum("sj,jic->sic", left[0], moves[1:1 + WAYS])) / np.hypot(*(eyes[0] - eyes[1])[:2])
-    np.savez(out, shut=worn[0].astype("<f4"), teeth=worn[1].astype("<f4"), leaves=left[1], head=head, base=base, off=off)
+    worn = (moves[1 + WAYS:] + np.einsum("sj,jic->sic", left, moves[1:1 + WAYS])) / np.hypot(*(eyes[0] - eyes[1])[:2])
+    np.savez(out, shut=worn[0].astype("<f4"), teeth=worn[1].astype("<f4"), head=head, base=base, off=off)
+    np.save(os.path.join(os.path.dirname(out), "told_photos.npy"), told_photos.astype("<f4"))
+    for name, of in (("photos", seen_photos), ("people", seen_people)):
+        np.r_[[off], of @ head + base].astype("<f4").tofile(os.path.join(os.path.dirname(out), "smiles_%s.f32" % name))
 
 
-def told(network, crops, out):
-    """What the game's network reads on each picture and on its mirror's, for shape_marks.tscn --told: told_photos.f32, told_people.f32."""
+def told(network, crops, name, out, every="1"):
+    """What the game's network reads on one in [every] of these photos and on its mirror image: told_<name>.f32, per photo its number, how
+    surely it is told, and both; beside it, these photos' own rows of shape_crops.py's."""
     import onnxruntime
 
     session = onnxruntime.InferenceSession(network, providers=["CPUExecutionProvider"])
-    for name in ("photos", "people"):
-        pictures = np.load("%s/%s.npy" % (crops, name), mmap_mode="r")
-        ways, sure = [], None
-        for part in np.array_split(np.arange(len(pictures)), max(1, len(pictures) // 64)):
-            x = np.asarray(pictures[part]).transpose(0, 3, 1, 2).astype(np.float32) / 255
-            both = [session.run(None, {"face": np.ascontiguousarray(way)}) for way in (x, x[..., ::-1])]
-            sure = both[0][1]
-            ways.append(np.c_[both[0][0], both[1][0]])
-        np.concatenate([sure.ravel(), np.concatenate(ways).ravel()]).astype(np.float32).tofile("%s/told_%s.f32" % (out, name))
-        print(name, len(pictures))
+    mirror = smile_learn.mirrored()
+    rows = np.fromfile("%s/%s.f32" % (crops, ROWS[name]), np.float32).reshape(-1, 1 + WHO + MARKS * 3)[::int(every)]
+    rows.tofile("%s/%s.f32" % (out, ROWS[name]))
+    pictures, points = np.load("%s/%s.npy" % (crops, name), mmap_mode="r"), np.load("%s/%s.points.npy" % (crops, name))
+    with open("%s/told_%s.f32" % (out, name), "wb") as file:
+        for number in rows[:, 0].astype(int):
+            face, there = pictures[number].transpose(2, 0, 1).astype(np.float32) / 255, points[number][None]
+            ways, sure = session.run(None, {"face": np.stack([face, face[..., ::-1]]), "points": np.r_[there, in_a_mirror(there, mirror)]})
+            np.concatenate([[number], sure.ravel(), ways.ravel()]).astype(np.float32).tofile(file)
+    print(name, len(rows))
 
 
 def measures(shapes, moves):
@@ -199,10 +224,10 @@ def measures(shapes, moves):
     return np.stack([np.mean([apart(*pair) for pair in pairs], 0) for pairs in MEASURES.values()], 1) / apart(*IRISES)[:, None]
 
 
-def left(metric, crops, fits):
+def left(metric, crops, rows, fits):
     """Prints what a smile leaves in the faces fitted, and how far those of people whose heads are known are from them."""
     metric, ids, of = np.load(metric), np.load(crops + "/photos.npz")["ids"], np.load(crops + "/people.npz")
-    photos, people = Photos(crops, "marks.f32", fits + "/photos"), Photos(crops, "people.f32", fits + "/people")
+    photos, people = Photos(rows, "marks.f32", fits + "/photos"), Photos(rows, "people.f32", fits + "/people")
     moves = np.fromfile(fits + "/photos/moves.f32", np.float32).reshape(1 + WAYS + SMILES, MARKS, 3).astype(float)
     who, smiling = of["who"][people.numbers], of["smiling"][people.numbers]
     root = np.linalg.inv(metric["root"].astype(float))

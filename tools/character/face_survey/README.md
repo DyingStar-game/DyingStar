@@ -32,7 +32,7 @@ cd ~/datasets/ffhq
    `corr.npz` is step 3's, set right): `pack_face_fit.tscn -- --npz=corr.npz` ships it in `face_fit.res`, which the game's
    photo-to-character lays a head on a photo by (`FaceFit`).
    `smile_learn.py`, then `pack_face_fit.tscn -- --smiles=smile.npz`: what a smile does to the landmarks, over FFHQ's adults, in the same
-   file (`smile_seen.py`'s now, which begins with these: below, "The shape a photo shows"). A photo's smile is told by it and left out of
+   file (`smile_seen.py`'s now, which begins with these: below, "A smile is not a shape"). A photo's smile is told by it and left out of
    the face. The bank's own smiles draw the jaw in by a tenth and leave the nose as it
    is, where people's widen the nose by 7 hundredths of the eyes' distance and hardly touch the jaw: told by those, whoever smiled was
    given a mouth, a nose and a jaw too wide.
@@ -68,7 +68,9 @@ cd ~/datasets/ffhq
    `lines_stats.py`, `lines_train.py` and `lines_law.py`: the lines of a face. The first counts and measures those traced by hand on 601
    photos (FFHQ-Wrinkle), what the layouts of `../skin_detail/make_face_lines.py` are drawn from; the second learns to trace them on any
    photo (81 % of the strokes of photos held out, 86 % of its own being true) and traces FFHQ's adults; the third turns that ink, by way
-   of our own faces drawn with lines of known depths, into how deep people's are by age, sex and origin: `ComplexionMaps.LINES_*`.
+   of our own faces drawn with lines of known depths, into how deep people's are by age, sex and origin: `ComplexionMaps.LINES_*`. Layouts
+   that change must keep the ink of each depth, zone by zone (thirty people drawn with both at the same depths), or all of it is to do again.
+   `lines_stats.py hue` tells what colour lines are: `line_hue` and `lid_hue` of `human_skin.gdshader`.
    `shade_measure.py`: what colour a face takes in its own shade, on photos and on our renders: what `SHADE_TINT`
    (`human_skin_light.gdshaderinc`) is set on. Where the skin is a third as light as the lit cheek, ln(r/g) is 0.17 over it
    on 300 photos and 0.12 on ours (0.46 before: the picture's tone curve and saturation deepen what is dark).
@@ -106,8 +108,8 @@ cd ~/datasets/ffhq
    `--mirror` with `--heads`, on a screen (no `--headless`): the characters put right first, as the creator does (`PhotoMirror`),
    which is what players get: their brows, their lids and their hair, no other part of the face.
 
-   On its 20 validation people (metrical, mean per person, 2026-12-26): the sliders fitted straight to the scans 0.54 mm (they
-   can make real faces), the mean face of a person's sex, age and origins 1.65, the character made of the front photo 1.46, of
+   On its 20 validation people (metrical, mean per person, 2026-12-26): the sliders fitted straight to the scans 0.45 mm (they
+   can make real faces; 0.41 since 2026-12-28, ../real_heads/README.md), the mean face of a person's sex, age and origins 1.65, the character made of the front photo 1.46, of
    the front and both sides 1.44. Before the reader's own errors were told apart from the face's shape (`misread.py`,
    ../real_heads/README.md) and foreheads were a woman's and a man's, those were 1.77, 1.68 and 1.64: women came out with a man's
    brow, broad and older than their photo. Putting the whole face right by how it reads once drawn took it away from the scans at each
@@ -272,9 +274,11 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
 5. What `FaceFromPhoto` reads against tables of our own renders must be measured again when the renders change (the
    skin's or the creator's light, the brows' assets, the lips' shading): the eyebrows' styles, shades, densities and thicknesses
    (`PhotoBrows.STYLE_MASS_*`, `STYLE_DEPTH_*`, `SHADE_*`, `DENSITY_SHARE`, `THICK_*`: the commands are in `photo_brows.gd`) and the lips' colours
-   (`PhotoAppearance.LIPS_DRAWN`: `photo_pairs.tscn --plain="t20:1:30:2;t85:1:30:0" --set=<skin_tone 0.2 and 0.85> --bare
+   (`PhotoAppearance.LIPS_DRAWN`: `photo_pairs.tscn --plain="t20:1:30:2;t85:1:30:0" --set=<skin_tone 0.2 and 0.85, four skin_seed of each> --bare
    --front --sweep=lip_colour:0,1,...,15`, then `measure_photos.tscn` on the fronts and, per colour, the lips over the cheek as
-   `PhotoAppearance.lips_over_skin` gives them). `LIPS_BARE` is the same measure on photos of bare lips, by skin tone (300 of
+   `PhotoAppearance.lips_over_skin` gives them; `LIPS_ON_TONES`, what the skin adds: seven of the colours on skins of 0.35, 0.5, 0.65 and
+   0.75 too, for it does not grow in a line from the fair to the dark, less what they are at 0.2. One seed is not enough: how red
+   somebody's own lips are comes from it). `LIPS_BARE` is the same measure on photos of bare lips, by skin tone (300 of
    FFHQ's women, 2026-12-26: those whose odds of lipstick the network reads low).
 
 ### Who a photo shows, and what would draw them: the photo's network
@@ -306,6 +310,9 @@ What it learnt of beards on our own characters is put right by photos: `measure_
 eye (2026-12-28), how long their beard is, whether their cheeks are bare and whether they wear a moustache alone. It says 14 mm of a
 beard of 8 and 44 of one of 28 (`PhotoLook.BEARD_LENGTH_WORN`), and gave a full beard to six goatees in ten: the sideburns that `PhotoTraits`,
 which learnt on photos, tells say it better (`BARE_CHEEKS`, `MOUSTACHE_ALONE`: fitted on 80 of them, right for 86 and 96 in 100 of the others).
+All 160 wear a moustache: none could tell that a chin fuller than the lip is no moustache alone, and a beard worn under the jaw was shaved
+off (2026-12-29). Nor is a day's growth as grey as the beard it would make: its white hairs do not show, and by the law of grown beards a man
+of 58 had grains of salt on his chin (`STUBBLE_GREY`: 18 stubbles of men over 40 told by eye).
 
 Learn it again when what it reads changes: the cuts' or the beards' shape (`HairGroom`, `BeardGroom`), a setting added to
 `PhotoLook`'s lists, the creator's light. Our pictures come from `RandomLook`, half of them further than people wear.
@@ -318,52 +325,89 @@ silent: how full its cheeks are, how its bones stand out. `FaceFit` weighs its w
 
 ```bash
 DAY=$HOME/datasets/<day>; SURVEY=tools/character/face_survey; TORCH=$HOME/datasets/ffhq/.torch/bin/python    # (from the repository's root)
+AVA=$HOME/datasets/ava256; HEADS=$AVA/real_heads; RELIEF="$HEADS/relief/kinds_shapes.json $HEADS/reader/corr.npz,$HEADS/reader/misread.npz"
 .venv/bin/python $SURVEY/shape_metric.py $DAY/metric.npz                        # (needs ../real_heads' keys.npz)
-.venv/bin/python $SURVEY/shape_crops.py <look_crops.py's labels.npz> <Ava-256>/landmarks.jsonl,<Ava-256>/landmarks_smiles.jsonl \
-    $DAY/shape                                                                  # 3 min (the smiles: ava/fetch.py --smiles)
-for i in 0 1 2; do godot --path . res://$SURVEY/look_views.tscn -- --out=$DAY/faces --seed=$((600000 + i * 10000)) --looks=4000 --views=3 \
-    --booths=6 --face --backs=<look_crops.py's crops.npy> & done; wait          # 36 000 pictures of ours, 47 min
+.venv/bin/python $SURVEY/ava/develop.py $AVA/data $AVA/developed                # (Ava's photos come dark and greenish; the smiling ones too)
+.venv/bin/python $SURVEY/shape_crops.py <look_crops.py's labels.npz> $AVA/landmarks_developed.jsonl,$AVA/landmarks_smiles_developed.jsonl \
+    $DAY/shape <the photos the game is judged on>.txt                           # 6 min
+for i in 0 1; do godot --path . res://$SURVEY/look_views.tscn -- --out=$DAY/faces --seed=$((600000 + i * 10000)) --looks=6000 --views=3 \
+    --booths=6 --face --size=340 --backs=<look_crops.py's crops.npy> & done; wait          # 36 000 pictures of ours
+.venv/bin/python $SURVEY/shape_crops.py --drawn $DAY/faces <face_landmarker.task>          # (where their landmarks lie)
 marks() { for i in $(seq 0 7); do godot --headless --path . res://$SURVEY/shape_marks.tscn -- --in=$DAY/shape/$1.f32 --out=$2 --part=$i/8 $3 & done; wait; }
-marks marks $DAY/fits/photos; marks people $DAY/fits/people                     # what landmarks say of FFHQ's and of Ava's, 15 min
-SHAPE="$TORCH $SURVEY/shape_train.py $DAY/faces $DAY/shape $DAY/metric.npz"
-$SHAPE <look_train.py's look.pt> $DAY/drawn.pt                                  # from our pictures, 10 min
-for k in 0 1 2 3 -1; do                                                         # then from real people too: 4 min each
-    $SHAPE $DAY/drawn.pt $DAY/real_$k.pt --people=32 --marks=$DAY/fits/photos --epochs=2 --rate=2e-4 --fold=$k; done
-.venv/bin/python $SURVEY/shape_sure.py $DAY/metric.npz $DAY/sure.npz $DAY/real_[0-3].pt.people.npz
-$TORCH $SURVEY/smile_seen.py learn $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/shape $DAY/fits $DAY/smile_seen.npz     # a smile, 2 min
+marks marks $DAY/fits/photos; marks people $DAY/fits/people                     # what landmarks say of FFHQ's and of Ava's, 40 min
+#   (which also tell the means of each sex and origin: ../real_heads/README.md, 11.; the labels are told over them before the network learns)
+DAVID="$TORCH tools/character/real_heads/david.py <normal-model-vitl16_384.onnx>"                   # what light says of each: 7 a second
+$DAVID $DAY/shape/relief --side=256; $DAVID $DAY/shape/relief_people --side=256; $DAVID $DAY/faces --drawn=340 --every=3
+.venv/bin/python tools/character/real_heads/smile_keys.py ways                  # how one's smile is not another's
+.venv/bin/python $SURVEY/shape_relief.py learn $RELIEF $DAY/shape/people.f32,$DAY/fits/people,$DAY/shape/relief_people $HEADS/relief/errors.npz
+.venv/bin/python $SURVEY/shape_relief.py tell $RELIEF $DAY/shape/marks.f32,$DAY/fits/photos,$DAY/shape/relief $HEADS/relief/errors.npz $DAY/fits/both
+.venv/bin/python $SURVEY/shape_relief.py maps $DAY/shape/marks.f32 $DAY/shape/relief $DAY/shape/maps.npy
+$TORCH $SURVEY/shape_train.py $DAY/faces $DAY/shape $DAY/metric.npz <torchvision's convnext_tiny.pth> $DAY/shape.pt \
+    --relief=$DAY/shape/maps.npy --marks=$DAY/fits/both --relief-count=3 --epochs=7                                       # 1 h 03, 5 GB
+smile() { $TORCH $SURVEY/smile_seen.py learn $DAY/shape.pt $DAY/shape $DAY/fits $DAY/smile_seen.npz; }      # how much each photo smiles, 2 min
+smile
+marks marks $DAY/fits/photos --smiles=$DAY/smiles_photos.f32; marks people $DAY/fits/people --smiles=$DAY/smiles_people.f32       # 40 min
+smile                                                                           # (and what a smile leaves in faces fitted knowing it)
+.venv/bin/python $SURVEY/shape_sure.py $DAY/metric.npz $DAY/shape $DAY/smile_seen.npz $DAY/sure.npz $DAY/shape.pt.people.npz    # its worth
 PYTHONPATH=$HOME/datasets/ffhq/.onnx/lib/python3.12/site-packages \
-    $TORCH $SURVEY/shape_export.py $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/smile_seen.npz $DAY/face_shape.onnx     # (and its check)
+    $TORCH $SURVEY/shape_export.py $DAY/shape.pt $DAY/metric.npz $DAY/sure.npz $DAY/smile_seen.npz $DAY/face_shape.onnx    # (and its check)
 cp $DAY/face_shape.onnx assets/_universe/characters/human/face_models/
-godot --headless --path . res://$SURVEY/pack_face_fit.tscn -- --smiles=$DAY/smile_seen.npz
+#   ../real_heads/misread.py again, with this smile_seen.npz (its README, 10.), then
+godot --headless --path . res://$SURVEY/pack_face_fit.tscn -- --smiles=$DAY/smile_seen.npz --misread=$HEADS/reader/misread.npz
 ```
 
-Four of the five networks taught from real people leave a quarter of them out, for `shape_sure.py` to know what it is worth on people it
-never saw; the fifth, taught from all of them, is the game's.
+(The first time nothing says how much a photo smiles, and the landmarks of all are read as a face at rest's. The faces the network learns
+from are better fitted knowing it: once it is told, `shape_relief.py learn` and `tell` may be run over those and the network taught on.
+Two more passes so, on 2026-12-29, told no more of strangers: 0.321 of a face at rest for 0.324, 0.194 of one that smiles for 0.204.)
 
-What it is worth (2026-12-26). On Ava-256's 256 people, each read by a network that never saw them, one photo from the front: the face
-is 3.31 mm off where the landmarks alone leave 3.42 and the mean face the game takes 4.07; of what sets a face's relief apart from the
-mean's, 0.52 is kept, for 0.43. On NoW's 20 scans, which taught nothing: 1.41 mm from one photo (1.44 without it, 1.64 for the mean face),
-and 0.70 of their cheeks' own relief for 0.62. It tells about a quarter of what each way is: a photo from the front still shows little of
-how far forward a face stands.
+FFHQ's people were nobody's head: a photo's landmarks alone said something of them, and hardly anything of a nose or of a cheek. DAViD
+(`../real_heads/david.py`), a network taught on drawn people, reads which way the skin faces at every pixel, and `shape_relief.py` turns that
+into a face of ours. It learns how DAViD errs on Ava-256's people, whose heads are known, before it is believed on anybody else's photo
+(`shape_relief.py kinds`, `looks.tscn`, then `learn`: its own comment). It is too large for the game (1.7 GB): it teaches the game's.
 
-Learn it again when the law of faces moves (`../real_heads/population.py`): its directions are what it tells. (The network itself speaks in
-keys' weights: a law worked out again from the same keys can wait.)
+What it is worth (2026-12-28). None of Ava-256's 256 people taught it: they tell what it says of a stranger. From one photo from the front, of
+what sets a face at rest apart from those of people like it, the landmarks alone tell 0.34, and 0.30 of its relief; with the network's word
+0.42 and 0.39. Smiling, 0.23 and 0.18, then 0.30 and 0.25. DAViD's own reading of the same photos tells 0.44 of the relief at rest: a photo
+from the front shows no more of how far forward a face stands. On NoW's 20 scans, which taught nothing, the face made of
+one photo from the front is 1.16 mm from the person's, for 1.41 of the usual face of their sex, age and origins (`eval_now.py`, their size
+left aside; 1.36 for 1.68 with it): 18 % nearer, where the network taught on our drawings alone made it 11.
 
-**A smile is not a shape.** Half of FFHQ smiles, and neither the landmarks' fit nor the network had seen a smile apart from the face that
-wears it. By both together, a whole smile widened the mouth and the nose by a deviation of people (+1.2 and +1.0), thinned the upper lip
-(-0.6) and shortened the chin (-0.8). `smile_seen.py` learns what a smile leaves in each, from 15 000 people of FFHQ's and from Ava's 256,
-each at rest and smiling; it is then taken off, as much as the photo smiles. What is left (2026-12-27): 0.07 in the middle of twelve measures
-of 16 000 faces, for 0.48. On 33 people of NoW's photographed both ways, who taught none of it, the faces made of one's two photos lie 1.30 mm
-apart for 1.62 (two people's, 2.62), the smiling one's mouth 0.2 hundredths of the eyes' distance wider for 5.9. To tell it again:
+Taught too from three quarters of the captured people (`--people=12 --fold=0`), it told no more of the others: 0.35 of their relief for 0.36.
+
+When the keys move (`../real_heads/keys.py`), or the law of faces, all of it is to do again: what each picture teaches is told in their ways.
+(The game's own was taught in three goes: seven passes, then two more each time the heads were put right, at a rate of 6e-5: hair taken for
+jaws, then the mouths; its last layer is carried to the new keys first, and starts nearly where it was.)
+
+**A smile is not a shape.** Four photos in five of FFHQ's smile, and neither the landmarks' fit nor the network had seen a smile apart from
+the face that wears it. By both together, a whole smile widened the mouth and the nose by a deviation of people (+1.2 and +1.0), thinned the
+upper lip (-0.6) and shortened the chin (-0.8).
+
+So the first thing the network tells of a photo is how much it smiles (`smile_seen.py`), and the rest goes by it: what a smile does to
+the landmarks and to what the network reads is taken off, as much as the photo smiles; and as everyone smiles in their own way, what is left
+is believed less, the landmarks' word (`../real_heads/misread.py`, a third kind of reading) and the network's (`shape_sure.py`, learnt at rest
+and in a smile). With one word for all photos, somebody who smiles was given a face further from theirs than need be: of the relief that
+sets a face apart 0.20 was told, and 0.25 is now; and a face at rest, no longer told as if it might smile, gains too (0.38, then 0.39).
+
+What a whole smile still leaves in the faces: 0.14 of a deviation of people, over all their measures (0.25 before), on FFHQ's as on Ava-256's,
+whose faces at rest are known: the nose 0.2 narrower or as it was, the eyes 0.1 more open. One person's face made of a photo at rest and of one
+that smiles are 1.5 mm apart, two people's 3.4. To tell it again:
 
 ```bash
-~/datasets/ffhq/.onnx/bin/python $SURVEY/smile_seen.py told assets/_universe/characters/human/face_models/face_shape.onnx $DAY/shape $DAY/told
-marks marks $DAY/after/photos --told=$DAY/told/told_photos.f32; marks people $DAY/after/people --told=$DAY/told/told_people.f32
-.venv/bin/python $SURVEY/smile_seen.py left $DAY/metric.npz $DAY/shape $DAY/after
+TOLD="$HOME/datasets/ffhq/.onnx/bin/python $SURVEY/smile_seen.py told assets/_universe/characters/human/face_models/face_shape.onnx $DAY/shape"
+$TOLD photos $DAY/told 10; $TOLD people $DAY/told                               # one photo in ten of FFHQ's: 0.1 s each
+after() { for i in $(seq 0 7); do godot --headless --path . res://$SURVEY/shape_marks.tscn -- --in=$DAY/told/$1.f32 --out=$DAY/after/$2 \
+    --told=$DAY/told/told_$2.f32 --part=$i/8 & done; wait; }
+after marks photos; after people people
+.venv/bin/python $SURVEY/smile_seen.py left $DAY/metric.npz $DAY/shape $DAY/told $DAY/after
 ```
 
-(Learnt again over fits made with the moves it wrote, it adds to them what is still left.) `outline_over.tscn` then measures how much
-further a smile brings the cheeks' edge, which no landmark shows: `PhotoOutline.CHEEKS_SMILING`.
+(Learnt again over fits made with the moves it wrote, it adds to them what is still left.) The smile is told once: what it leaves in the
+network's word is taken off before the fit, by as much as the network itself says the photo smiles. Left to be found with the face, by both
+words, the smile the fit chose was another, and the mouth and the nose went narrower for it (by 0.5 of a deviation; 2026-12-28).
+
+**The outline, gone.** Where a face ends on its photo was read along 14 rays, and our head's edge brought there. It helped while the shape came
+from landmarks alone; beside this network it took the heads further from the true ones, on photos at rest, smiling, dark, warm or blurred
+(292 photos of people whose heads are known, 2026-12-28).
 
 ### The lines, the dimple and the make-up a photo shows: the third network
 
@@ -441,8 +485,8 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   the lids of FFHQ's women, made up and bare, against their skin and `lids_measure.py law` prints what `PhotoMakeup` tells the colour of
   a shadow by: the hue the lids would have bare, by the skin's lightness, the origin and the light that the white of the eyes shows.
 - **What the lips show**: how red bare lips are over the cheeks depends on who wears them (ln r/g: European men 0.42, women 0.46, East Asian 0.49
-  to 0.71, Indian 0.27 to 0.42, Black 0.04 to 0.19: FFHQ's medians): `LIP_TONES` and `LIP_OWN` of `human_skin_detail.gdshaderinc`. A
-  lipstick's shine is the lower lip's brightest 2, 5 and 0.5 % over its middle (`lip_paint_shine` and `lip_paint_roughness` of
+  to 0.71, Indian 0.27 to 0.42, Black 0.04 to 0.19: FFHQ's medians), and from one person to the next (0.25): the faces' complexions hold
+  both (`../complexion/README.md`, step 5). A lipstick's shine is the lower lip's brightest 2, 5 and 0.5 % over its middle (`lip_paint_shine` and `lip_paint_roughness` of
   `human_skin.gdshader`).
 - **Where it lies**: `eye_field.py photos` (450 women made up, 450 bare). The mean of the ones less that of the others is no shadow:
   it is the line, the lashes and the shadow at once, darkest at the eye's outer corner, and a shadow painted by it was three times
@@ -476,7 +520,10 @@ hard.) What a face's own line is, what each style of the catalogue adds to it an
 (`brow_lines.py` makes both tables; what is left from one face to the next is 0.2 to 0.4 mm), so the style and the sliders are
 solved for the photo's line at once (`PhotoBrows.laid`) and `PhotoMirror` has only the face's own line left to read off its
 drawings. The brow's masses are put right the same way: what the drawings read over what the tables say is the face's, and is
-taken off what the photo's brow is asked. Keeping the round that read the nearest instead was keeping the luckiest reading.
+taken off what the photo's brow is asked. Keeping the round that read the nearest instead was keeping the luckiest reading. (Since
+2026-12-28 a character is compared holding its breath, and one drawing reads as the next: a style that was drawn is judged by what it
+showed itself, and the last brows are chosen among those drawn. By the tables alone a dark-haired man got brows that are his on other
+heads and end too soon on his, when the right ones had been drawn: of 25 people the tail's mass is 0.012 off the photo's, for 0.016.)
 
 Nothing in the creator moved a brow's tail, and it is where brows differ the most: 2.4 mm from one person to the next, falling with age,
 lower on men (over the brow's own middle, 22 mm out from the eye's: women -2.1 mm at 17-30, -3.3 at 45-58; men -2.3 and -4.5). Judged on
@@ -501,6 +548,10 @@ their studio photo, for the shade of the eye's socket is in every measure of a b
 
 Every table of `PhotoBrows`, the styles people wear (`hair_stats.json`) and `RandomLook`'s brows are to be made again after such
 changes of the brows' shape, in that order.
+
+What colour a brow is goes by the hair's pigments, but not as a head of hair's: `brow_hue.py`, `CharacterAppearance.BROW_HUE`. A head's gold
+comes of the many hairs light goes through; a brow is one layer of them on the skin, and those of fair people came out straw where photos'
+are a grey brown.
 
 Averaging photos laid over each other says nothing of how thick a brow is: each is measured on its own middle (`PhotoBrows.measure`'s
 "thick"), or the mean of thin brows at different heights is one thick band -- what the catalogue's had been set on. A brow's head is

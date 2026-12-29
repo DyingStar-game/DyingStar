@@ -2,17 +2,25 @@
 """Real faces for the network that reads a face's shape (shape_train.py), cut as the game cuts one for it (FaceDetectNative.Shape):
 the face alone, its eyes level.
 
-    .venv/bin/python shape_crops.py <look_crops.py's labels.npz> <Ava-256's landmarks.jsonl>[,<smiling>] <out dir> [photos=16000]
+    .venv/bin/python shape_crops.py <look_crops.py's labels.npz> <Ava-256's landmarks.jsonl>[,<smiling>] <out dir> [<left out.txt>]
+    .venv/bin/python shape_crops.py --drawn <look_views.tscn's folder> <face_landmarker.task>
 
-photos.npy, photos.npz   FFHQ's (N x SIZE x SIZE x 3 bytes; "male", "years"), whose shape nobody knows: what a photo looks like
+photos.npy, photos.npz   FFHQ's (N x SIZE x SIZE x 3 bytes; "male", "years"), whose shape nobody knows: every adult alone on theirs, but
+                         those of <left out.txt> (numbers, one a line: the photos the game is judged on)
+photos.points.npy        their 478 landmarks as they fall on those cuts, -1 to 1 from side to side
+relief/views.tsv         the squares of them ../real_heads/david.py is to read, for shape_relief.py
 marks.f32                who each of them shows and its landmarks, for shape_marks.tscn to tell what they say of its shape
 people.npy, people.npz   Ava-256's 256 people from the front and aside, whose heads were captured: "who", "camera", "turn", and how much
                          of each of face_population.json's keys theirs has ("face": ../real_heads/keys.py) and the mean one of people
-                         like them ("usual"); then, "smiling", from the front as they smile
+                         like them ("usual"); then, "smiling", from the front as they smile; people.points.npy, their landmarks
 people.f32               as marks.f32, those photos of theirs from the front, numbered by their place in people.npy
+relief_people/views.tsv  as relief/views.tsv, of people.npy's photos
 
-<landmarks.jsonl>, <smiling>: dump_landmarks.tscn's on Ava's photos (../real_heads/README.md, 9.), at rest and smiling (ava/fetch.py,
---smiles). All of it stays beside the photos (~/datasets).
+<landmarks.jsonl>, <smiling>: dump_landmarks.tscn's on Ava's photos (../real_heads/README.md, 10.), at rest and smiling (ava/fetch.py,
+--smiles), developed (ava/develop.py): as they come they are dark and greenish, like no photo of a player's. All of it stays beside the
+photos (~/datasets).
+
+--drawn: views_<seed>.points.npy, MediaPipe's landmarks on each of our own pictures, the same way (NaN where it sees no face).
 """
 import json
 import os
@@ -27,7 +35,8 @@ sys.path[:0] = [HERE, os.path.join(HERE, "../real_heads")]
 from look_crops import FRAMED_BY  # noqa: E402
 
 FFHQ = os.path.expanduser("~/datasets/ffhq/images1024x1024")
-SIZE = 192
+SIZE = 256
+RELIEF = 1.9  # the side of the square David reads, in the face's heights
 # Half the square, in the eyes' distances or from the eyes to the mouth, and how far down between them its middle is.
 WIDE, TALL, DOWN = 1.5, 1.35, 0.35
 
@@ -53,12 +62,58 @@ def crop(job):
     return np.asarray(picture.transform((SIZE, SIZE), Image.QUAD, (corners / shrunk).reshape(-1).tolist(), Image.BILINEAR))
 
 
+def placed(points, framed):
+    """Landmarks (n x 478 x 2 and more, px) as they fall on what is cut of a photo by [framed] (n x 4 x 2): -1 to 1 from side to side."""
+    out = np.zeros((len(points), points.shape[1], 2), np.float32)
+    for k, (p, marks) in enumerate(zip(points, framed)):
+        right, down, centre = axes(*marks)
+        out[k] = np.linalg.solve(np.stack([right, down], 1), (p[:, :2] - centre).T).T
+    return out
+
+
+def _marks(job):
+    """MediaPipe's landmarks on a run of our pictures."""
+    import mediapipe as mp
+    from landmarks import _init
+    path, first, count, side, model = job
+    _init(model)
+    from landmarks import _landmarker
+    out = np.full((count, 478, 2), np.nan, np.float32)
+    pictures = np.memmap(path, np.uint8, "r", offset=first * side * side * 3, shape=(count, side, side, 3))
+    for k in range(count):
+        found = _landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(pictures[k]))).face_landmarks
+        if found:
+            out[k] = [[2 * p.x - 1, 2 * p.y - 1] for p in found[0]]
+    return out
+
+
+def drawn(folder, model, side=340, run=500):
+    """views_<seed>.points.npy, of every views_<seed>.bin of a folder."""
+    for name in sorted(os.listdir(folder)):
+        if name.startswith("views_") and name.endswith(".bin"):
+            path = os.path.join(folder, name)
+            count = os.path.getsize(path) // (side * side * 3)
+            with ProcessPoolExecutor(6) as pool:
+                out = np.concatenate(list(pool.map(_marks, [(path, k, min(run, count - k), side, model) for k in range(0, count, run)])))
+            np.save(path[:-4] + ".points.npy", out)
+            print("%s: %d pictures, a face seen on %d" % (name, count, np.isfinite(out[:, 0, 0]).sum()), flush=True)
+
+
 def cut(jobs, path):
     out = np.lib.format.open_memmap(path, mode="w+", dtype=np.uint8, shape=(len(jobs), SIZE, SIZE, 3))
     with ProcessPoolExecutor(6) as pool:
         for k, picture in enumerate(pool.map(crop, jobs, chunksize=32)):
             out[k] = picture
     out.flush()
+
+
+def squares(folder, names, paths, points):
+    """What David is to read of these photos: views.tsv."""
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "views.tsv"), "w") as f:
+        for name, path, (top, chin) in zip(names, paths, np.asarray(points)[:, (10, 152), :2]):
+            side = RELIEF * np.hypot(*(top - chin))
+            f.write("%s\t%s\t%.1f\t%.1f\t%.1f\n" % (name, path, *((top + chin) / 2 - side / 2), side))
 
 
 def true_faces():
@@ -93,16 +148,20 @@ def rows(numbers, male, years, group, points):
 
 
 def main():
+    if sys.argv[1] == "--drawn":
+        drawn(*sys.argv[2:4])
+        return
     labels, marks, folder = np.load(sys.argv[1]), sys.argv[2].split(","), sys.argv[3]
-    most = int(sys.argv[4]) if len(sys.argv) > 4 else 16000
+    left_out = np.loadtxt(sys.argv[4], int, ndmin=1) if len(sys.argv) > 4 else []
     os.makedirs(folder, exist_ok=True)
     y, points = labels["y"], labels["points"]
-    good = np.flatnonzero((y[:, 1] >= 18) & (y[:, 17] == 1))
-    good = np.sort(np.random.default_rng(3).permutation(good)[:most])
+    good = np.flatnonzero((y[:, 1] >= 18) & (y[:, 17] == 1) & ~np.isin(labels["ids"].astype(int), left_out))
     ids = [str(i).zfill(5) for i in labels["ids"][good]]
-    cut([(os.path.join(FFHQ, i[:2] + "000", i + ".png"), points[k][list(FRAMED_BY), :2] * 1024.0) for i, k in zip(ids, good)],
-        os.path.join(folder, "photos.npy"))
+    paths = [os.path.join(FFHQ, i[:2] + "000", i + ".png") for i in ids]
+    squares(os.path.join(folder, "relief"), ids, paths, points[good] * 1024.0)
+    cut([(path, points[k][list(FRAMED_BY), :2] * 1024.0) for path, k in zip(paths, good)], os.path.join(folder, "photos.npy"))
     np.savez(os.path.join(folder, "photos.npz"), ids=ids, male=y[good, 0] > 0.5, years=y[good, 1])
+    np.save(os.path.join(folder, "photos.points.npy"), placed(points[good] * 1024.0, points[good][:, list(FRAMED_BY), :2] * 1024.0))
     rows(np.arange(len(good)), y[good, 0] > 0.5, y[good, 1], labels["groups"][good].argmax(1), points[good] * 1024.0).tofile(
         os.path.join(folder, "marks.f32"))
     print(len(ids), "photos", flush=True)
@@ -116,6 +175,9 @@ def main():
                     jobs.append((one["path"], theirs[-1][list(FRAMED_BY), :2]))
                     told.append((who, camera, one["turn"], *true[who], smiling > 0))
     cut(jobs, os.path.join(folder, "people.npy"))
+    np.save(os.path.join(folder, "people.points.npy"), placed(np.array(theirs), [marks for _, marks in jobs]))
+    names = ["%s_%s" % (one[0], os.path.splitext(os.path.basename(path))[0]) for one, (path, _) in zip(told, jobs)]
+    squares(os.path.join(folder, "relief_people"), names, [path for path, _ in jobs], theirs)
     who, camera, turn, face, usual, male, years, group, smiling = (np.array(of) for of in zip(*told))
     np.savez(os.path.join(folder, "people.npz"), who=who, camera=camera, turn=turn, face=face.astype(np.float32),
              usual=usual.astype(np.float32), male=male, years=years, smiling=smiling)

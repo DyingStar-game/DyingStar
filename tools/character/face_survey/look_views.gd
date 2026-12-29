@@ -6,14 +6,15 @@ extends Node
 ##
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/look_views.tscn -- --out=<dir> [--seed=0] [--looks=100] [--views=3] [--booths=6]
-##       [--backs=<crops.npy>] [--sheet] [--face]
+##       [--backs=<crops.npy>] [--sheet] [--face] [--size=256]
 ##
-## Writes <out>/views_<seed>.bin (SIZE x SIZE RGB pictures end to end) and <out>/views_<seed>.jsonl (per picture its character's seed,
-## where its eyes and its mouth's corners are, its angles, its settings). --backs: pictures (a .npy of N x S x S x 3 bytes) blurred
-## (their corners alone), for the backdrops. --sheet: a .png of each instead, to look at. --face: from nearer, the face alone, and with
-## each its shape, which shape_train.py learns to tell: how much of each of FacePopulation's keys it has ("face"), and how much the mean
-## face of people like it has ("usual").
+## Writes <out>/views_<seed>.bin (RGB pictures of --size pixels a side, end to end) and <out>/views_<seed>.jsonl (per picture its
+## character's seed, where its eyes and its mouth's corners are, its angles, its settings). --backs: pictures (a .npy of N x S x S x 3
+## bytes) blurred (their corners alone), for the backdrops. --sheet: a .png of each instead, to look at. --face: from nearer, the face
+## alone, and with each its shape, which shape_train.py learns to tell: how much of each of FacePopulation's keys it has ("face"), and how
+## much the mean face of people like it has ("usual").
 
+## The side of a picture (px) without --size.
 const SIZE: int = 256
 ## Half the square looked at (m), at the eyes and the mouth's middle.
 const HALF: float = 0.19
@@ -69,6 +70,7 @@ func _ready() -> void:
 	for i in int(args.get("booths", "6")):
 		var booth := Booth.new()
 		booth.half = FACE_HALF if _face else HALF
+		booth.side = int(args.get("size", str(SIZE)))
 		add_child(booth)
 		booths.append(booth)
 	for booth in booths:
@@ -294,6 +296,8 @@ class Booth:
 
 	## Half the square looked at (m).
 	var half: float = HALF
+	## The side of a picture (px).
+	var side: int = SIZE
 
 	var _viewport := SubViewport.new()
 	var _looks: HumanAppearance
@@ -307,7 +311,7 @@ class Booth:
 
 	func _ready() -> void:
 		_viewport.own_world_3d = true
-		_viewport.size = Vector2i(SIZE, SIZE)
+		_viewport.size = Vector2i(side, side)
 		_viewport.msaa_3d = Viewport.MSAA_4X
 		_viewport.mesh_lod_threshold = get_tree().root.mesh_lod_threshold
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS

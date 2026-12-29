@@ -4,7 +4,8 @@ extends Node
 ## 1280 px as the creator's dialog does), for learning or checking the photo-to-character outside the game
 ## (Ava-256, NoW). One JSON line per photo, written as it goes: { "path", "found", "turn", "points": [x, y, z, ...]
 ## (pixels, MediaPipe's depth), "size": [w, h] }; with --profile also, on a true profile, "profile": PhotoProfile's
-## outline ({ "facing", "points": [x, y, ...], "height", "nose_tip": [x, y] }). Run headless:
+## outline ({ "facing", "points": [x, y, ...], "height", "nose_tip": [x, y] }); with --masks=<folder> also "mask", the picture of the
+## segmenter's classes it writes there (FaceDetectNative: 3 the face's skin). Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/dump_landmarks.tscn -- --list=<paths.txt> --out=<lines.jsonl>
 
 const MAX_SIDE: int = 1280
@@ -31,7 +32,7 @@ func _ready() -> void:
 				var scale: float = float(MAX_SIDE) / longest
 				image.resize(int(image.get_width() * scale), int(image.get_height() * scale), Image.INTERPOLATE_LANCZOS)
 			entry["size"] = [image.get_width(), image.get_height()]
-			var detection: Dictionary = FaceFromPhoto.detector().call("Detect", image, args.has("profile"))
+			var detection: Dictionary = FaceFromPhoto.detector().call("Detect", image, args.has("profile") or args.has("masks"))
 			if detection.get("found", false):
 				var points: PackedVector3Array = detection["points"]
 				var flat := PackedFloat32Array()
@@ -40,6 +41,9 @@ func _ready() -> void:
 				entry["found"] = true
 				entry["turn"] = FaceFit.turn(points)
 				entry["points"] = Array(flat)
+				if args.has("masks"):
+					entry["mask"] = "%s/%s_%s.png" % [args["masks"], path.get_base_dir().get_file(), path.get_file().get_basename()]
+					(detection["mask"] as Image).save_png(entry["mask"])
 				var profile: Dictionary = PhotoProfile.measure(image, detection) if args.has("profile") else {}
 				if not profile.is_empty():
 					var outline := PackedFloat32Array()

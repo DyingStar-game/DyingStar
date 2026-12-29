@@ -1,6 +1,6 @@
 """Each of the 256 heads with its features where the person's photos show them.
 
-    python features.py <people_shapes.json> <series>
+    python features.py [<people_shapes.json> <series>]      (without them: the places read last time, marks_ours.npz)
 
 The captures tell a face's surface well, but not what is drawn on it: lids, corners of the eyes and the mouth, edges of the lips
 and the nostrils slid by 1 to 2 mm from a person to the next. MediaPipe reads those on photos; so that it reads the same thing on
@@ -10,6 +10,13 @@ stays, the features slide on it.
 <people_shapes.json>: looks.tscn's, for these people as they were drawn; <series>: that drawing's folder, photo_pairs.tscn --bare
 --front --rise=5 --poses, with landmarks.py's lm.npz.
 -> targets_photos.npz: targets as targets.npz's.
+
+The lips' places are not read on our pictures, but where our lips are painted (painted_lips): there is where photos show them end, all round
+to the corners, within half a millimetre (512 photos of these people, by how red it is). Read, they ran away: the heads sculpted from photos
+have a fold past the mouth's corner, the detector took its end for the corner, that place of our head was laid on the photos', and the painted
+lips drew back from it, further at each round. On 2026-12-28 they stopped 2 mm short of the corners and those hung 1.5 mm too low: everybody
+had a short, sad mouth, narrower than NoW's scans by 3 mm. Neither the lids nor the nose's base did so (0.3 and 0.4 mm from the photos' and the
+captures').
 """
 import json
 import os
@@ -20,8 +27,10 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spl
 
+import cv2
 import ava_heads as ava
 import head
+import lay
 from ava_common import load_ply, project
 from people import People
 
@@ -35,7 +44,12 @@ UNDER_LIP = (146, 91, 181, 84, 17, 314, 405, 321, 375)
 OVAL = {10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132,
         93, 234, 127, 162, 21, 54, 103, 67, 109}
 BROWS = {70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276}
+EYES_AND_MOUTH = (33, 133, 159, 145, 158, 153, 160, 144, 362, 263, 386, 374, 385, 380, 387, 373, 61, 291, 0, 37, 267, 17, 84, 314, 13, 14, 40, 270,
+                  91, 321, 129, 358, 98, 327, 2)  # what tells their size and their place, the nose's too
+LIPS = LIP_EDGE + IN_UP + IN_DOWN
+LIP_CORNERS = (61, 291)
 FARTHEST = 6.0  # mm a feature may slide in one round
+BLINKING = 0.8  # of the widest a person's eyes open on their photos: under it, that photo does not tell their lids
 
 
 def mark_mirror():
@@ -84,6 +98,37 @@ class Drawn:
         return self.front[t], b, p
 
 
+def painted_lips(face, points):
+    """Where the lips' landmarks are on our head, by its paint: {landmark: a point of it at rest}, each as far along the mouth as it is on
+    photos ([points]: their landmarks), the outer ones on the edge of the coloured lips, the inner ones on the line between them."""
+    regions = cv2.imread(os.path.join(head.HUMAN, "skin", "skin_detail_face_regions.webp"), cv2.IMREAD_UNCHANGED)
+    skin = regions[..., 3].astype(float) / 255  # (the lips' under a half: the shader's)
+    corners, uvs = face.triangles["Face"]
+    corners = face.local[corners]
+    middle = face.rest[corners].mean(1)
+    k = (abs(middle[:, 0]) < 40) & (abs(middle[:, 1] - head.LIP_LINE) < 22) & (middle[:, 2] > 40)
+    fine = np.array([(i, j, 24 - i - j) for i in range(25) for j in range(25 - i)]) / 24
+    p = np.einsum("gk,tkc->tgc", fine, face.rest[corners[k]]).reshape(-1, 3)
+    at = (np.einsum("gk,tkc->tgc", fine, uvs[k]).reshape(-1, 2) * skin.shape[::-1]).astype(int)
+    p = p[skin[np.clip(at[:, 1], 0, len(skin) - 1), np.clip(at[:, 0], 0, skin.shape[1] - 1)] < 0.25]
+    p[:, 0] = abs(p[:, 0])
+    half = p[:, 0].max()
+    lines = {tag: np.array([(face.body[v] * b[:, None]).sum(0) for t, _, v, b in lay.read_anchors() if t == tag]) for tag in ("in up", "in down")}
+    axis = points[:, 291, :2] - points[:, 61, :2]
+    along = ((points[..., :2] - (points[:, 291, :2] + points[:, 61, :2])[:, None] / 2) * axis[:, None]).sum(2) / (axis ** 2).sum(1)[:, None] * 2
+    along, out = np.median(along, 0), {}
+    along = (along - along[mark_mirror()[:468].tolist() + list(range(468, 478))]) / 2  # both sides alike
+    for i in LIPS:
+        x = along[i] * half
+        if i in LIP_EDGE:
+            near = p[abs(p[:, 0] - min(abs(x), half)) < 0.3]
+            out[i] = (near.mean(0) if i in LIP_CORNERS else near[near[:, 1].argmax() if i in LIP_EDGE[:11] else near[:, 1].argmin()])
+            out[i] = out[i] * [np.sign(x) if x else 1, 1, 1]
+        else:
+            out[i] = lay.across(lines["in up" if i in IN_UP else "in down"], (x / lines["in up"][:, 0].max() + 1) / 2)
+    return out
+
+
 def _cast_drawn(i):
     return _drawn.cast(i)
 
@@ -128,9 +173,20 @@ def laid(q, p, by):
     return (s * (r @ q.T)).T + t
 
 
+def eyes_open(marks, whose):
+    """The photos' landmarks, without the lids of those on which their person blinks (ten of the 256, on one photo of two)."""
+    lids = np.array(LID + [int(i) for i in mark_mirror()[LID]])
+    opening = sum(np.linalg.norm(marks[:, up] - marks[:, down], axis=1) for up, down in ((159, 145), (386, 374)))
+    for n in np.unique(whose):
+        mine = np.flatnonzero(whose == n)
+        for k in mine[opening[mine] < BLINKING * np.nanmax(opening[mine])]:
+            marks[k, lids] = np.nan
+    return marks
+
+
 def shown(marks, whose, places, count, inside):
     """Per person, where each landmark should be: the mean of their photos', the lips brought together. places: (people, 478, 3)."""
-    out, photos = np.zeros((count, 478, 3)), np.zeros(count)
+    out, photos = np.zeros((count, 478, 3)), np.zeros((count, 478, 1))
     for q, n in zip(marks, whose):
         o = laid(q, places[n], inside)
         apart = np.clip(o[13, 1] - o[14, 1], 0, 6)
@@ -139,9 +195,9 @@ def shown(marks, whose, places, count, inside):
             o[b, 1] = o[a, 1]
         for a in UNDER_LIP:
             o[a, 1] += 0.85 * apart * (1.0 if a in (181, 84, 17, 314, 405) else 0.6)
-        out[n] += np.where(np.isfinite(o), o, places[n])
-        photos[n] += 1
-    return out / photos[:, None, None]
+        out[n] += np.nan_to_num(o)
+        photos[n] += np.isfinite(o[:, :1])
+    return np.where(photos > 0, out / np.maximum(photos, 1), places)
 
 
 def tilt(v, z, faces, rest):
@@ -157,6 +213,15 @@ def tilt(v, z, faces, rest):
     for k in range(3):
         np.add.at(out, faces[:, k], np.c_[gx, gy, np.ones(len(gx))] * abs(det)[:, None])
     return out[:, :2] / np.maximum(out[:, 2:], 1e-6)
+
+
+def on_paint(face, corner, bary, points):
+    """marks_ours.npz's places with the lips' on their paint (painted_lips)."""
+    lips = painted_lips(face, points)
+    _, t, b, _ = head.closest_on_mesh(np.array([lips[i] for i in LIPS]), face.rest, face.faces)
+    corner, bary = corner.copy(), bary.copy()
+    corner[LIPS], bary[LIPS] = face.faces[t], b
+    return corner, bary
 
 
 def slide(people, targets, corner, bary, marks, whose, inside, rounds=3):
@@ -193,13 +258,21 @@ def slide(people, targets, corner, bary, marks, whose, inside, rounds=3):
 def main():
     face = head.Face()
     people = People(face)
-    with open(sys.argv[1]) as f:
-        shapes = json.load(f)["people"]
-    corner, bary, place = Drawn(people, shapes, sys.argv[2]).places()
+    photos = dict(np.load(head.work("photos.npz"), allow_pickle=True))
+    if len(sys.argv) > 2:
+        with open(sys.argv[1]) as f:
+            shapes = json.load(f)["people"]
+        corner, bary, place = Drawn(people, shapes, sys.argv[2]).places()
+    else:
+        with np.load(head.work("marks_ours.npz")) as ours:
+            corner, bary, place = ours["corner"], ours["bary"], ours["place"]
+    corner, bary = on_paint(face, corner, bary, photos["points"].astype(float))
+    place[LIPS] = (face.rest[corner[LIPS]] * bary[LIPS][..., None]).sum(1)
     np.savez(head.work("marks_ours.npz"), corner=corner, bary=bary, place=place)
-    targets = np.load(head.work("targets.npz"))["targets"].astype(float)
-    marks, whose = photo_marks(people, dict(np.load(head.work("photos.npz"), allow_pickle=True)), targets)
     inside = np.array([i for i in range(468) if i not in OVAL and i not in BROWS and place[i, 2] > 35 and 1540 < place[i, 1] < 1650])
+    targets = np.load(head.work("targets.npz"))["targets"].astype(float)
+    marks, whose = photo_marks(people, photos, targets)
+    marks = eyes_open(marks, whose)
     out = slide(people, targets, corner, bary, marks, whose, inside)
     print("moved by %.2f mm rms over the face" % people.rms(out - targets))
     np.savez_compressed(head.work("targets_photos.npz"), targets=out.astype(np.float32))

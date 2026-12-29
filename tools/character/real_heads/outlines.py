@@ -30,19 +30,6 @@ REACH = 14                         # px each side of the edge it is looked for i
 GAMMA = 2.2
 
 
-def seen(meta, frame, view, v):
-    """A head's vertices in a photo (px), and how many mm a pixel is at each: the camera's lens and all."""
-    pose, camera = np.array(meta["head_pose"][frame]), meta["cameras"][view]
-    k, place = np.array(camera["K"]), np.array(camera["T"])
-    p = (v @ pose[:, :3].T + pose[:, 3]) @ place[:3, :3].T + place[:3, 3]
-    x, y = p[:, 0] / p[:, 2], p[:, 1] / p[:, 2]
-    k1, k2, p1, p2 = camera["distortion"]
-    r = x * x + y * y
-    far = 1 + k1 * r + k2 * r * r
-    x, y = x * far + 2 * p1 * x * y + p2 * (r + 2 * x * x), y * far + p1 * (r + 2 * y * y) + 2 * p2 * x * y
-    return np.stack([k[0, 0] * x + k[0, 2], k[1, 1] * y + k[1, 2]], 1), p[:, 2] / k[0, 0]
-
-
 def edge(v, faces, px, mm, side, eyes):
     """Per height, the point of a head furthest out on [side] of the photo: x, y (px), mm a pixel."""
     a, b = (np.concatenate([faces[:, i] for i in k]) for k in ((0, 1, 2), (1, 2, 0)))
@@ -87,7 +74,7 @@ def look(job):
     s = laid_by
     heads = [(v, SKIN)] + [((s[1] * p @ s[0].T + s[2]) @ r.T + t, FACES) for p in (ours, ours + forward)]
     side, eyes = VIEWS[view], v[EYES, 1].mean()
-    edges = [edge(p, faces, *seen(meta, frame, view, p), side, eyes) for p, faces in heads]
+    edges = [edge(p, faces, *ava.in_photo(meta, frame, view, p), side, eyes) for p, faces in heads]
     picture = cv2.imread(f"{folder}/{frame}_{view}.png").astype(np.float32) / 255
     picture = cv2.GaussianBlur((picture ** GAMMA).mean(2) * 255, (0, 0), 0.6)
     along = np.gradient(edges[0][:, :2], axis=0)

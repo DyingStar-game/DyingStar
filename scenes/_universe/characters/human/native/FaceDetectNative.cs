@@ -23,7 +23,6 @@ public partial class FaceDetectNative : RefCounted
     private const int MeshSize = 256;
     private const int SegmenterSize = 256;
     private const int TraitsSize = 176;
-    private const int ShapeSize = 192;
     /// <summary>The upright pictures lines_read.py's network takes: the face, then the chin (width and height, pixels a millimetre, how far down
     /// what each is laid by is: the eyes' middle, the chin's).</summary>
     private const int FaceWide = 480, FaceHigh = 608, ChinWide = 160, ChinHigh = 144;
@@ -417,6 +416,8 @@ public partial class FaceDetectNative : RefCounted
 
     // The landmarks the face is framed by: the irises' centres and the mouth's corners.
     private const int IrisL = 468, IrisR = 473, MouthL = 61, MouthR = 291;
+    // The square the shape's network is given: Framed's wide, tall and down (shape_crops.py has the same).
+    private const double ShapeWide = 1.5, ShapeTall = 1.35, ShapeDown = 0.35;
     // Those of the chin, whose middle its dimple is looked for about (tools/character/face_survey/cleft_measure.py).
     private static readonly int[] ChinMarks = { 199, 200, 175 };
 
@@ -434,15 +435,27 @@ public partial class FaceDetectNative : RefCounted
     /// <summary>
     /// What the shape's network gives for the same face: "ways", how far it is from the mean one along each of the ways real heads differ
     /// (PhotoShape has their order), then its mirror image's, end to end; and "sure", how surely it tells them, together (the inverse of
-    /// their errors' covariance). Empty without a face. Framed closer than for Traits: shape_crops.py.
+    /// their errors' covariance). Empty without a face. Framed closer than for Traits: shape_crops.py; as large as the network was taught. It
+    /// is given where the landmarks lie on that picture, to look there.
     /// </summary>
     public Godot.Collections.Dictionary Shape(Image image, Vector3[] points)
     {
-        float[] faces = Framed(image, points, ShapeSize, 1.5, 1.35, 0.35);
-        if (faces.Length == 0 || _shape == null)
+        if (_shape == null)
             return new Godot.Collections.Dictionary();
-        float[][] read = Read(_shape, faces, ShapeSize);
-        return new Godot.Collections.Dictionary { ["ways"] = read[0], ["sure"] = read[1] };
+        int side = _shape.InputMetadata["face"].Dimensions[2];
+        float[] faces = Framed(image, points, side, ShapeWide, ShapeTall, ShapeDown);
+        if (faces.Length == 0)
+            return new Godot.Collections.Dictionary();
+        float[] places = Placed(points, SquareOf(points, ShapeWide, ShapeTall, ShapeDown));
+        using var results = _shape.Run(new[]
+        {
+            NamedOnnxValue.CreateFromTensor("face", new DenseTensor<float>(faces, new[] { 2, 3, side, side })),
+            NamedOnnxValue.CreateFromTensor("points", new DenseTensor<float>(places, new[] { 2, points.Length, 2 })),
+        });
+        var told = new Godot.Collections.Dictionary();
+        foreach (DisposableNamedOnnxValue one in results)
+            told[one.Name] = one.AsEnumerable<float>().ToArray();
+        return told;
     }
 
     /// <summary>
@@ -524,6 +537,40 @@ public partial class FaceDetectNative : RefCounted
         return results.Select(one => one.AsEnumerable<float>().ToArray()).ToArray();
     }
 
+    /// <summary>The square Framed cuts: its middle, and from there to its right side (px); no side for eyes that are one.</summary>
+    private static (double X, double Y, double AcrossX, double AcrossY) SquareOf(Vector3[] points, double wide, double tall, double down)
+    {
+        double elx = points[IrisL].X, ely = points[IrisL].Y, erx = points[IrisR].X, ery = points[IrisR].Y;
+        double eyeX = (elx + erx) / 2, eyeY = (ely + ery) / 2, eyesX = erx - elx, eyesY = ery - ely;
+        double downX = (points[MouthL].X + points[MouthR].X) / 2 - eyeX, downY = (points[MouthL].Y + points[MouthR].Y) / 2 - eyeY;
+        double ax = eyesX + downY, ay = eyesY - downX;  // half the square's side, along the eyes
+        double length = Math.Sqrt(ax * ax + ay * ay);
+        if (length < 1e-6)
+            return (eyeX, eyeY, 0.0, 0.0);
+        double half = Math.Max(Math.Sqrt(eyesX * eyesX + eyesY * eyesY) * wide, Math.Sqrt(downX * downX + downY * downY) * tall);
+        return (eyeX + downX * down, eyeY + downY * down, ax * half / length, ay * half / length);
+    }
+
+    /// <summary>
+    /// Where the landmarks [points] lie on that [square] and, as they would be read there, on its mirror image: 2 x their count x 2, -1 to 1 from
+    /// side to side.
+    /// </summary>
+    private static float[] Placed(Vector3[] points, (double X, double Y, double AcrossX, double AcrossY) square)
+    {
+        var (cx, cy, ax, ay) = square;
+        double size = ax * ax + ay * ay;
+        var places = new float[2 * points.Length * 2];
+        for (int i = 0; i < points.Length; i++)
+        {
+            double dx = points[i].X - cx, dy = points[i].Y - cy;
+            int other = points.Length + Mirrored[i];
+            places[i * 2] = (float)((dx * ax + dy * ay) / size);
+            places[i * 2 + 1] = places[other * 2 + 1] = (float)((dy * ax - dx * ay) / size);
+            places[other * 2] = -places[i * 2];
+        }
+        return places;
+    }
+
     /// <summary>
     /// The face of landmarks [points] on [image] as a network takes it, and its mirror image: 2 x 3 x [size] x [size], 0..1; empty without
     /// one. A square level with the eyes and the mouth, half of it [wide] times as wide as the eyes are apart (or [tall] times as they are
@@ -534,17 +581,10 @@ public partial class FaceDetectNative : RefCounted
         if (image == null || image.IsEmpty() || points == null || points.Length <= IrisR)
             return Array.Empty<float>();
         Rgb rgb = Rgb.From(image);
-        double elx = points[IrisL].X, ely = points[IrisL].Y, erx = points[IrisR].X, ery = points[IrisR].Y;
-        double eyeX = (elx + erx) / 2, eyeY = (ely + ery) / 2, eyesX = erx - elx, eyesY = ery - ely;
-        double downX = (points[MouthL].X + points[MouthR].X) / 2 - eyeX, downY = (points[MouthL].Y + points[MouthR].Y) / 2 - eyeY;
-        double ax = eyesX + downY, ay = eyesY - downX;  // half the square's side, along the eyes
-        double length = Math.Sqrt(ax * ax + ay * ay);
-        if (length < 1e-6)
+        var (cx, cy, ax, ay) = SquareOf(points, wide, tall, down);
+        double half = Math.Sqrt(ax * ax + ay * ay);
+        if (half < 1e-6)
             return Array.Empty<float>();
-        double half = Math.Max(Math.Sqrt(eyesX * eyesX + eyesY * eyesY) * wide, Math.Sqrt(downX * downX + downY * downY) * tall);
-        ax *= half / length;
-        ay *= half / length;
-        double cx = eyeX + downX * down, cy = eyeY + downY * down;
         // Each pixel is the mean of as many samples a side as it covers pixels of the photo.
         int n = Math.Max(1, (int)Math.Ceiling(2.0 * half / size));
         var input = new float[2 * 3 * size * size];

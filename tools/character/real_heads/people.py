@@ -1,6 +1,7 @@
 """Ava's 256 people beside the bodies the game gives them: who they are, their faces in our vertices, and the plain body of
 their sex, age and origins (looks.tscn on plain.json, which `python people.py` writes)."""
 import json
+import os
 
 import numpy as np
 
@@ -26,6 +27,10 @@ class People:
         with open(head.work("plain_shapes.json")) as f:
             shapes = json.load(f)
         self.sliders = [s for s in shapes["sliders"] if not s["key"].startswith(OURS)]
+        # The eyes and the ageing that base_shapes.py last made, not the bank's: it holds the run before's, and each sex's forehead over them.
+        if os.path.exists(head.work("base_shapes.npz")):
+            with np.load(head.work("base_shapes.npz")) as base:
+                face.hold({k: base[k].astype(np.float64) for k in base.files})
         self.bases = np.stack([face.stack(shapes["people"][w]["weights"], but) for w in self.who])
         p = face.rest
         # What faces are compared on: no hair, no neck; each vertex by the skin it stands for.
