@@ -444,6 +444,7 @@ func _make_devil(devil: Dictionary) -> Node3D:
 		shell.set_instance_shader_parameter("shell", float(k) / (DEVIL_SHELLS - 1))
 		shell.set_instance_shader_parameter("spin", float(devil["spin"]))
 		shell.set_instance_shader_parameter("slender", float(devil["height_m"]) / float(devil["radius_m"]))
+	WallVeil.veil(material, node)  # drawn after the walls: it fades behind one as it fades in the sea
 	# Its sound, a little over its foot (the node is scaled: radius across, height up).
 	if not Sfx3D.muted():
 		var sound := DustDevilSound.new()

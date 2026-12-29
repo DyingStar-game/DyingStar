@@ -53,9 +53,9 @@ func _do(method: int, url: String, headers: PackedStringArray, body: Variant) ->
 	# Telemetry (nothing when it is off): a span for the call, the W3C header that lets Traefik and Keycloak hang their own spans under it,
 	# and how long the call took as the player sees it.
 	var service: String = service_of(url)
-	var trace: String = Obs.start_trace("client.service_call", {"service": service})
+	var trace: String = Obs.start_trace("client.service_call", {"service": service}) if traced() else ""
 	var started_us: int = Time.get_ticks_usec()
-	var traceparent: String = Obs.traceparent(trace)
+	var traceparent: String = Obs.traceparent(trace) if traced() else ""
 	if traceparent != "":
 		send_headers.append("traceparent: " + traceparent)
 	var err: int = _http.request(url, send_headers, method, payload)
@@ -76,7 +76,15 @@ static func service_of(url: String) -> String:
 			return name
 	return "other"
 
+## Whether a call is measured (Obs). Not in the editor (the Asset TurnTable's reviews): the Obs autoload is
+## not a tool script there, so none of its methods exists, and the first call killed the request -- its
+## caller got an empty answer back and every review call failed, sign-in first (2026-12-23).
+static func traced() -> bool:
+	return not Engine.is_editor_hint()
+
 func _finish_call(trace: String, started_us: int, service: String, result: Dictionary) -> void:
+	if not traced():
+		return
 	var outcome: String = "ok" if bool(result.get("ok", false)) else "failed"
 	Obs.add_tags_to_trace(trace, {"result": outcome, "http_status": int(result.get("status", 0))})
 	Obs.stop_trace(trace)

@@ -6,6 +6,8 @@ extends Node3D
 signal accepted(point: Vector3, heading: float)
 signal cancelled
 
+static var _ray := ReusableRay.new()  # the cursor's ray, then each outline vertex's, read before the next
+
 var active: bool = false
 var heading: float = 0.0
 var valid: bool = false
@@ -50,13 +52,13 @@ func update_cursor(camera: Camera3D, planet: Node3D, terrain: Node3D, screen_poi
     _next_update = Time.get_ticks_msec() + 50
     var mouse := camera.get_viewport().get_mouse_position() if screen_point == Vector2.INF else screen_point
     var origin := camera.project_ray_origin(mouse)
-    var query := PhysicsRayQueryParameters3D.create(origin, origin + camera.project_ray_normal(mouse) * 6000.0)
-    var hit := camera.get_world_3d().direct_space_state.intersect_ray(query)
-    valid = not hit.is_empty() and is_terrain_hit(hit.collider, terrain)
+    var space := camera.get_world_3d().direct_space_state
+    valid = _ray.cast(space, origin, origin + camera.project_ray_normal(mouse) * 6000.0) \
+            and is_terrain_hit(_ray.hit.collider, terrain)
     _marker.visible = valid
     if not valid:
         return
-    _point = planet.to_local(hit.position)
+    _point = planet.to_local(_ray.hit.position)
     var placement := CavePlacement.new()
     placement.format_version = 2
     var lonlat := coordinates(_point)
@@ -72,9 +74,8 @@ func update_cursor(camera: Camera3D, planet: Node3D, terrain: Node3D, screen_poi
             # Follow the actual terrain so a sloping surface cannot hide the cursor.
             var sample: Vector3 = frame * Vector3(point.x, 0, point.y)
             var up := (sample - planet.global_position).normalized()
-            var probe := PhysicsRayQueryParameters3D.create(sample + up * 100, sample - up * 100)
-            var surface := camera.get_world_3d().direct_space_state.intersect_ray(probe)
-            var at: Vector3 = surface.position + up * 0.15 if not surface.is_empty() else sample
+            var at: Vector3 = _ray.hit.position + up * 0.15 if _ray.cast(space, sample + up * 100, sample - up * 100) \
+                    else sample
             mesh.surface_add_vertex(to_local(at))
     mesh.surface_add_vertex(to_local(frame * Vector3(0, 0.2, 0)))
     mesh.surface_add_vertex(to_local(frame * Vector3(0, 0.2, 12)))

@@ -45,6 +45,7 @@ static func to_parent_local(net_parent: Node, world_position: Vector3) -> Vector
 ## database is drawn from it, and a new one would give the whole world infrastructure new ids.
 const STABLE_UUID_NAMESPACE := "a0affe13-815e-4162-b78b-e3988ca71339"
 static var _stable_uuid_namespace: PackedByteArray = STABLE_UUID_NAMESPACE.replace("-", "").hex_decode()
+static var _ray := ReusableRay.new()  # ground_point's ray down
 
 ## A uuid derived from `seed_str` — same seed, same uuid, across restarts and across servers. This
 ## is what lets a server RE-spawn world infrastructure it already spawned (a depot, a mining zone,
@@ -92,14 +93,10 @@ static func ground_point(space: PhysicsDirectSpaceState3D, world_position: Vecto
 		search: float = 30.0, exclude: Array[RID] = []) -> Variant:
 	if space == null:
 		return null
-	var query := PhysicsRayQueryParameters3D.create(
-			world_position + up * search, world_position - up * search,
-			Globals.MASK_OBSTACLE, exclude)
-	query.collide_with_areas = false
-	var hit: Dictionary = space.intersect_ray(query)
-	if hit.is_empty():
+	if not _ray.cast(space, world_position + up * search, world_position - up * search, Globals.MASK_OBSTACLE,
+			exclude):
 		return null
-	var ground: Vector3 = hit["position"]
+	var ground: Vector3 = _ray.hit.position
 	if ground.distance_to(world_position) > search * 1.5:
 		return null  # float32 artefact: the ray hit something that is nowhere near where we aimed
 	return ground

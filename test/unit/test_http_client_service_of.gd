@@ -13,3 +13,9 @@ func test_anything_else_is_other_never_the_url() -> void:
 	assert_eq(HttpClient.service_of("http://auth.dyingstar.local/realms/dyingstar/protocol/openid-connect/token"), "other")
 	assert_eq(HttpClient.service_of(""), "other")
 	assert_eq(HttpClient.service_of("http://example.com/" + "x".repeat(500)), "other")
+
+
+## Measured in the game, never in the editor (HttpClient.traced): the Obs autoload has no methods there,
+## and the Asset TurnTable's review calls died on the first one (2026-12-23). The tests run as the game.
+func test_a_call_is_measured_in_the_game() -> void:
+	assert_true(HttpClient.traced(), "outside the editor the call is traced")
