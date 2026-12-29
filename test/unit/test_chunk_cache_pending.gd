@@ -13,6 +13,7 @@ const PLANET := "probe"
 
 
 func _wipe() -> void:
+	ChunkDiskCache._trusted_lists.clear()
 	var dir := DirAccess.open(ROOT + PLANET)
 	if dir != null:
 		for f in dir.get_files():
@@ -64,6 +65,20 @@ func test_pending_write_is_invisible_until_committed() -> void:
 	var back := cache.load_mesh("hp_n8_p3", 2, 5)
 	assert_not_null(back)
 	assert_eq(int(back.get_meta("probe", 0)), 7, "the mesh and its metas round-trip")
+
+
+func test_a_file_renamed_on_a_worker_is_there_in_the_next_session() -> void:
+	var cache := ChunkDiskCache.new(PLANET, "v1", ROOT)
+	cache.commit_pending(cache.write_mesh_pending("hp_n8_p6", 2, _mesh()), "hp_n8_p6", 2, 0, true)
+	ChunkDiskCache.CHUNK_WORK.join_all()
+	assert_eq(_tmp_count(), 0)
+	assert_not_null(cache.load_mesh("hp_n8_p6", 2))
+	ChunkDiskCache._trusted_lists.clear()
+	var next := ChunkDiskCache.new(PLANET, "v1", ROOT)
+	assert_true(next.has_mesh("hp_n8_p6", 2), "found when the folder is read")
+	assert_false(next.has_mesh("hp_n8_p6", 2, 5), "under its own mask only")
+	next.distrust(next.mesh_path("hp_n8_p6", 2))
+	assert_false(next.has_mesh("hp_n8_p6", 2), "a bad file is built again")
 
 
 func test_discard_and_stale_files_are_dropped() -> void:

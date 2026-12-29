@@ -140,7 +140,7 @@ static func pow_fast(x: float, e: float) -> float:
 		return x * sqrt(x)
 	if e == 0.5:
 		return sqrt(x)
-	return pow(x, e)
+	return PortableMath.power(x, e)
 
 
 ## Terrace [param h_m] (metres) into steps of [param step_m]: each step is flat

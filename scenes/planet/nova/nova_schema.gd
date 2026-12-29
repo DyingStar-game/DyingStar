@@ -164,6 +164,15 @@ const GROUND := [
 		"En plus de la « teinte de la roche », les quatre teintes de la paroi (rose, bordeaux, vert, ocre) sont "
 		+ "mêlées à la couleur même de la roche du plateau, à leur clarté : 0 = rien, 1 = la paroi toute de la couleur "
 		+ "de la roche. Une roche blanche ne change rien."],
+	["ground/corundum", T_BOOL, false, 0, 0, "Corindon : roche translucide",
+		"Le sol est la roche du plateau elle-même (corundum_rock.gdshaderinc), aux deux couleurs de rocks.json : dessus "
+		+ "poli et veiné, parois des canaux en piliers, fond de canal poussiéreux. Les textures de ce sol ne servent plus."],
+	["ground/corundum_gloss", T_FLOAT, 0.7, 0.0, 1.0, "Corindon : brillance",
+		"0 = pierre mate, 1 = pierre polie qui accroche le soleil."],
+	["ground/corundum_vein", T_FLOAT, 0.8, 0.0, 1.0, "Corindon : veines dorées",
+		"Poussière dorée dans les fissures refermées de la roche. 0 = aucune."],
+	["ground/corundum_clarity", T_FLOAT, 0.8, 0.0, 1.0, "Corindon : limpidité",
+		"Combien l'œil voit de plans clairs et sombres sous la surface. 0 = roche opaque."],
 	["ground/relief_min_m", T_FLOAT, 0.0, -20.0, 0.0, "Relief : creux (m)",
 		"Le sol ondule entre ce creux et la bosse ci-dessous (vrai relief : maillage et collision). "
 		+ "Aplani sur les routes, nivelé sous les bâtiments. Creux = bosse = 0 : le relief du biome. "
@@ -219,7 +228,7 @@ const SCATTER := [
 	["view_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance de vue (m)",
 		"Au-delà, la couche n'est ni posée ni dessinée. 0 = automatique (120 fois la taille de l'objet). "
 		+ "Une valeur courte permet une couche dense de petits débris autour du joueur."],
-	["site", T_ENUM, 0, 0, 8, "Où",
+	["site", T_ENUM, 0, 0, 12, "Où",
 		"Partout = la couche est posée sur toute la variante, fonds de canyon compris. Sinon elle n'est posée que dans "
 		+ "ce relief, ou dans une de ses zones : Canyon = tout son fond (talus, replats, lit) ; pied des parois = "
 		+ "cônes d'éboulis, talus, replats et bord du lit contre les parois (blocs tombés, sable) ; milieu du lit = "
@@ -228,9 +237,12 @@ const SCATTER := [
 		+ "pas posée dans les canyons qui le traversent (leurs propres couches y sont). Massif = sous un massif Dying "
 		+ "Mountain (rien n'y paraît, sa roche le recouvre) ; Massif : pied des parois = la bande où le massif sort "
 		+ "de la plaine (gros blocs, éboulis) ; pentes et arêtes = posée sur la roche du massif, sur ses pentes ou sur "
-		+ "ses arêtes et sommets. Liste : nova_sites.gd.",
+		+ "ses arêtes et sommets. Canal du plateau = les canaux du corindon : pied des parois (à moins de 34 m) ou "
+		+ "milieu du fond. Liste : nova_sites.gd.",
 		["Partout", "Canyon", "Canyon : pied des parois", "Canyon : milieu du lit", "Hors des canyons", "Massif",
-				"Massif : pied des parois", "Massif : pentes", "Massif : arêtes et sommets"]],
+				"Massif : pied des parois", "Massif : pentes", "Massif : arêtes et sommets", "Canal du plateau",
+				"Canal du plateau : pied des parois", "Canal du plateau : milieu du fond",
+				"Plateau : passages entre les grands blocs"]],
 	["seed", T_INT, 0, 0, 999999, "Graine",
 		"Change la disposition sans changer la densité. Même graine = mêmes positions pour tous."],
 ]

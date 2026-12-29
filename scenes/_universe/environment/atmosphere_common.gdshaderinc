@@ -219,6 +219,19 @@ vec3 optical_depth(vec3 origin, vec3 dir, float max_distance, int steps) {
 
 
 
+// A dusty body from an orbit (OrbitView; 1 = whole, as from inside the air): the share of its haze that shows from there,
+// the thin dust over the sea being part of the sea's own white, and of the light its ground sends back up, drawn dimmer.
+uniform float orbit_haze = 1.0;
+uniform float orbit_bounce = 1.0;
+
+
+// [param there] for an eye [param origin] well over the air, 1 inside it.
+float orbit_share(vec3 origin, float there) {
+	float above = length(origin - planet_center) - planet_radius;
+	return mix(1.0, there, smoothstep(1.0, 8.0, above / max(atmosphere_top, 1.0)));
+}
+
+
 // THE core function: single-scattered radiance reaching the camera along [param dir], integrated
 // from the camera to [param max_distance] (or to whatever the planet and the atmosphere shell allow,
 // whichever comes first).
@@ -281,6 +294,8 @@ vec3 scatter(
 	vec3 sum_bounce_r = vec3(0.0);
 	vec3 sum_bounce_m = vec3(0.0);
 	bool bounce = max(sky_bounce.r, max(sky_bounce.g, sky_bounce.b)) > 0.0;
+	float haze_share = orbit_share(origin, orbit_haze);
+	float bounce_mu_eye = dot(normalize(origin - planet_center), to_star);
 
 	for (int i = 0; i < steps_view; i++) {
 		float step_width = span / float(steps_view);
@@ -302,10 +317,15 @@ vec3 scatter(
 		vec3 p = origin + dir * t;
 		float h = atmo_altitude(p);
 		float density_r = rayleigh_density(h);
-		float density_m = mie_density(h);
-		depth_view += atmo_extinction(h) * step_width;
+		float density_m = mie_density(h) * haze_share;
+		depth_view += (atmo_extinction(h) - mie_beta * mie_density(h) * (1.0 - haze_share)) * step_width;
 		if (bounce) {
-			vec3 seen = exp(-depth_view) * step_width;
+			// sky_bounce is the ground's light under the CAMERA (AtmosphereRenderer.sky_bounce: the sun's height
+			// there). Seen from orbit the ray reaches air whose ground is in the night: its share follows the sun's
+			// height over that ground, never more than the camera's. Taken whole, the night side's air glowed,
+			// bright bands along the dust sea's coasts (2026-12-05).
+			float mu_here = dot(normalize(p - planet_center), to_star);
+			vec3 seen = exp(-depth_view) * step_width * clamp(mu_here / max(bounce_mu_eye, 0.05), 0.0, 1.0);
 			sum_bounce_r += density_r * seen;
 			sum_bounce_m += density_m * seen;
 		}
@@ -336,7 +356,8 @@ vec3 scatter(
 	// The ground's light: a Lambertian ground of radiance albedo E mu / pi under the whole lower hemisphere,
 	// scattered isotropically (the integral of an isotropic phase over a hemisphere is 1/2): beta x E x
 	// sky_bounce / (2 pi). Both air and grains take it, whatever their own phase toward the star.
-	vec3 from_ground = (rayleigh_beta * sum_bounce_r + mie_beta * mie_albedo * sum_bounce_m) * sky_bounce * 0.1591549;
+	vec3 from_ground = (rayleigh_beta * sum_bounce_r + mie_beta * mie_albedo * sum_bounce_m)
+			* sky_bounce * orbit_share(origin, orbit_bounce) * 0.1591549;
 	return star_irradiance * star_color * (
 		rayleigh_beta * phase_r * sum_rayleigh
 		+ mie_beta * mie_albedo * phase_m * sum_mie

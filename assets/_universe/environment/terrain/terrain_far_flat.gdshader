@@ -24,4 +24,5 @@ void fragment() {
 	ALBEDO = far_albedo;
 	ROUGHNESS = 1.0;
 	EMISSION += far_light_emission(ALBEDO, far_radial, far_cam_dist, VIEW_MATRIX, VERTEX);
+	ALBEDO *= chunk_sunlight.x;
 }

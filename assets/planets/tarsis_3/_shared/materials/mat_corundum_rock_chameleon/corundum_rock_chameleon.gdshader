@@ -98,6 +98,8 @@ global uniform vec3 nova_cam_rest;
 instance uniform vec3 fade_cell;
 instance uniform vec3 fade_rest;
 instance uniform float fade_end_m = 0.0;
+// How far a rock laid in plain view has come up out of the ground (NovaScatter.GROW_MS), 1 = whole.
+instance uniform float grown = 1.0;
 const float FADE_BAND = 0.2;
 const float SHARPNESS = 8.0;
 
@@ -133,6 +135,7 @@ void vertex() {
 		float away = length((fade_cell - nova_cam_cell) + (fade_rest - nova_cam_rest) + INSTANCE_CUSTOM.xyz);
 		VERTEX *= 1.0 - smoothstep(fade_end_m * (1.0 - FADE_BAND), fade_end_m, away);
 	}
+	VERTEX *= grown;
 	axis_x = normalize(MODELVIEW_MATRIX[0].xyz);
 	axis_y = normalize(MODELVIEW_MATRIX[1].xyz);
 	axis_z = normalize(MODELVIEW_MATRIX[2].xyz);

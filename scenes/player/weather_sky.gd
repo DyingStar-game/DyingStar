@@ -89,6 +89,10 @@ var _walls_read_at: float = -INF
 var _dust_colour_target: Color = BLOW_FALLBACK_COLOUR
 var _dust_colour: ColourGlide = ColourGlide.new()
 var _dust_density: float = 0.0
+## The far dust's density as drawn, before the eye's height: it follows the weather's over FAR_EASE_S, and goes to 0 while
+## the far grid is not under the eye (far_ground_cover).
+var _far_density: float = 0.0
+const FAR_EASE_S: float = 0.8
 var _dust_wind: Vector3 = Vector3.ZERO
 var _dust_sent: bool = false
 ## The eye's height over the ground at the last frame (m): over DUST_CEILING_M the weather is not even read.
@@ -229,6 +233,7 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 			renderer.set_dust_param(&"dust_density", 0.0)
 			renderer.set_dust_param(&"dust_far_density", 0.0)
 			_dust_sent = false
+		_far_density = 0.0
 		return
 	if _noise == null:
 		_noise = _gust_noise()
@@ -276,7 +281,7 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 	renderer.set_dust_param(&"dust_cam_height", height)
 	var share: float = near_layer_share(height)
 	renderer.set_dust_param(&"dust_density", _dust_density * share)
-	_push_far(renderer, cam_planet, height, share)
+	_push_far(renderer, cam_planet, height, share, delta)
 	var masks: Array[Projection] = renderer.weather_masks.masks_for(camera.global_position) \
 			if renderer.weather_masks != null else ([] as Array[Projection])
 	renderer.set_dust_param(&"dust_mask_count", masks.size())
@@ -289,8 +294,11 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 ## The far dust: its density whatever the eye's height, its reach (longer by the eye's height, so the
 ## land below is still covered from EVA), where it starts (past the near layer while that is seen,
 ## from the eye once it is gone) and its banks' place on the planet (wrapped in double precision).
-func _push_far(renderer: AtmosphereRenderer, cam_planet: Vector3, height: float, share: float) -> void:
-	renderer.set_dust_param(&"dust_far_density", _dust_density * FAR_SHARE * far_layer_share(height))
+func _push_far(renderer: AtmosphereRenderer, cam_planet: Vector3, height: float, share: float, delta: float) -> void:
+	var cover: float = far_ground_cover((cam_planet - _far_ground.anchor), _far_ground.up, _far_ground.half()) \
+			if _far_ground.ready else 0.0
+	_far_density = lerpf(_dust_density * FAR_SHARE * cover, _far_density, exp(-delta / FAR_EASE_S))
+	renderer.set_dust_param(&"dust_far_density", _far_density * far_layer_share(height))
 	renderer.set_dust_param(&"dust_far_range", FAR_RANGE_M + maxf(height, 0.0))
 	renderer.set_dust_param(&"dust_far_start", lerpf(0.0, NEAR_LAYER_RANGE_M * 0.7, share))
 	renderer.set_dust_param(&"dust_far_fade", lerpf(1.0, NEAR_LAYER_RANGE_M * 0.3, share))
@@ -428,6 +436,13 @@ static func _gust_noise() -> Texture3D:
 	_shared_noise = texture
 	_noise_layers = []
 	return _shared_noise
+
+
+## How far the far grid's ground is still the ground around an eye at [param from_anchor] of its anchor (planet-local, m):
+## 1 over its middle, 0 at its edge ([param half_m]). Past it the grid's edge carries on flat while the planet curves away:
+## an eye that outran its grid saw the plains under a thick pink veil, gone in one frame when the next grid came.
+static func far_ground_cover(from_anchor: Vector3, up: Vector3, half_m: float) -> float:
+	return 1.0 - smoothstep(half_m * 0.5, half_m, (from_anchor - up * from_anchor.dot(up)).length())
 
 
 ## How much of the far dust an eye [param height_m] over the ground still sees: all of it under

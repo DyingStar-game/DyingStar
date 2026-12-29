@@ -837,8 +837,9 @@ func weather_at(world_pos: Vector3) -> Dictionary:
 	if DustSea.has_sea(profile):
 		var elevation: float = elevation_of(world_pos)
 		sample = sample.duplicate()
-		sample["visibility_m"] = DustSea.visibility_at(elevation, sample)
-		sample["in_dust_sea"] = elevation < DustSea.SEA_TOP_M
+		var in_sea := DustSea.in_sea(planet_data, dir, elevation)
+		sample["visibility_m"] = DustSea.visibility_at(elevation if in_sea else maxf(elevation, DustSea.SEA_TOP_M), sample)
+		sample["in_dust_sea"] = in_sea
 		if sample.has("phenomena"):
 			var names := PackedStringArray(sample["phenomena"])
 			var at := names.find(String(WeatherRelief.NAME_HAZE))
