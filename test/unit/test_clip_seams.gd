@@ -252,6 +252,22 @@ func test_hands_that_hold_a_box_keep_its_width() -> void:
 	assert_lt(off, 0.001, "the wrists stay the box's width apart (m)")
 
 
+func test_a_loop_cut_out_of_a_clip_stands_where_that_clip_ends_up() -> void:
+	# Filmed away from idle's place and turned: the clip is brought to idle's, and what is cut out of the same take with it.
+	var film: Callable = _film.bind(_stand.bind(0.26))
+	var takes: Dictionary = {"idle": _film(6.0, _stand), "take": film.call(8.0), "stay": film.call(8.0)}
+	for moved: String in ["take", "stay"]:
+		ClipSeams.move(takes[moved], Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.5, 0.0, -0.3)), _rig)
+	var clips: Dictionary = _chain(takes, {"idle": {"loop": true}, "take": {"from": "idle", "to": "idle"},
+			"stay": {"take": "take", "start": 3.5, "end": 5.5, "loop": true}})
+	var stay: ClipSeams.Clip = clips["stay"]
+	var nearest: float = INF
+	for frame in clips["take"].frames:
+		nearest = minf(nearest, ClipSeams.JOINTS.size() * stay.joints[0][0].distance_to(clips["take"].joints[frame][0]))
+	assert_lt(nearest / ClipSeams.JOINTS.size(), 0.02, "its hips are where the clip has them at that moment (m)")
+	assert_eq(clips["idle"].hips, _chain({"idle": _film(6.0, _stand)}, {"idle": {"loop": true}})["idle"].hips, "and no other clip moves")
+
+
 func test_a_clip_keeps_its_poses_as_an_animation() -> void:
 	var idle: ClipSeams.Clip = _chain({"idle": _film(3.0, _stand)}, {"idle": {"loop": true}})["idle"]
 	var animation: Animation = ClipSeams.write(idle, String(_body.get_path_to(_skeleton)), _rig)
@@ -273,6 +289,7 @@ func test_what_cannot_be_joined_is_named() -> void:
 		"no take for 'jump'": {"jump": {"loop": true}},
 		"\"to\" is 'wlak'": {"idle": {"loop": true}, "look": {"from": "idle", "to": "wlak"}},
 		"\"from\" is 'look'": {"idle": {"from": "look"}, "look": {"start": 1.0}},
+		"\"take\" 'lokk'": {"idle": {"loop": true, "take": "lokk"}},
 	}
 	for said in mistakes:
 		assert_string_contains(ClipSeams.chain(takes, mistakes[said], _rig)["error"], said)

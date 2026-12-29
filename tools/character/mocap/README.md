@@ -174,12 +174,16 @@ $PY overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json           # 
 $PY model_overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json --godot <godot binary>
 ```
 
-To look at the takes and edit them in the editor's Animation panel (move or delete keys, trim a clip), build a
-scene holding the character and every take of a session, then open `test/animation/mocap_edit.tscn`:
+Every take of a session becomes an animation of the game, `ds_<take>.res` in
+`assets/_universe/characters/humanoids/animations/` (`ds_`: made by us; what the game plays without that prefix is
+still to be made):
 
 ```sh
 godot --headless --path . res://test/animation/mocap_edit_build.tscn -- --takes=$WORK
 ```
+
+To look at them and edit them in the editor's Animation panel (move or delete keys, trim a clip), open
+`test/animation/mocap_edit.tscn`: it plays the very files the game does. Building again overwrites them, edits included.
 
 To keep only part of a take, write the seconds to keep (as the Animation panel's timeline shows them) in
 `$WORK/trims.json` and build again: `{"take_10": {"start": 1.5, "end": 6.2, "name": "carry_box"}}`. The kept
@@ -203,6 +207,22 @@ The same file makes loops, and clips that follow one another without a jump (`te
 - The cut is made inside the seconds given, where the poses are nearest; the build prints it, and how far the ends had
   to be moved. The rest is eased in 0.8 to 1.8 s. Feet on the ground are left alone: what separates two takes is made up
   while a foot is in the air. Hands on a box keep its width.
+
+From the same file, still without filming more:
+
+```json
+{
+ "walk": {"start": 4.0, "end": 11.1, "loop": "stride", "starts_like": "idle", "paces": [1.0, 1.5, 2.0]},
+ "idle_with_box": {"take": "lift_box", "start": 10.4, "end": 13.7, "loop": true}
+}
+```
+
+- `"paces"` makes faster walks out of one filmed on a treadmill (`test/animation/clip_paces.gd`), `ds_walk_150` for 1.5 m/s:
+  steps longer and quicker by as much, feet that do not slide, the arms and the trunk as people have them at that speed. Hands
+  that hold a box keep it where it was filmed.
+- `"take"` cuts another clip out of a take, under the name of its key.
+- A gesture whose hands go down to the ground gets three markers on its timeline (`test/animation/clip_gesture.gd`): `start`
+  and `end`, between which the game plays it, and `hands`, when they take the box or let go of it. Nothing to write.
 
 Less has to be eased when every take starts and ends standing on the same marks as the idle, arms the same way, and
 when a box is held as high at the end of the lift as in the walk (11 cm lower in December 2026).

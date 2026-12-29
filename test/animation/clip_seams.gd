@@ -9,6 +9,7 @@ extends RefCounted
 ##   "starts_like"     (a loop) the clip whose pose it starts nearest to: a walk starts as one foot passes by the other, which
 ##                     is where it looks most like standing, and with the foot on the ground where that clip has it.
 ##   "from", "to"      the loops played before and after it.
+##   "take"            (a loop) the clip whose take it is cut from: it stands where that one leaves the body at that moment.
 ##
 ## A foot on the ground is never moved to make two poses meet (on a treadmill it goes with the belt): two takes' feet are not
 ## at the same place, and what separates them is made up while the foot is in the air. One that never leaves the ground is
@@ -61,6 +62,9 @@ const MAKE_UP_SPEED := Vector2(0.10, 0.005)
 const HOLDING_M := 0.45
 ## Feet that travel slower than this (m/s) while on the ground are not on a treadmill.
 const BELT_SPEED := 0.15
+## What a written animation says of the ground under its feet (m/s): how fast a character that plays it has to go for them not to
+## slide. The game reads it (CharacterAnimator).
+const GROUND_SPEED := &"ground_speed"
 
 
 ## The character's bones, once.
@@ -131,6 +135,7 @@ static func chain(takes: Dictionary, wishes: Dictionary, rig: Rig) -> Dictionary
 	var done: Dictionary = {"clips": {}, "notes": {}, "error": _find_mistake(takes, wishes)}
 	if done["error"] != "":
 		return done
+	var cuts: Dictionary = {}
 	for step in 3:  # the loops others start like, the loops that start like another, the clips played between them
 		for clip_name in wishes:
 			var wish: Dictionary = wishes[clip_name]
@@ -153,7 +158,11 @@ static func chain(takes: Dictionary, wishes: Dictionary, rig: Rig) -> Dictionary
 				cut = find_ends(take, window, from, to)
 				done["clips"][clip_name] = join(take, cut, from, to, rig)
 				(done["clips"][clip_name] as Clip).loops = wish.get("from", "") != "" and wish.get("from") == wish.get("to")
+			cuts[clip_name] = cut
 			done["notes"][clip_name] = _note(take, cut, done["clips"][clip_name], rig)
+	for clip_name in wishes:
+		if wishes[clip_name].has("take"):
+			_stand_as_in(done["clips"][clip_name], cuts[clip_name].x, done["clips"][wishes[clip_name]["take"]], cuts[wishes[clip_name]["take"]], rig)
 	_centre(done["clips"], wishes, rig)
 	return done
 
@@ -175,6 +184,8 @@ static func _find_mistake(takes: Dictionary, wishes: Dictionary) -> String:
 			if not is_loop(other) or (key == "starts_like" and other.has("starts_like")):
 				return "'%s': \"%s\" is '%s', which is not a loop%s" % [clip_name, key, wish[key],
 						" of its own" if key == "starts_like" else ""]
+		if wish.has("take") and not takes.has(wish["take"]):
+			return "'%s': no clip for \"take\" '%s'" % [clip_name, wish["take"]]
 	return ""
 
 
@@ -202,7 +213,10 @@ static func read(animation: Animation, fps: float, rig: Rig) -> Clip:
 static func write(clip: Clip, prefix: String, rig: Rig) -> Animation:
 	var animation: Animation = Animation.new()
 	animation.length = float(clip.frames - 1) / clip.fps
+	animation.step = 1.0 / clip.fps
 	animation.loop_mode = Animation.LOOP_LINEAR if clip.loops else Animation.LOOP_NONE
+	if clip.belt != Vector3.ZERO:
+		animation.set_meta(GROUND_SPEED, clip.belt.length())
 	for bone in clip.turns[0]:
 		var track: int = animation.add_track(Animation.TYPE_ROTATION_3D)
 		animation.track_set_path(track, NodePath("%s:%s" % [prefix, rig.skeleton.get_bone_name(bone)]))
@@ -516,6 +530,12 @@ static func _stand_where(loop: Clip, like: Pose, rig: Rig) -> void:
 	move(loop, Transform3D(Basis(), _across(like.feet[side].origin - start.feet[side].origin)), rig)
 
 
+## Puts a loop cut out of another clip's take (from its frame `first` on) where that clip has the body at that moment.
+static func _stand_as_in(loop: Clip, first: int, whole: Clip, cut: Vector2i, rig: Rig) -> void:
+	var frame: int = clampi(first - cut.x, 0, whole.frames - 1)
+	move(loop, _floor_move(loop.joints[0], whole.joints[frame], true), rig)
+
+
 ## Where to cut a clip played between `from` and `to` (either may be null): the frames nearest their poses, as little inside
 ## the window as that allows.
 static func find_ends(take: Clip, window: Vector2i, from: Pose, to: Pose) -> Vector2i:
@@ -789,12 +809,13 @@ static func _turn(vector: Vector3) -> Quaternion:
 	return Quaternion() if angle < 1e-9 else Quaternion(vector / angle, angle)
 
 
-## Brings the loops' hips, on average, to the middle of the scene; every clip follows, or they would no longer meet.
+## Brings the loops' hips, on average, to the middle of the scene (but for those that stand where another clip has them); every
+## clip follows, or they would no longer meet.
 static func _centre(clips: Dictionary, wishes: Dictionary, rig: Rig) -> void:
 	var middle: Vector3 = Vector3.ZERO
 	var count: int = 0
 	for clip_name in clips:
-		if not is_loop(wishes[clip_name]):
+		if not is_loop(wishes[clip_name]) or wishes[clip_name].has("take"):
 			continue
 		for place in (clips[clip_name] as Clip).hips:
 			middle += place / (clips[clip_name] as Clip).frames
