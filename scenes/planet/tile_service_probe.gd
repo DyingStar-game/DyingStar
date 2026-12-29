@@ -24,7 +24,7 @@ static func check_now(planet_name: String, base_url: String = RemoteTileSource.c
 
 
 func start(planet_name: String) -> void:
-	var base_url : String = RemoteTileSource.configured_base_url()
+	var base_url : String = RemoteTileSource.configured_base_url(planet_name)
 	_task = PerfTasks.add_task("tiles:probe", func() -> void: ok = check_now(planet_name, base_url))
 
 

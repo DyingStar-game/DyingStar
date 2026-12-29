@@ -233,7 +233,7 @@ func _run(args: Dictionary) -> int:
 		"sampler": level["sampler"],
 		"exact": level["exact"],
 		"modifiers": modifiers,
-		"tile_channel": StreamChannel.configured_name(),
+		"tile_channel": StreamChannel.configured_name(planet),
 		"complete": complete,
 		"cracks": cracks,
 		"min_m": lo,
