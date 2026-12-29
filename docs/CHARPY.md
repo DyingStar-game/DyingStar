@@ -29,8 +29,9 @@ Under 5 kJ (10 km/h for a truck) a blow leaves a dent, as above. Past it the veh
    thread, 12 to 16 ms) work the blow out **once**, on a lattice of points over the body. Each sheet resists as its
    material says (**CharpyMaterial**), and what is hit gives way as its own says.
 3. The shape found (**CharpyFrame**, whole millimetres, about 2 KB) goes into the `damage` key, version 5: it is
-   replicated and saved with the rest. **No client works a crash out, it reads the shape.** That is why `damage` is on the
-   30 Hz channel of `vehicle_def.json`, here and in horizonserver: on the 1 Hz one the wreck shows up to a second late.
+   replicated and saved with the rest. **No client works a crash out, it reads the shape.** `damage` has a channel of its
+   own in `vehicle_def.json`, here and in horizonserver: Horizon sends a channel whole each time one of its keys changes,
+   so beside the odometer the wreck waits up to a second, and beside the bumps its 2 KB go out with every one.
 4. **VehicleFrame** moves what belongs to the body, with the same code on both sides: collisions (cut where the metal goes
    hollow), wheels, seats, lamps, doors. A door pulled too far leaves its hinges.
 5. **CharpyMetal** (clients, worker threads) folds, creases and tears the drawn sheet; **VehicleScraps** throws the torn

@@ -58,8 +58,15 @@
 			"frequency": 30.0,
 			"properties": [
 				"suspension_shocks",
-				"damage",
 				"impacts"
+			]
+		},
+		{
+			"zone": 3,
+			"distance": 200.0,
+			"frequency": 10.0,
+			"properties": [
+				"damage"
 			]
 		},
 		{
