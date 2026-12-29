@@ -8,6 +8,7 @@
 *.tres text eol=lf
 *.import text eol=lf
 *.gdshader text eol=lf
+*.gdshaderinc text eol=lf
 *.godot text eol=lf
 
 # Binaries
