@@ -218,8 +218,9 @@ From the same file, still without filming more:
 ```
 
 - `"paces"` makes faster walks out of one filmed on a treadmill (`test/animation/clip_paces.gd`), `ds_walk_150` for 1.5 m/s:
-  steps longer and quicker by as much, feet that do not slide, the arms and the trunk as people have them at that speed. Hands
-  that hold a box keep it where it was filmed.
+  steps longer and quicker by as much, feet that do not slide, knees that bend as a person's do at that speed, the arms and the
+  trunk as well. Hands that hold a box keep it where it was filmed. Their feet are exactly where a flat ground is: the clip says
+  so (its meta `grounded`) and the game leaves them there (`BodyIK.grounded`).
 - `"take"` cuts another clip out of a take, under the name of its key.
 - A gesture whose hands go down to the ground gets three markers on its timeline (`test/animation/clip_gesture.gd`): `start`
   and `end`, between which the game plays it, and `hands`, when they take the box or let go of it. Nothing to write.
@@ -262,8 +263,11 @@ godot --path . res://test/animation/flowhmr_preview.tscn -- \
   ones.
 - The conversion copies the angles, but the character's thighs are longer than a person's and its shins shorter
   (49 and 41 cm, against 44 and 46): its legs reach for where the ankles were filmed, the knees bent as filmed, the
-  hips giving way by a centimetre or two. A foot that stays put stays put. `mocap_check.tscn` prints how far a planted
-  foot slides (under a centimetre: that much the filmed ankle moves too).
+  hips giving way by a centimetre or two. `mocap_check.tscn` prints how far a planted foot slides (under a centimetre: that
+  much the filmed ankle moves too).
+- Someone who stands keeps still: a foot that stays within 2.5 cm of its place for 0.4 s is held there (its heel can still come
+  up), and a knee about straight points where its foot does. The cameras see a straight knee 2 cm inside the leg's line and
+  trembling, which turned the whole leg from side to side.
 
 ## The hands
 

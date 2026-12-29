@@ -100,6 +100,11 @@ public partial class BodyFeetNative : RefCounted
     /// clip, and that much is taken off a foot in the air too, or it would come down that far at every step.
     /// </summary>
     private const double FloatMps = 0.01;
+    /// <summary>
+    /// A foot of a clip whose feet are where a flat ground is (Grounded) is down once it is this low (m), and has left the ground
+    /// once it is that high.
+    /// </summary>
+    private const double DownM = 0.003, LeftM = 0.006;
     private const double Deg = Math.PI / 180.0;
     private const int Heel = 0, Ball = 1;
 
@@ -158,6 +163,7 @@ public partial class BodyFeetNative : RefCounted
     private double _mostDrop;
     private double _drop;
     private double _float;  // how high the clip's lowest foot hangs over the ground
+    private double _grounded;  // see Grounded
     private long _parentId;
     private bool _fresh = true;  // nothing kept from the last frame: the first one after a rest
     // The ground's slope as the body has gone over it, in the parent's frame: how it rises (m per m, along it), the ways gone
@@ -221,6 +227,13 @@ public partial class BodyFeetNative : RefCounted
             leg.ToesRest = skeleton.GetBoneRest(leg.Toes).Basis.GetRotationQuaternion();
         }
     }
+
+    /// <summary>
+    /// How far (0..1) the clip's own feet are right: some are made to be exactly where a flat ground is, on their heel, their sole,
+    /// their ball, then their tip, or over it. Those are neither laid flat nor kept down as they leave: on flat ground they stay as
+    /// they are, and elsewhere the ground alone is made up for.
+    /// </summary>
+    public void Grounded(double share) => _grounded = share;
 
     /// <summary>The feet are the clip's: the next frame starts from there.</summary>
     public void Rest() => _fresh = true;
@@ -435,7 +448,7 @@ public partial class BodyFeetNative : RefCounted
             foot.Origin.X = Mathf.Lerp(under.X, foot.Origin.X, apart);
             foot.Origin.Z = Mathf.Lerp(under.Z, foot.Origin.Z, apart);
             feet[i] = foot;
-            lowest = Math.Min(lowest, Math.Min((foot * leg.Sole[Heel]).Y, (foot * leg.Sole[Ball]).Y));
+            lowest = Math.Min(lowest, Math.Min((foot * leg.Sole[Heel]).Y, (foot * leg.Sole[Ball]).Y) - _grounded * OwnTip(leg, foot));
         }
         _float = _fresh ? lowest : Math.Min(_float + FloatMps * delta, lowest);
         for (int i = 0; i < 2; i++)
@@ -500,13 +513,13 @@ public partial class BodyFeetNative : RefCounted
         leg.Was[Heel] = heel;
         leg.Was[Ball] = ball;
         double still = (CarryMps + CarryShare * speed) * (leg.Carries ? CarryKeep : 1.0);
-        bool carries = SpeedOf(overGround) < still;
+        bool carries = SpeedOf(overGround) < still && _grounded * (low.Y - OwnTip(leg, foot) - _float) < (leg.Carries ? LeftM : DownM);
         leg.Left = leg.Left && carries;
         carries = carries && !leg.Left && leg.Stepping < 0.0;
         if (carries && !leg.Carries)
         {
-            // Set down: held where it was last seen, what was left of the last hold included.
-            leg.HeldAt = _wasToParent * leg.Shown[leg.Touches];
+            // Set down: what was left of the last hold included.
+            leg.HeldAt = HeldFrom(leg, leg.Touches, foot.Origin, new Basis(Vector3.Up, leg.Turn) * foot.Basis);
             leg.HeldAhead = _wasToParent.Basis * leg.ShownAhead;
         }
         leg.Carries = carries;
@@ -514,7 +527,7 @@ public partial class BodyFeetNative : RefCounted
     }
 
     /// <summary>How the foot lies: turned as it is held, its sole on the ground's slope as far as it carries.</summary>
-    private static void Lay(Leg leg, Transform3D foot, Transform3D fromParent, double delta)
+    private void Lay(Leg leg, Transform3D foot, Transform3D fromParent, double delta)
     {
         Vector3 ahead = foot.Basis * leg.Ahead;
         if (leg.Stepping >= 0.0)
@@ -533,7 +546,7 @@ public partial class BodyFeetNative : RefCounted
         leg.Normal = leg.Normal.Lerp(leg.GroundNormal, 1.0 - Math.Exp(-SlopeRate * delta)).Normalized();
         Basis turned = new Basis(Vector3.Up, leg.Turn) * foot.Basis;
         Vector3 up = turned * leg.SoleUp;
-        double flat = 1.0 - Mathf.SmoothStep(FlattenFrom, FlattenTo, up.AngleTo(Vector3.Up));
+        double flat = (1.0 - Mathf.SmoothStep(FlattenFrom, FlattenTo, up.AngleTo(Vector3.Up))) * (1.0 - _grounded);
         double tilt = leg.Weight * Math.Min(1.0, Steepest / Math.Max(leg.Normal.AngleTo(Vector3.Up), 1e-4));
         leg.Turned = Towards(Vector3.Up, leg.Normal, tilt) * Towards(up, Vector3.Up, flat * leg.Weight) * turned;
         leg.ShownAhead = turned * leg.Ahead;
@@ -559,9 +572,14 @@ public partial class BodyFeetNative : RefCounted
             {
                 // The heel leaves the ground, the ball stays: it is held from where it was.
                 leg.Touches = touches;
-                leg.HeldAt = _wasToParent * leg.Shown[touches];
+                leg.HeldAt = HeldFrom(leg, touches, foot.Origin, leg.Turned);
             }
             leg.Shift = fromParent * leg.HeldAt - leg.Turned * leg.Sole[touches] - foot.Origin;
+            if (touches == Ball)  // up on its tip, that is what stays: the ball goes ahead over it
+            {
+                double past = Math.Max(0.0, Steep(leg) - ToesBend);
+                leg.Shift += (leg.Turned * leg.Ahead).Slide(Vector3.Up).Normalized() * (_grounded * leg.Past * (1.0 - Math.Cos(past)));
+            }
             leg.Shift.Y = 0.0;
             if (leg.Shift.Length() > HoldReachM || Math.Abs(leg.Turn) > HoldTurn)
             {
@@ -573,6 +591,13 @@ public partial class BodyFeetNative : RefCounted
             leg.Shift *= Math.Exp(-LetGoRate * delta);
         }
     }
+
+    /// <summary>
+    /// Where a point of the sole that touches from now on is held, in the parent's frame: where it was last seen, or where it is now
+    /// (the clip's <paramref name="ankle"/>, the foot <paramref name="turned"/> as it lies) when the clip's feet are right (Grounded).
+    /// </summary>
+    private Vector3 HeldFrom(Leg leg, int point, Vector3 ankle, Basis turned) =>
+        (_wasToParent * leg.Shown[point]).Lerp(_toParent * (ankle + leg.Shift + turned * leg.Sole[point]), _grounded);
 
     /// <summary>How high (m) that point of the sole is over the ground's plane when the ankle is at the ground's height.</summary>
     private static double Over(Leg leg, int point)
@@ -615,7 +640,8 @@ public partial class BodyFeetNative : RefCounted
         double under = leg.GroundAt.Y - (leg.GroundNormal.X * (at.X - leg.GroundAt.X)
                 + leg.GroundNormal.Z * (at.Z - leg.GroundAt.Z)) / leg.GroundNormal.Y;
         leg.Ground = Mathf.MoveToward(leg.Ground, under, GroundMps * delta);
-        double want = (Math.Min((foot * leg.Sole[Heel]).Y, (foot * leg.Sole[Ball]).Y) - _float) * (1.0 - leg.Weight);
+        double high = Math.Min((foot * leg.Sole[Heel]).Y, (foot * leg.Sole[Ball]).Y) - _float;
+        double want = high * (1.0 - leg.Weight) + _grounded * (high - OwnTip(leg, foot)) * leg.Weight;
         if (leg.Stepping >= 0.0)
         {
             want += Math.Sin(Math.PI * Math.Clamp(leg.Stepping, 0.0, 1.0)) * StepLiftM;
@@ -628,7 +654,7 @@ public partial class BodyFeetNative : RefCounted
     /// <summary>The hips down, then each leg to its foot.</summary>
     private void Reach(Skeleton3D skeleton)
     {
-        var down = new Vector3(0.0, -_drop, 0.0);
+        Vector3 down = _drop > 1e-4 ? new Vector3(0.0, -_drop, 0.0) : Vector3.Zero;  // the hips and the thighs, or neither
         // Read before the hips move: the thighs hang from them.
         Span<Transform3D> uppers = stackalloc Transform3D[2];
         Span<Transform3D> lowers = stackalloc Transform3D[2];
@@ -652,7 +678,7 @@ public partial class BodyFeetNative : RefCounted
             {
                 leg.Left = true;
             }
-            Vector3 pole = KneeTowards(uppers[i].Origin, lowers[i].Origin, ankle, leg.Turned * leg.Ahead);
+            Vector3 pole = KneeTowards(uppers[i].Origin, lowers[i].Origin, ankle, leg.Turned * leg.Ahead, 1.0 - _grounded);
             Vector3 ankleInShin = lowers[i].AffineInverse() * ankle;
             (Transform3D upper, Transform3D lower) = Bend(uppers[i], lowers[i], ankle, leg.Target, pole);
             double own = (feet[i].Basis * leg.Ahead).AngleTo(lowers[i].Origin - ankle);
@@ -741,6 +767,10 @@ public partial class BodyFeetNative : RefCounted
     /// <summary>How steep (radians) a foot stands over the ground's slope, its heel up.</summary>
     private static double Steep(Leg leg) => Math.Asin(Math.Clamp(-leg.Normal.Dot(leg.Turned * leg.Ahead), -1.0, 1.0));
 
+    /// <summary>How much lower (m) than its ball the clip has the tip of a foot, its toes bent as far as they go.</summary>
+    private static double OwnTip(Leg leg, Transform3D foot) =>
+        leg.Past * Math.Sin(Math.Max(0.0, Math.Asin(Math.Clamp(-(foot.Basis * leg.Ahead).Y, -1.0, 1.0)) - ToesBend));
+
     /// <summary>How much higher (m) a carrying foot standing that steep (radians) is on its tip than it would be on its ball.</summary>
     private static double OnTip(Leg leg, double steep) => steep > ToesBend ? leg.Past * Math.Sin(steep - ToesBend) * leg.Weight : 0.0;
 
@@ -793,13 +823,13 @@ public partial class BodyFeetNative : RefCounted
 
     /// <summary>
     /// Where the knee bends to: as the clip bends it, and ahead of the foot (<paramref name="ahead"/>) as far as the leg is
-    /// straight, where the clip says nothing. A point in front of the leg.
+    /// straight, where the clip says nothing (<paramref name="guessed"/>, 0..1: 0 when it does say). A point in front of the leg.
     /// </summary>
-    private static Vector3 KneeTowards(Vector3 hip, Vector3 knee, Vector3 ankle, Vector3 ahead)
+    private static Vector3 KneeTowards(Vector3 hip, Vector3 knee, Vector3 ankle, Vector3 ahead, double guessed)
     {
         Vector3 along = (ankle - hip).Normalized();
         Vector3 bend = knee - hip - along * (knee - hip).Dot(along);
-        return (hip + ankle) * 0.5 + (bend * 20.0 + new Vector3(ahead.X, 0.0, ahead.Z).Normalized() * 0.35);
+        return (hip + ankle) * 0.5 + (bend * 20.0 + new Vector3(ahead.X, 0.0, ahead.Z).Normalized() * (0.35 * guessed));
     }
 
     /// <summary>How fast (m/s) that velocity goes over the ground.</summary>

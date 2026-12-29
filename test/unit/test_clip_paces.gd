@@ -1,5 +1,6 @@
 extends GutTest
-## Faster walks made out of a filmed one: longer and quicker steps, feet that stay where they stand, and a box kept where it is.
+## Faster walks made out of a filmed one: longer and quicker steps, feet that stay where they stand, knees that bend, and a box kept
+## where it is.
 
 const ClipPaces := preload("res://test/animation/clip_paces.gd")
 const ClipSeams := preload("res://test/animation/clip_seams.gd")
@@ -29,28 +30,50 @@ func _filmed(clip_name: String) -> ClipSeams.Clip:
 	return clip
 
 
-## The point of the foot that touches the ground: its heel, or the tip of its toes once the heel is up.
-func _touches(foot: Transform3D, side: int) -> Vector3:
-	var rest: Basis = _rig.skeleton.get_bone_global_rest(_rig.feet[side]).basis
-	var heel: Vector3 = foot * (rest.inverse() * Vector3(0.0, -_rig.ankle, -ClipPaces.HEEL_M))
-	var toes: Vector3 = foot * _rig.toes[side]
-	return heel if heel.y < toes.y else toes
+## Per frame but the last, where a foot may touch the ground: its heel, its ball, the tip of its toes as they are bent then (they
+## bend at the ball, as the game's feet have it: BodyFeetNative).
+func _soles(clip: ClipSeams.Clip, side: int) -> Array[PackedVector3Array]:
+	var foot: int = _rig.feet[side]
+	var toes: int = _rig.skeleton.find_bone([&"LeftToes", &"RightToes"][side])
+	var foot_rest: Transform3D = _rig.skeleton.get_bone_global_rest(foot)
+	var from_foot: Transform3D = foot_rest.orthonormalized().affine_inverse()
+	var from_toes: Basis = _rig.skeleton.get_bone_global_rest(toes).basis.orthonormalized().inverse()
+	var under: Vector3 = foot_rest.origin * Vector3(1.0, 0.0, 1.0)
+	var ball: Vector3 = _rig.skeleton.get_bone_global_rest(toes).origin * Vector3(1.0, 0.0, 1.0)
+	var heel: Vector3 = under - (ball - under).normalized() * ClipPaces.HEEL_M
+	var soles: Array[PackedVector3Array] = []
+	for frame in clip.frames - 1:
+		var bones: Array = ClipSeams._bones(clip.hips[frame], clip.turns[frame], _rig)
+		var foot_now: Transform3D = Transform3D(Basis(bones[0][foot] as Quaternion), bones[1][foot]) * from_foot
+		var tip: Vector3 = Basis(bones[0][toes] as Quaternion) * from_toes * (ball - under) * ClipPaces.TOES_PAST
+		soles.append(PackedVector3Array([foot_now * heel, foot_now * ball, foot_now * ball + tip]))
+	return soles
+
+
+## Which of those points is the lowest.
+func _low(sole: PackedVector3Array) -> int:
+	var low: int = 0
+	for point in 3:
+		if sole[point].y < sole[low].y:
+			low = point
+	return low
 
 
 ## How long a foot stays on the ground (s), and the fastest it slides meanwhile (m/s). The moment it leaves or lands is left out:
 ## it grazes the ground, already on its way.
 func _slides(clip: ClipSeams.Clip, side: int) -> Vector2:
 	var found: Vector2 = Vector2.ZERO
-	var count: int = clip.frames - 1
+	var soles: Array[PackedVector3Array] = _soles(clip, side)
+	var count: int = soles.size()
 	for frame in count:
-		var points: PackedVector3Array = []
 		var highest: float = 0.0
 		for step in range(-1, 3):
-			points.append(_touches(clip.feet[side][posmod(frame + step, count)], side))
-			highest = maxf(highest, points[-1].y)
-		var from: Vector3 = points[1]
-		var to: Vector3 = points[2]
-		if highest > ON_GROUND_M or from.distance_to(to) > 0.1:  # in the air, or from its heel to its toes
+			var sole: PackedVector3Array = soles[posmod(frame + step, count)]
+			highest = maxf(highest, sole[_low(sole)].y)
+		var low: int = _low(soles[frame])
+		var from: Vector3 = soles[frame][low]
+		var to: Vector3 = soles[(frame + 1) % count][low]
+		if highest > ON_GROUND_M or to.y > ON_GROUND_M:  # in the air, or on its way from its heel to its ball
 			continue
 		found.x += 1.0 / clip.fps
 		found.y = maxf(found.y, (Vector2(to.x - from.x, to.z - from.z) * clip.fps - Vector2(clip.belt.x, clip.belt.z)).length())
@@ -60,13 +83,15 @@ func _slides(clip: ClipSeams.Clip, side: int) -> Vector2:
 func test_steps_grow_as_much_as_they_quicken() -> void:
 	var walk: ClipSeams.Clip = _filmed("ds_walk")
 	var filmed_s: float = (walk.frames - 1) / walk.fps
-	for speed: float in [1.0, 1.5, 3.0]:
+	for speed: float in [1.0, 1.5, 2.0, 3.0]:
 		var faster: ClipSeams.Clip = ClipPaces.pace(walk, speed, _rig)
 		var lasts: float = (faster.frames - 1) / faster.fps
 		assert_almost_eq(faster.belt.length(), speed, 1e-4, "the ground goes at the speed asked for (m/s)")
 		var quicker: float = filmed_s / lasts
 		var longer: float = speed * lasts / (walk.belt.length() * filmed_s)
-		assert_almost_eq(quicker / longer, 1.0, 0.05, "%.1f m/s: %.2f times quicker, %.2f times longer" % [speed, quicker, longer])
+		# Past 2 m/s nobody's steps get much longer: they come quicker.
+		assert_almost_eq(quicker / longer, 1.0 if speed <= 2.0 else 1.12, 0.05,
+				"%.1f m/s: %.2f times quicker, %.2f times longer" % [speed, quicker, longer])
 		assert_lt(faster.hips[0].distance_to(faster.hips[-1]), 1e-6, "it ends where it starts")
 
 
@@ -88,9 +113,49 @@ func test_a_foot_never_goes_through_the_ground() -> void:
 		var faster: ClipSeams.Clip = ClipPaces.pace(walk, speed, _rig)
 		var lowest: float = INF
 		for side in 2:
-			for frame in faster.frames:
-				lowest = minf(lowest, _touches(faster.feet[side][frame], side).y)
-		assert_between(lowest, -0.004, 0.004, "at %.1f m/s the lowest foot is on the ground (m)" % speed)
+			for sole in _soles(faster, side):
+				lowest = minf(lowest, sole[_low(sole)].y)
+		assert_between(lowest, -0.001, 0.001, "at %.1f m/s the lowest foot is on the ground (m)" % speed)
+
+
+func test_knees_bend_as_a_person_s() -> void:
+	# Was (2026-12-29): at 2.5 and 3 m/s the leg left behind was straight, and the one that passes by bent by 50 deg at most.
+	for asked: Array in [["ds_walk", 1.0], ["ds_walk", 2.0], ["ds_walk", 2.5], ["ds_walk", 3.0], ["ds_walk_with_box", 1.5]]:
+		var faster: ClipSeams.Clip = ClipPaces.pace(_filmed(asked[0]), asked[1], _rig)
+		var count: int = faster.frames - 1
+		var lands: Array[float] = []
+		for side in 2:
+			var what: String = "%s at %.1f m/s, knee %d" % [asked[0], asked[1], side]
+			var soles: Array[PackedVector3Array] = _soles(faster, side)
+			var on_ground: Array = soles.map(func(sole: PackedVector3Array) -> bool: return sole[_low(sole)].y < ON_GROUND_M)
+			var first: int = 0
+			while not on_ground[first] or on_ground[posmod(first - 1, count)]:
+				first += 1
+			var share: int = on_ground.count(true)
+			var bends: Array[float] = []  # from the frame the foot lands on
+			for frame in count + 1:
+				bends.append(rad_to_deg(faster.holds[(first + frame) % count][side]))
+			var fastest: float = 0.0
+			for frame in count:
+				fastest = maxf(fastest, absf(bends[frame + 1] - bends[frame]))
+			lands.append(bends[0])
+			assert_between(bends.slice(0, share / 2).max(), 18.0, 34.0, "%s: gives as the weight comes on it (deg)" % what)
+			assert_between(bends.slice(0, share).min(), 8.0, 24.0, "%s: and is never straight under it" % what)
+			assert_between(bends[share - 1], 28.0, 45.0, "%s: bends to push off" % what)
+			assert_between(bends.slice(share).max(), 52.0, 70.0, "%s: and most as the foot passes by the other" % what)
+			assert_lt(fastest, 11.0, "%s: without a jump (deg a frame)" % what)
+		assert_almost_eq(lands[0], lands[1], 9.0, "%s at %.1f m/s: both legs reach as far (deg)" % [asked[0], asked[1]])
+
+
+func test_the_toes_lie_on_the_ground_under_a_raised_heel() -> void:
+	var faster: ClipSeams.Clip = ClipPaces.pace(_filmed("ds_walk"), 2.0, _rig)
+	for side in 2:
+		var bent: float = 0.0
+		for sole in _soles(faster, side):
+			if sole[1].y < ON_GROUND_M and sole[0].y > 0.02:
+				assert_almost_eq(sole[2].y, 0.0, 0.003, "foot %d, its heel up by %.0f mm, its toes flat (m)" % [side, sole[0].y * 1000.0])
+			bent = maxf(bent, sole[0].y)
+		assert_gt(bent, 0.1, "foot %d: the heel comes up (m)" % side)
 
 
 func test_the_stride_starts_at_the_same_moment() -> void:

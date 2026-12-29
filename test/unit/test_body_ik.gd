@@ -3,6 +3,7 @@ extends GutTest
 ## slope; and every gait's own speed, which the playback follows (CharacterAnimator.CLIP_SPEED), is the clip's.
 
 const ANIMATOR := preload("res://scenes/_universe/characters/humanoids/character_animator.gd")
+const DS_ANIMATIONS := preload("res://tools/ds_animations.gd")
 const DT: float = 1.0 / 60.0
 const RADIUS: float = 0.25  # the player's capsule
 
@@ -114,6 +115,55 @@ func test_walking_feet_stay_where_they_land() -> void:
 		assert_lt(got[0], 2.0, "%s: a carrying foot on the ground (cm)" % what)
 		assert_lt(got[1], 1.6, "%s: and still there (cm)" % what)
 		assert_gt(got[2], 0.35, "%s: a foot carries a good part of the time" % what)
+
+
+# Was (2026-12-29): laid flat and let go of late, a foot left behind had its leg drawn straight from midstance on.
+func test_feet_that_are_where_the_ground_is_are_left_there() -> void:
+	var clips := AnimationLibrary.new()
+	_anim.add_animation_library(&"ds", clips)
+	# A step at 3 m/s ends off a steep climb: the leg left behind falls short of it, whatever the clip, and the foot has left.
+	for case: Array in [["ds_walk_100", 1.0, [0.0, 12.0, -12.0]], ["ds_walk_200", 2.0, [0.0, 12.0, -12.0]],
+			["ds_walk_300", 3.0, [0.0, 6.0, -12.0]], ["ds_walk_with_box_100", 1.0, [0.0, 12.0, -12.0]]]:
+		clips.add_animation(case[0], load(DS_ANIMATIONS.FOLDER.path_join(case[0] + ".res")))
+		_rig.grounded = 1.0
+		var moved: Vector2 = _moved("ds/" + case[0], case[1])
+		# (A foot that leaves the ground is held one frame longer.)
+		assert_lt(moved.x, 0.008, "%s: on flat ground no joint of the legs is moved (m)" % case[0])
+		assert_lt(moved.y, 1.0, "%s: nor turned (deg)" % case[0])
+		for slope: float in case[2]:
+			var got: Array = _walk("ds/" + case[0], 1.0, Vector2(0, case[1]), slope)
+			var what: String = "%s, slope %.0f" % [case[0], slope]
+			gut.p("%s: gap %.2f cm, slide %.2f cm, carries %.0f %%" % [what, got[0], got[1], 100.0 * got[2]])
+			assert_lt(got[0], 2.0, "%s: a carrying foot on the ground (cm)" % what)
+			assert_lt(got[1], 1.6, "%s: and still there (cm)" % what)
+			assert_gt(got[2], 0.3, "%s: a foot carries a good part of the time" % what)
+
+
+## How far the rig moves (m) and turns (deg) the joints of the legs of [param clip], at most, on flat ground: past the first second.
+## The toes' own turn is left out: the rig lets go of them in its own time.
+func _moved(clip: String, speed: float) -> Vector2:
+	var most := Vector2.ZERO
+	var bones: Array[int] = [_skeleton.find_bone("Hips")]
+	var toes: Array[int] = [_leg(0).toes, _leg(1).toes]
+	for i in 2:
+		bones.append_array([_leg(i).upper, _leg(i).lower, _leg(i).foot, _leg(i).toes])
+	_rig.rest()
+	_anim.play(clip)
+	for frame in 150:
+		_anim.advance(DT)
+		var was: Array = bones.map(func(bone: int) -> Transform3D: return _skeleton.get_bone_global_pose(bone))
+		var to_parent: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -speed * DT * frame)) \
+				* LocalFrame.of(_skeleton, _puppet.get_parent())
+		_rig.drive(1.0, to_parent, 1, to_parent.basis.inverse() * Vector3(0.0, 0.0, -speed), 0.0)
+		_rig.look_for_ground(null, Transform3D.IDENTITY, RADIUS, DT)
+		_rig._process_modification_with_delta(DT)
+		for i in bones.size():
+			var now: Transform3D = _skeleton.get_bone_global_pose(bones[i])
+			if frame > 60:
+				most.x = maxf(most.x, now.origin.distance_to(was[i].origin))
+				if bones[i] not in toes:
+					most.y = maxf(most.y, rad_to_deg(now.basis.get_rotation_quaternion().angle_to(was[i].basis.get_rotation_quaternion())))
+	return most
 
 
 func test_an_ankle_bends_as_an_ankle_does() -> void:

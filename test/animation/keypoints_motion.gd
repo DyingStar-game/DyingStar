@@ -58,6 +58,8 @@ const ARM_BEND_START := 10.0
 const ARM_BEND_FULL := 25.0
 const LEG_BEND_START := 15.0
 const LEG_BEND_FULL := 30.0
+## Which way a knee points can be told sooner (deg): from the foot under x, from the captured knee over y.
+const KNEE_POINTS_DEG := Vector2(5.0, 15.0)
 ## Where the rest pose's nose sits (deg BELOW the line from the ears' middle, horizontal) for a level gaze, as
 ## RTMW places the points: its "ears" sit low on the head, so a level look puts the nose ABOVE them (-10,
 ## measured on a 4-camera idle take on 2026-11-28). head_pitch_up_deg corrects a capture that disagrees.
@@ -69,6 +71,8 @@ const REST_HEEL_UP_DEG := 5.0
 ## palm). Read off the mesh (the thumb is flatter from nail to pad, its last two phalanges agree within 20 deg);
 ## the thumb bends towards its pad, across the palm, not into it like the fingers.
 const THUMB_PAD := Vector3(-0.80, 0.20, 0.57)
+## A knee does not bend backwards: within so much (m) of the line from the hip to the ankle, it is brought gently in front of it.
+const KNEE_AHEAD_M := 0.008
 ## The neck and head are smoothed over this many seconds each side: seen from behind (a person turning round),
 ## RTMW guesses the nose and ears and the head would nod for a few frames.
 const HEAD_SMOOTH_S := 0.15
@@ -103,6 +107,17 @@ const MEET_BEND_DEG := 4.0
 ## move (m), the knees bend otherwise than filmed (deg).
 const STAND_SHIFT_M := 0.03
 const STAND_BEND_DEG := 3.0
+## A foot that stands is held still, its toes staying within so much (m) of one place, slower than this (m/s), for this long at
+## least (s): its points tremble by a few millimetres and turn it by 3 deg, which sent the thigh and the knee over it to and fro.
+const STANDS_WITHIN_M := 0.025
+const STANDS_MPS := 0.06
+const STANDS_S := 0.4
+## Its points are read over this many seconds each side, to tell.
+const STANDS_SMOOTH_S := 0.1
+## It comes to where it is held, and leaves it, in this time (s).
+const STANDS_EASE_S := 0.2
+## Its heel comes up as filmed (someone who squats), but for these first degrees.
+const STANDS_HEEL_DEG := 5.0
 ## A hand on the body is followed there only as far as the arm goes: fully under x, not at all over y (share of the
 ## arm's length). An arm hanging along the thigh is past it.
 const ON_BODY_REACH := Vector2(0.92, 1.08)
@@ -300,6 +315,9 @@ static func convert(
 	var start_ground: Vector3 = start_hip - up * start_hip.dot(up)
 	var offset: Vector3 = rest_ground - start_ground * scale + up * (rig_ankle - ankle_ref * scale)
 	result.capture_to_skeleton = Transform3D(to_rig.scaled(Vector3.ONE * scale), offset)
+	for side in 2:
+		_hold_standing_foot(points, capture.frames, capture.fps, side, up)
+		_put_knee_in_line(points, capture.frames, side, up)
 
 	# Per frame: local rotation of every keyed bone, the hips' position.
 	var locals: Array = []  # per frame: Dictionary bone index -> Quaternion
@@ -357,6 +375,7 @@ static func convert(
 			var foot: int = skeleton.find_bone(StringName(SIDES[side] + "Foot"))
 			if turns.has(StringName(SIDES[side] + "Foot")):  # as filmed, wherever the shin copied from the person's left it
 				posed[foot] = (turns[StringName(SIDES[side] + "Foot")] as Quaternion) * (global_rest[foot] as Quaternion)
+		_point_knees(skeleton, order, posed)
 		reach_for(skeleton, order, posed, frame_locals, LEG_BONES, [stand[1], stand[2]], joints, false)
 		reach_for(skeleton, order, posed, frame_locals, ARM_BONES,
 				_wrist_offsets(skeleton, order, posed, frame_points, scale, stand[0], hands_as_filmed, arm_ratios), joints, true)
@@ -825,6 +844,104 @@ static func _missing_groups(seen: PackedByteArray) -> PackedStringArray:
 	return missing
 
 
+## Holds a foot still for as long as it stands at one place: all of its points where they are on average then (the median), but
+## for the heel, which still comes up. On a treadmill it goes with the belt and none of this touches it.
+static func _hold_standing_foot(points: PackedVector3Array, frames: int, fps: float, side: int, up: Vector3) -> void:
+	var base: int = L_BIG_TOE + side * 3
+	var foot: PackedInt32Array = [L_ANKLE + side, base, base + 1, base + 2]
+	var half: int = maxi(1, int(round(STANDS_SMOOTH_S * fps)))
+	var toes: PackedVector3Array = []
+	var rises: PackedFloat32Array = []  # how steep it is, its heel up (rad)
+	for frame in frames:
+		toes.append(_steady_mid(points, frames, frame, half, base, base + 1))
+		var ahead: Vector3 = toes[frame] - _steady_mid(points, frames, frame, half, base + 2, base + 2)
+		rises.append(-asin(clampf(ahead.normalized().dot(up), -1.0, 1.0)))
+	var first: int = 0
+	while first < frames:
+		var last: int = first
+		var sum: Vector3 = toes[first]
+		while last + 1 < frames and _speed(toes, last + 1) * fps < STANDS_MPS \
+				and toes[last + 1].distance_to(sum / (last - first + 1)) < STANDS_WITHIN_M:
+			last += 1
+			sum += toes[last]
+		if last - first >= STANDS_S * fps:
+			_hold_foot(points, foot, rises, Vector2i(first, last), Vector2i(0 if first == 0 else 1, 0 if last == frames - 1 else 1) \
+					* int(round(STANDS_EASE_S * fps)), up)
+		first = last + 1
+
+
+## Holds the foot's points (ankle, two toes, heel) over the frames `stay`, easing in and out of it over `ease` frames. They are held
+## where they are while its heel is down.
+static func _hold_foot(points: PackedVector3Array, foot: PackedInt32Array, rises: PackedFloat32Array, stay: Vector2i, ease: Vector2i,
+		up: Vector3) -> void:
+	var sorted: PackedFloat32Array = rises.slice(stay.x, stay.y + 1)
+	sorted.sort()
+	var down: float = sorted[sorted.size() / 5] + deg_to_rad(STANDS_HEEL_DEG)
+	var held: PackedVector3Array = []
+	for k in foot:
+		var place: Vector3 = Vector3.ZERO
+		for axis in 3:
+			var values: PackedFloat32Array = []
+			for frame in range(stay.x, stay.y + 1):
+				if rises[frame] <= down:
+					values.append(points[frame * POINT_COUNT + k][axis])
+			values.sort()
+			place[axis] = values[values.size() / 2]
+		held.append(place)
+	var toes: Vector3 = (held[1] + held[2]) * 0.5
+	var ahead: Vector3 = toes - held[3]
+	var flat: float = -asin(clampf(ahead.normalized().dot(up), -1.0, 1.0))
+	var across: Vector3 = up.cross(ahead).normalized()
+	for frame in range(stay.x, stay.y + 1):
+		var much: float = smoothstep(0.0, 1.0, float(frame - stay.x + 1) / (ease.x + 1)) if ease.x > 0 else 1.0
+		if ease.y > 0:
+			much *= smoothstep(0.0, 1.0, float(stay.y - frame + 1) / (ease.y + 1))
+		var heel_up: float = maxf(rises[frame] - flat - deg_to_rad(STANDS_HEEL_DEG), 0.0)
+		for i in foot.size():
+			var place: Vector3 = toes + (held[i] - toes).rotated(across, heel_up) if i == 0 or i == 3 else held[i]
+			points[frame * POINT_COUNT + foot[i]] = points[frame * POINT_COUNT + foot[i]].lerp(place, much)
+
+
+## Puts the captured knee where a leg has its own: seen from the front, on the line from the hip to the ankle once the leg is
+## straight. RTMW has it a couple of centimetres inside, all along the take (the median of the frames where it is straight), and
+## those are all a nearly straight leg has to say which way it bends.
+static func _put_knee_in_line(points: PackedVector3Array, frames: int, side: int, up: Vector3) -> void:
+	var asides: PackedFloat32Array = []
+	var across: PackedVector3Array = []
+	for frame in frames:
+		var b: int = frame * POINT_COUNT
+		var thigh: Vector3 = points[b + L_KNEE + side] - points[b + L_HIP + side]
+		var shin: Vector3 = points[b + L_ANKLE + side] - points[b + L_KNEE + side]
+		var foot: Vector3 = _mid(points, frame, L_BIG_TOE + side * 3, L_SMALL_TOE + side * 3) - points[b + L_HEEL + side * 3]
+		across.append(up.cross(foot).slide((thigh + shin).normalized()).normalized())
+		if rad_to_deg(thigh.angle_to(shin)) < LEG_BEND_START:
+			asides.append(thigh.dot(across[frame]))
+	asides.sort()
+	var aside: float = 0.0 if asides.is_empty() else asides[asides.size() / 2]
+	for frame in frames:
+		var b: int = frame * POINT_COUNT
+		var ahead: Vector3 = across[frame].cross(points[b + L_HIP + side] - points[b + L_ANKLE + side]).normalized()
+		var bent: float = (points[b + L_KNEE + side] - points[b + L_HIP + side]).dot(ahead)
+		points[b + L_KNEE + side] += ahead * (sqrt(bent * bent + KNEE_AHEAD_M * KNEE_AHEAD_M) - bent) * 0.5 - across[frame] * aside
+
+
+## The middle of two points, on average over `half` frames each side.
+static func _steady_mid(points: PackedVector3Array, frames: int, frame: int, half: int, a: int, b: int) -> Vector3:
+	var sum: Vector3 = Vector3.ZERO
+	var from: int = maxi(frame - half, 0)
+	var to: int = mini(frame + half, frames - 1)
+	for other in range(from, to + 1):
+		sum += _mid(points, other, a, b)
+	return sum / (to - from + 1)
+
+
+## How far a point goes in a frame, there.
+static func _speed(places: PackedVector3Array, frame: int) -> float:
+	var from: int = maxi(frame - 1, 0)
+	var to: int = mini(frame + 1, places.size() - 1)
+	return places[to].distance_to(places[from]) / maxi(to - from, 1)
+
+
 ## Yaw (rad, about +Y) that turns the capture's hips to face +Z: the hips' average left axis goes to +X.
 static func _heading(points: PackedVector3Array, frames: int) -> float:
 	var left: Vector3 = Vector3.ZERO
@@ -1147,6 +1264,9 @@ static func reach_for(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dict
 		var reach: float = clampf(target.length(), absf(l1 - l2) + 1e-3, l1 + l2 - 1e-4)
 		var along: Vector3 = target.normalized()
 		var bend: Vector3 = middle_now - along * middle_now.dot(along)
+		if limb[2] == "Foot":
+			# About straight, a leg whose ankle moves by a centimetre would say nothing of where its knee was: that goes along.
+			bend = Quaternion(end_now.normalized(), along) * middle_now.slide(end_now.normalized())
 		if bend.length_squared() < 1e-8:
 			continue
 		bend = bend.normalized()
@@ -1168,6 +1288,47 @@ static func reach_for(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dict
 		var parent_rotation: Quaternion = posed.get(skeleton.get_bone_parent(upper), Quaternion())
 		frame_locals[upper] = (parent_rotation.inverse() * new_upper).normalized()
 		frame_locals[lower] = (new_upper.inverse() * new_lower).normalized()
+
+
+## Turns the legs of a pose, hips and ankles staying where they are, so that a knee hardly bent points where its foot does, the whole
+## leg turned with it: someone standing has the captured ones wander about the line from the hip to the ankle, and the plane they
+## bend in is noise.
+static func _point_knees(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary) -> void:
+	var origins: Dictionary = _origins(skeleton, order, posed)
+	for side in 2:
+		var upper: int = skeleton.find_bone(StringName(SIDES[side] + LEG_BONES[0]))
+		var lower: int = skeleton.find_bone(StringName(SIDES[side] + LEG_BONES[1]))
+		var foot: int = skeleton.find_bone(StringName(SIDES[side] + LEG_BONES[2]))
+		if upper == -1 or lower == -1 or foot == -1:
+			continue
+		var thigh: Vector3 = (origins[lower] as Vector3) - (origins[upper] as Vector3)
+		var shin: Vector3 = (origins[foot] as Vector3) - (origins[lower] as Vector3)
+		var bent: float = rad_to_deg(thigh.angle_to(shin))
+		if bent >= LEG_BEND_FULL:
+			continue
+		var along: Vector3 = (thigh + shin).normalized()
+		var ahead: Vector3 = _foot_ahead(skeleton, foot, posed[foot])
+		var points: Vector3 = ahead.slide(along).normalized().lerp(thigh.slide(along).normalized(),
+				smoothstep(KNEE_POINTS_DEG.x, KNEE_POINTS_DEG.y, bent)).normalized()
+		var knee: Vector3 = along * thigh.dot(along) + points * maxf(thigh.slide(along).length(), 1e-3)
+		var swing: Quaternion = Quaternion(thigh.normalized(), knee.normalized())
+		var fold: Quaternion = Quaternion((swing * shin).normalized(), (thigh + shin - knee).normalized()) * swing
+		var with_it: float = 1.0 - smoothstep(LEG_BEND_START, LEG_BEND_FULL, bent)
+		posed[upper] = (swing * (posed[upper] as Quaternion)).slerp(aim(skeleton, upper, lower, knee, ahead), with_it).normalized()
+		posed[lower] = (fold * (posed[lower] as Quaternion)).slerp(aim(skeleton, lower, foot, thigh + shin - knee, ahead), with_it).normalized()
+
+
+## Where a foot turned so points.
+static func _foot_ahead(skeleton: Skeleton3D, foot: int, turned: Quaternion) -> Vector3:
+	return turned * (skeleton.get_bone_global_rest(foot).basis.get_rotation_quaternion().inverse() * level_axes(skeleton).z)
+
+
+## The rotation (skeleton space) of a leg's bone that goes along `along` to the `next` one, its front turned to `ahead`.
+static func aim(skeleton: Skeleton3D, bone: int, next: int, along: Vector3, ahead: Vector3) -> Quaternion:
+	var rest: Transform3D = skeleton.get_bone_global_rest(bone)
+	var was: Basis = _frame(skeleton.get_bone_global_rest(next).origin - rest.origin, level_axes(skeleton).z)
+	var now: Basis = _frame(along, ahead)
+	return (now * was.inverse()).get_rotation_quaternion() * rest.basis.get_rotation_quaternion()
 
 
 ## Moving average (+- `half` frames) of the named bones' local rotations.

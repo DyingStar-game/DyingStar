@@ -12,6 +12,7 @@ extends Node
 ##   godot --headless --path . res://test/animation/mocap_edit_build.tscn -- --takes=/path/to/session
 ##       [--out=res://assets/_universe/characters/humanoids/animations] [--scene=res://test/animation/mocap_edit.tscn] [--in-place]
 ##       [--trims=/path/to/trims.json]
+## With an `--out=` and no `--scene=` (a trial), the scene is written beside the animations: the game's own is left alone.
 ##
 ## Trimming: a JSON file (default <takes>/trims.json) keeps part of a take and can rename it:
 ##   {"take_10": {"start": 1.5, "end": 6.2, "name": "carry_box"}, "take_03": {"start": 2.0}}
@@ -57,17 +58,16 @@ const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddu
 
 
 func _ready() -> void:
+	var options: Dictionary = {}
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--takes="):
-			takes_dir = arg.trim_prefix("--takes=")
-		elif arg.begins_with("--out="):
-			out_dir = arg.trim_prefix("--out=")
-		elif arg.begins_with("--scene="):
-			scene_path = arg.trim_prefix("--scene=")
-		elif arg.begins_with("--trims="):
-			trims_path = arg.trim_prefix("--trims=")
-		elif arg == "--in-place":
-			in_place = true
+		options[arg.get_slice("=", 0)] = arg.substr(arg.find("=") + 1)
+	takes_dir = options.get("--takes", takes_dir)
+	trims_path = options.get("--trims", trims_path)
+	in_place = in_place or options.has("--in-place")
+	if options.has("--out"):
+		out_dir = options["--out"]
+		scene_path = out_dir.path_join(scene_path.get_file())
+	scene_path = options.get("--scene", scene_path)
 	var status: int = _build()
 	get_tree().quit(status)
 

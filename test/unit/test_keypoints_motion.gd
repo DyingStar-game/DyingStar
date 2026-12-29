@@ -135,7 +135,10 @@ func test_the_rest_pose_gives_the_rest_pose() -> void:
 	var animated: Dictionary = _animated_globals(result.animation)
 	for bone in animated:
 		var rest: Quaternion = _skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
-		assert_lt(_angle_deg(animated[bone], rest), 0.5, "%s stays at rest" % _skeleton.get_bone_name(bone))
+		var bone_name: String = _skeleton.get_bone_name(bone)
+		# The rig's knees are 8 mm outside the line from the hip to the ankle: about straight, they are put on it.
+		var most: float = 1.5 if bone_name.ends_with("UpperLeg") or bone_name.ends_with("LowerLeg") else 0.5
+		assert_lt(_angle_deg(animated[bone], rest), most, "%s stays at rest" % bone_name)
 
 
 func test_limbs_come_back_with_their_bend_and_twist() -> void:
@@ -474,6 +477,90 @@ func test_feet_that_stay_put_do_not_slide_in_a_squat() -> void:
 			assert_lt(turned, 1.0, "%s: the foot stays flat (off by %.1f deg)" % [name, turned])
 			assert_almost_eq(bends[side], bends[side + 2], 5.0, "%s: the knee bends as filmed" % name)
 	assert_gt(_knee_bends(capture, capture.frames - 1)[2], 100.0, "this capture ends in a deep squat")
+
+
+## Someone who stands, their legs about straight, as the cameras have them: the hips sway by 8 mm either way, the points of the feet
+## tremble by 3 mm and those of the knees are 2 cm inside the leg's line, give or take 6 mm.
+func _standing(frames: int) -> RefCounted:
+	var capture = _squatting(frames, 0.0)
+	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
+	for frame in frames:
+		var b: int = frame * KeypointsMotion.POINT_COUNT
+		var t: float = frame / capture.fps
+		for k in KeypointsMotion.POINT_COUNT:
+			if k >= KeypointsMotion.L_ANKLE and k < KeypointsMotion.HAND_BASE[0] and _carrier(k).ends_with("Foot"):
+				var aside: float = sin(TAU * (1.3 + 0.2 * (k % 4)) * t + k)
+				capture.points[b + k] += (axes.x * aside + axes.z * sin(TAU * (0.9 + 0.3 * (k % 3)) * t + 2 * k)) * 0.003
+			else:
+				capture.points[b + k] += axes.y * 0.0125 + axes.x * 0.008 * sin(TAU * 0.4 * t) + axes.z * 0.006 * sin(TAU * 0.27 * t)
+		for side in 2:
+			var hip: Vector3 = capture.points[b + KeypointsMotion.L_HIP + side]
+			var ankle: Vector3 = capture.points[b + KeypointsMotion.L_ANKLE + side]
+			var inside: Vector3 = -axes.x * (1.0 if side == 0 else -1.0)
+			capture.points[b + KeypointsMotion.L_KNEE + side] = hip.lerp(ankle, 0.49) + inside * (0.02 + 0.006 * sin(TAU * 1.1 * t + side)) \
+					+ axes.z * 0.004 * sin(TAU * 1.7 * t + side)
+	return capture
+
+
+func test_someone_standing_keeps_feet_and_knees_still() -> void:
+	# Was (2026-12-29): the knees went from side to side by up to 5 cm, over feet that trembled.
+	var capture = _standing(90)
+	var player: AnimationPlayer = _played(capture)
+	for side in 2:
+		var places: Array[AABB] = [AABB(), AABB()]  # of the knee, of the foot
+		var before: Vector3 = Vector3.ZERO
+		var turned: float = 0.0
+		var fastest: float = 0.0
+		var off: float = 0.0  # how far from where the foot points the knee does (deg)
+		var first: Quaternion
+		for frame in capture.frames:
+			player.seek(minf(frame / 30.0, player.current_animation_length - 1e-4), true)
+			_skeleton.force_update_all_bone_transforms()
+			var joints: Array[Transform3D] = []
+			for bone_name in KeypointsMotion.LEG_BONES:
+				joints.append(_skeleton.get_bone_global_pose(_skeleton.find_bone(KeypointsMotion.SIDES[side] + bone_name)))
+			if frame == 0:
+				first = joints[2].basis.get_rotation_quaternion()
+				places = [AABB(joints[1].origin, Vector3.ZERO), AABB(joints[2].origin, Vector3.ZERO)]
+			else:
+				fastest = maxf(fastest, joints[1].origin.distance_to(before) * 30.0)
+			before = joints[1].origin
+			places = [places[0].expand(joints[1].origin), places[1].expand(joints[2].origin)]
+			turned = maxf(turned, _angle_deg(joints[2].basis.get_rotation_quaternion(), first))
+			var along: Vector3 = (joints[2].origin - joints[0].origin).normalized()
+			var ahead: Vector3 = KeypointsMotion._foot_ahead(_skeleton, _skeleton.find_bone(KeypointsMotion.SIDES[side] + "Foot"),
+					joints[2].basis.get_rotation_quaternion())
+			off = maxf(off, rad_to_deg((joints[1].origin - joints[0].origin).slide(along).angle_to(ahead.slide(along))))
+		var name: String = KeypointsMotion.SIDES[side]
+		assert_lt(places[1].size.length(), 0.002, "%s: the foot does not move (m)" % name)
+		assert_lt(turned, 0.5, "%s: nor turn (deg)" % name)
+		assert_lt(places[0].size.x, 0.012, "%s: the knee goes from side to side as the hips do, no more (m)" % name)
+		assert_lt(fastest, 0.05, "%s: slowly (m/s)" % name)
+		assert_lt(off, 5.0, "%s: it points where the foot does (deg)" % name)
+
+
+func test_a_foot_that_goes_somewhere_is_not_held() -> void:
+	var up: Vector3 = KeypointsMotion.level_axes(_skeleton).y
+	var walking = _squatting(60, 0.0)
+	var tiptoe = _squatting(60, 0.0)
+	var base: int = KeypointsMotion.L_BIG_TOE
+	var foot: Array[int] = [KeypointsMotion.L_ANKLE, base, base + 1, base + 2]
+	for frame in 60:
+		var b: int = frame * KeypointsMotion.POINT_COUNT
+		var toes: Vector3 = (tiptoe.points[b + base] + tiptoe.points[b + base + 1]) * 0.5
+		var across: Vector3 = up.cross(toes - tiptoe.points[b + base + 2]).normalized()
+		var rise: float = deg_to_rad(30.0) * smoothstep(20.0, 40.0, float(frame))
+		for k in foot:
+			walking.points[b + k] -= KeypointsMotion.level_axes(_skeleton).z * 0.45 * frame / 30.0
+			tiptoe.points[b + k] = toes + (tiptoe.points[b + k] - toes).rotated(across, rise)
+	var belt: PackedVector3Array = walking.points.duplicate()
+	KeypointsMotion._hold_standing_foot(belt, 60, 30.0, 0, up)
+	assert_eq(belt, walking.points, "a foot goes with the treadmill's belt")
+	var stood: PackedVector3Array = tiptoe.points.duplicate()
+	KeypointsMotion._hold_standing_foot(stood, 60, 30.0, 0, up)
+	var last: int = 59 * KeypointsMotion.POINT_COUNT
+	assert_gt((stood[last + base + 2] - stood[base + 2]).dot(up), 0.06, "a heel comes up while the toes stay (m)")
+	assert_lt(stood[last + base].distance_to(stood[base]), 0.001, "which are held (m)")
 
 
 func test_hips_tilted_sideways_leave_the_standing_leg_straight() -> void:

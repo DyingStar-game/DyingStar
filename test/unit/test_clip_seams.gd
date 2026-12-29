@@ -30,7 +30,8 @@ func _foot(side: int, x: float, z: float, out_deg: float = 0.0, lift: float = 0.
 
 
 ## A take: `at` (seconds -> Dictionary) says where the "hips" are (from where they are at rest), the "feet" (Transform3D), how
-## much the "trunk" leans to its left (deg) and, if they hold something, where the "wrists" are.
+## much the "trunk" leans to its left (deg) and, if they hold something, where the "wrists" are. "knees_with_feet": the knees point
+## where the feet do (they do in a take that keypoints_motion.gd made).
 func _film(seconds: float, at: Callable) -> ClipSeams.Clip:
 	var clip: ClipSeams.Clip = ClipSeams.Clip.new()
 	clip.fps = FPS
@@ -51,6 +52,8 @@ func _film(seconds: float, at: Callable) -> ClipSeams.Clip:
 			var foot: Transform3D = asked["feet"][side]
 			ankles.append(foot.origin - (bones[1][_rig.feet[side]] as Vector3))
 			bones[0][_rig.feet[side]] = foot.basis.get_rotation_quaternion()
+		if asked.get("knees_with_feet", false):
+			KeypointsMotion._point_knees(_skeleton, _rig.order, bones[0])
 		KeypointsMotion.reach_for(_skeleton, _rig.order, bones[0], turns, KeypointsMotion.LEG_BONES, ankles, _rig.limits, false)
 		if asked.has("wrists"):
 			var wrists: Array[Vector3] = []
@@ -188,6 +191,30 @@ func test_feet_on_a_treadmill_go_straight_back() -> void:
 				count += 1
 	assert_gt(count, 20, "feet on the ground were measured")
 	assert_lt(sideways, 0.012, "4 deg off, they would go sideways at 0.031 m/s")
+
+
+func test_a_leg_about_straight_turns_with_its_foot() -> void:
+	# Knees that point where the feet do, as every take has them. The feet of "look" point 6 deg further out than idle's: they are
+	# turned to stand as those all along, and the knees with them.
+	var turned: Callable = func(t: float, out_deg: float) -> Dictionary:
+		var asked: Dictionary = _stand(t)
+		asked["feet"] = [_foot(0, 0.12, 0.0, out_deg), _foot(1, -0.12, 0.0, -out_deg)]
+		asked["knees_with_feet"] = true
+		return asked
+	var clips: Dictionary = _chain({"idle": _film(6.0, turned.bind(8.0)), "look": _film(7.0, turned.bind(14.0))},
+			{"idle": {"loop": true}, "look": {"start": 0.2, "end": 6.8, "from": "idle", "to": "idle"}})
+	for side in 2:
+		var off: Vector2 = Vector2(INF, -INF)  # which way the thigh faces against the foot (deg): least and most
+		for clip: ClipSeams.Clip in [clips["idle"], clips["look"]]:
+			for frame in clip.frames:
+				var bones: Array = ClipSeams._bones(clip.hips[frame], clip.turns[frame], _rig)
+				var ways: Array[Vector3] = []
+				for bone in [_rig.joints[ClipSeams.LEGS_FROM + side], _rig.feet[side]]:
+					var rest: Quaternion = _skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+					ways.append(((bones[0][bone] as Quaternion) * rest.inverse()) * Vector3.BACK)
+				var angle: float = rad_to_deg(wrapf(atan2(ways[0].x, ways[0].z) - atan2(ways[1].x, ways[1].z), -PI, PI))
+				off = Vector2(minf(off.x, angle), maxf(off.y, angle))
+		assert_lt(off.y - off.x, 2.0, "leg %d: the thigh keeps facing as its foot does (deg)" % side)
 
 
 func test_a_clip_between_two_loops_starts_and_ends_on_theirs() -> void:

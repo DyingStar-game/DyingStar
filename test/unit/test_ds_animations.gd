@@ -84,6 +84,14 @@ func test_walks_go_as_fast_as_they_say() -> void:
 	assert_gt(walks, 5, "walks were measured")
 
 
+func test_walks_worked_out_say_their_feet_are_right() -> void:
+	# The game leaves those where they are, and puts the filmed ones, which are a few millimetres off, on the ground itself.
+	for path in _files:
+		var animation: Animation = load(path)
+		var worked_out: bool = path.get_file().get_basename().right(3).is_valid_int()
+		assert_eq(bool(animation.get_meta(ClipSeams.GROUNDED, false)), worked_out, "%s: are its feet exactly on the ground?" % path.get_file())
+
+
 func test_a_gesture_says_when_the_hands_take_or_lay() -> void:
 	for clip_name: String in ["ds_lift_box_floor", "ds_place_box_floor"]:
 		var animation: Animation = load(DsAnimations.FOLDER.path_join(clip_name + ".res"))

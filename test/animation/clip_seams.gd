@@ -65,6 +65,8 @@ const BELT_SPEED := 0.15
 ## What a written animation says of the ground under its feet (m/s): how fast a character that plays it has to go for them not to
 ## slide. The game reads it (CharacterAnimator).
 const GROUND_SPEED := &"ground_speed"
+## And of the feet: they are exactly where a flat ground is, on it or above it. The game then leaves them there (BodyIK.grounded).
+const GROUNDED := &"grounded"
 
 
 ## The character's bones, once.
@@ -77,6 +79,7 @@ class Rig extends RefCounted:
 	var feet: PackedInt32Array = []
 	var leg: Vector2  # thigh, shin: lengths (m)
 	var toes: PackedVector3Array = []  # left, right: the tip of the foot, on the sole, as the foot's bone has it
+	var balls: PackedVector3Array = []  # left, right: where the toes bend: how far ahead of the ankle, how far below (m), which way (rad)
 	var limits: Dictionary  # see KeypointsMotion.joint_frames
 	var ankle: float  # its height on a foot standing flat (m)
 
@@ -96,6 +99,9 @@ class Rig extends RefCounted:
 			var tip: Vector3 = (points[KeypointsMotion.L_BIG_TOE + side * 3] + points[KeypointsMotion.L_SMALL_TOE + side * 3]) * 0.5
 			tip.y = 0.0
 			toes.append(of.get_bone_global_rest(feet[side]).affine_inverse() * tip)
+			var ankle_at: Vector3 = of.get_bone_global_rest(feet[side]).origin
+			var ball: Vector3 = MocapRig.bone_origin(of, StringName(KeypointsMotion.SIDES[side] + "Toes")) - ankle_at
+			balls.append(Vector3(Vector2(ball.x, ball.z).length(), ankle_at.y, atan2(ball.x, ball.z)))
 		ankle = MocapRig.bone_origin(of, &"LeftFoot").y
 		leg = Vector2(of.get_bone_rest(of.find_bone(&"LeftLowerLeg")).origin.length(), of.get_bone_rest(feet[0]).origin.length())
 
@@ -111,6 +117,7 @@ class Clip extends RefCounted:
 	var holds: PackedVector3Array = []  # per frame: how much the left knee bends, and the right one (rad), how far apart the wrists are
 	var belt: Vector3 = Vector3.ZERO  # what the ground does under the feet (m/s): a treadmill's belt
 	var loops: bool = false  # the last frame is the first one
+	var grounded: bool = false  # see GROUNDED
 
 
 ## A pose and how it moves: what two clips have in common where they meet.
@@ -217,6 +224,8 @@ static func write(clip: Clip, prefix: String, rig: Rig) -> Animation:
 	animation.loop_mode = Animation.LOOP_LINEAR if clip.loops else Animation.LOOP_NONE
 	if clip.belt != Vector3.ZERO:
 		animation.set_meta(GROUND_SPEED, clip.belt.length())
+	if clip.grounded:
+		animation.set_meta(GROUNDED, true)
 	for bone in clip.turns[0]:
 		var track: int = animation.add_track(Animation.TYPE_ROTATION_3D)
 		animation.track_set_path(track, NodePath("%s:%s" % [prefix, rig.skeleton.get_bone_name(bone)]))
@@ -751,9 +760,25 @@ static func _stand_on(goals: Array, hips: Vector3, turns: Dictionary, holds: Vec
 		if firm[side] < 1.0:
 			goal = _heel_up(goal, (bones[1][rig.joints[LEGS_FROM + side]] as Vector3) + shift, side, rig)
 		offsets.append(goal.origin - shift - (bones[1][rig.feet[side]] as Vector3))
+		_turn_leg(bones, side, goal.basis, rig)
 		bones[0][rig.feet[side]] = goal.basis.get_rotation_quaternion()
 	KeypointsMotion.reach_for(rig.skeleton, rig.order, bones[0], turns, KeypointsMotion.LEG_BONES, offsets, rig.limits, false)
 	return hips + shift
+
+
+## Turns a leg about the line from its hip to its ankle as much as its foot is about to be (`foot`: how that will be turned), unless
+## it is bent enough to say itself where its knee points.
+static func _turn_leg(bones: Array, side: int, foot: Basis, rig: Rig) -> void:
+	var upper: int = rig.joints[LEGS_FROM + side]
+	var lower: int = rig.joints[LEGS_FROM + 2 + side]
+	var way: Vector3 = (bones[1][rig.feet[side]] as Vector3) - (bones[1][upper] as Vector3)
+	var thigh: Vector3 = (bones[1][lower] as Vector3) - (bones[1][upper] as Vector3)
+	var bent: float = rad_to_deg(thigh.angle_to(way - thigh))
+	var straight: float = 1.0 - smoothstep(KeypointsMotion.LEG_BEND_START, KeypointsMotion.LEG_BEND_FULL, bent)
+	var turn: Quaternion = foot.get_rotation_quaternion() * (bones[0][rig.feet[side]] as Quaternion).inverse()
+	var with_it: Quaternion = Quaternion(way.normalized(), -_turn_vector(turn).y * straight)  # `way` goes down
+	for bone in [upper, lower]:
+		bones[0][bone] = with_it * (bones[0][bone] as Quaternion)
 
 
 ## The foot turned about the tip of its toes, no more than it takes for the ankle to be within the leg's reach of the hip.
