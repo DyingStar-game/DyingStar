@@ -15,6 +15,9 @@ render_mode depth_prepass_alpha, cull_disabled, diffuse_burley, specular_schlick
 #include "res://scenes/_universe/environment/weather_common.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
+// The dust sea fades the hair as the aerial pass fades the body under it (sea_fog_near_eye; DustSea values
+// sent by AtmosphereRenderer with the air): a head stayed crisp over a body the sea had hidden.
+#include "res://scenes/planet/weather/dust_sea_light.gdshaderinc"
 
 // Strand colour and coverage (alpha).
 uniform sampler2D albedo_texture : source_color, filter_linear_mipmap_anisotropic;
@@ -63,7 +66,7 @@ void fragment() {
 	ALBEDO = strands * tint.rgb;
 	// Sharpen coverage as the texture is minified, so distant hair keeps its volume.
 	float lod_scale = 1.0 + coverage_boost * clamp(length(fwidth(UV)) * 512.0, 0.0, 4.0);
-	ALPHA = clamp(texel.a * lod_scale, 0.0, 1.0);
+	ALPHA = clamp(texel.a * lod_scale, 0.0, 1.0) * sea_fog_near_eye(length(VERTEX));
 	ROUGHNESS = roughness_base;
 	SPECULAR = specular_level;
 	ANISOTROPY = anisotropy_amount;

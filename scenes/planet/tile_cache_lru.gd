@@ -155,13 +155,16 @@ func _evict() -> int:
 	var doomed: Array = keys.slice(0, drop)
 	for k: String in doomed:
 		_use.erase(k)
-	stat_evicted += doomed.size()
 	_dirty = true
 	_mutex.unlock()
 	# Hors verrou : l'effacement disque ne doit pas bloquer le thread principal, qui
 	# consulte le cache pendant ce temps.
 	for k: String in doomed:
 		DirAccess.remove_absolute(_dir + k)
+	# Counted once they are gone: RemoteTileSource.on_disk looks for the files again when this moves.
+	_mutex.lock()
+	stat_evicted += doomed.size()
+	_mutex.unlock()
 	return doomed.size()
 
 

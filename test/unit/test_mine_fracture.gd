@@ -160,10 +160,17 @@ func test_a_block_is_a_closed_surface() -> void:
     for block: Dictionary in blocks:
         if float(block.volume) <= 0.0:
             continue
-        # Every edge shared by exactly two triangles, once each way: what CSG needs to carve it.
+        # Every edge shared by exactly two triangles, once each way: what RockCarver and CSG need to carve it. A
+        # point is one however many vertices it takes, one for each way its faces look.
         var edges := {}
-        var indices: PackedInt32Array = (block.wall as PackedInt32Array).duplicate()
-        indices.append_array(block.crack)
+        var point_at := {}
+        var points := PackedInt32Array()
+        for vertex: Vector3 in block.vertices:
+            points.append(point_at.get_or_add(vertex, point_at.size()))
+        assert_eq((block.corners as PackedVector3Array).size(), point_at.size(), "its corners, each once")
+        var indices := PackedInt32Array()
+        for index in (block.wall as PackedInt32Array) + (block.crack as PackedInt32Array):
+            indices.append(points[index])
         for k in range(0, indices.size(), 3):
             for e in 3:
                 var a := indices[k + e]
@@ -176,6 +183,59 @@ func test_a_block_is_a_closed_surface() -> void:
             if int(edges[directed]) != 1 or int(edges.get("%s>%s" % [ends[1], ends[0]], 0)) != 1:
                 open += 1
         assert_eq(open, 0, "block %d watertight and consistently wound" % int(block.index))
+
+
+func test_a_block_breaks_at_sharp_edges() -> void:
+    if not MineMesher.warm():
+        pending("native mesher missing")
+        return
+    var from := float(_mine._dug[0])
+    var plan := MineFracture.plan(_mine, 0, 0, from, from + _mine.layer_m, 0.0)
+    var inverse := (plan.frame as Transform3D).affine_inverse()
+    var points: PackedVector3Array = plan.points
+    var sides: PackedInt32Array = plan.sides
+    for block: Dictionary in MineFracture.build(plan):
+        if MineFracture.is_dust(block):
+            continue
+        var vertices: PackedVector3Array = block.vertices
+        var normals: PackedVector3Array = block.normals
+        var crack: PackedInt32Array = block.crack
+        var site := int(block.site)
+        var flat := 0
+        var bent := 0
+        for k in range(0, crack.size(), 3):
+            var middle := inverse * ((vertices[crack[k]] + vertices[crack[k + 1]] + vertices[crack[k + 2]]) / 3.0)
+            # On the plane between this block and a neighbour: lit as that plane, right up to its edges.
+            for j in points.size():
+                if j == site or sides[j] != sides[site]:
+                    continue
+                var between := points[site].distance_to(points[j])
+                if absf(middle.distance_squared_to(points[site]) - middle.distance_squared_to(points[j])) / (2.0 * between) > 1.0e-6:
+                    continue
+                var facing := (plan.frame as Transform3D).basis * points[site].direction_to(points[j])
+                for e in 3:
+                    if normals[crack[k + e]].dot(facing) > 0.9999:
+                        flat += 1
+                    else:
+                        bent += 1
+                break
+        assert_gt(flat, 0, "block %d has cracks" % int(block.index))
+        assert_eq(bent, 0, "block %d: no rounded edge" % int(block.index))
+
+
+func test_a_block_keeps_the_colour_of_its_wall() -> void:
+    var rock: MineRock = load("res://" + MineRock.SCENE).instantiate()
+    autofree(rock)
+    rock.mine_block = {"mine": "a mine far away"}
+    assert_null(rock.wall_tint(), "an older block does not carry it")
+    assert_eq(rock._new_rock_material().get_shader_parameter("wall_tint_mix"), 0.0, "left as its host rock")
+    var unknown := rock._paint_signature()
+    rock.mine_block = {"mine": "a mine far away", "tint": "c0a080"}
+    assert_eq(rock.wall_tint(), Color.html("c0a080"))
+    assert_ne(rock._paint_signature(), unknown, "painted again once known")
+    var material := rock._new_rock_material()
+    assert_almost_eq(material.get_shader_parameter("wall_tint") as Vector3, Vector3(192, 160, 128) / 255.0, Vector3.ONE * 1.0e-4)
+    assert_ne(material, MineRock.BLOCK_MATERIAL, "a copy of its own")
 
 
 func test_a_rock_rebuilds_its_block_without_the_mine() -> void:

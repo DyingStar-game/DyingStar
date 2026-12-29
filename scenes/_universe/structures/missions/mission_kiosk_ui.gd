@@ -31,6 +31,8 @@ const PARTIAL_SURE_KEY := "%%MISSION_TURN_IN_PARTIAL_SURE"
 var _accent: Color = Color.WHITE
 var _feed: MissionFeed
 var _missions: Array = []
+## The screen sleeps on missions not drawn yet: they are when someone wakes it (_draw_missed).
+var _missed: bool = false
 var _category: String = ""
 var _giver: String = ""
 var _sort: MissionQuery.Sort = MissionQuery.Sort.REWARD
@@ -78,10 +80,12 @@ func setup(subsidiary: AresBrand.Subsidiary, feed: MissionFeed) -> void:
 	_build(subsidiary)
 	_attract = ScreenAttract.new().setup(subsidiary, "%%MISSION_KIOSK_TITLE")
 	_attract.slept.connect(_back_to_start)
+	_attract.waking.connect(_draw_missed)
+	_attract.woke.connect(_draw_missed)
 	add_child(_attract)
 	_feed = feed
-	_feed.updated.connect(show_missions)
-	show_missions(_feed.missions)
+	_feed.updated.connect(_on_missions_read)
+	_on_missions_read(_feed.missions)
 	PlayerServices.changed.connect(_on_services_changed)
 
 
@@ -92,8 +96,24 @@ func _on_services_changed(area: String) -> void:
 		_load_mine()
 
 
+## The feed read the missions (every 30 s). Not drawn behind the screen saver: a town hall's four kiosks, asleep, made
+## all their tiles again in the same frame, 216 to 249 ms each time (prod, 2026-12-22).
+func _on_missions_read(missions: Array) -> void:
+	if _attract.visible and not _attract.is_loading():
+		_missions = missions
+		_missed = true
+	else:
+		show_missions(missions)
+
+
+func _draw_missed() -> void:
+	if _missed:
+		show_missions(_missions)
+
+
 ## The missions on offer changed: the chips and the tiles follow; an open sheet stays open.
 func show_missions(missions: Array) -> void:
+	_missed = false
 	_missions = missions
 	var facets: Array = MissionQuery.facets(missions)
 	if _category != "" and not (facets[0] as PackedStringArray).has(_category):

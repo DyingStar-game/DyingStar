@@ -132,6 +132,46 @@ func test_a_mesh_is_dented_on_a_copy_that_keeps_its_lods() -> void:
 	assert_gt(dents_view.cycle_stats.moved, 0)
 
 
+## Only the vertices a dent can reach are worked out (_within): none that displace() moves may be missed.
+func test_every_vertex_a_dent_moves_is_worked_out() -> void:
+	var dents: Array[Dictionary] = [
+		CharpyDents.shaped(_dent(Vector3(0.2, 1.0, 0.1), Vector3.DOWN, 0.4, 0.1)),
+		CharpyDents.shaped(_dent(Vector3(-0.6, 1.1, -0.4), Vector3(1.0, -1.0, 0.0).normalized(), 0.3, 0.2)),
+	]
+	var points := PackedVector3Array()
+	for x in 25:
+		for y in 9:
+			for z in 25:
+				points.append(Vector3(x - 12, y - 4, z - 12) * 0.1 + Vector3.UP)
+	var kept := CharpyDents._within(points, dents)
+	var moved := 0
+	for v in points.size():
+		if CharpyDents.displace(points[v], dents)[0] != Vector3.ZERO:
+			moved += 1
+			assert_true(v in kept, "vertex %d" % v)
+	assert_gt(moved, 50)
+	assert_lt(kept.size(), points.size() / 2, "and most of the others are left alone")
+
+
+func test_two_objects_of_one_model_read_its_mesh_once() -> void:
+	var first := _panel()
+	var second := MeshInstance3D.new()
+	second.mesh = first.mesh
+	first.get_parent().add_child(second)
+	second.transform = first.transform
+	var shared := first.mesh
+	var view := CharpyDents.new(first.get_parent())
+	view.set_targets([first, second] as Array[MeshInstance3D])
+	view.set_dents([_dent(Vector3(0, 1, 0), Vector3.DOWN, 0.6, 0.1)] as Array[Dictionary])
+	while view.is_pending():
+		view.process()
+	var read: Dictionary = shared.get_meta(CharpyDents.READ_META)
+	for mi in [first, second]:
+		assert_same(mi.get_meta(CharpyDents.ORIGINAL_META).arrays, read.arrays)
+	assert_almost_eq(_vertex_near(second.mesh, Vector3.ZERO).y, -0.1, 0.005)
+	assert_almost_eq((read.arrays[0][Mesh.ARRAY_VERTEX] as PackedVector3Array)[0].y, 0.0, 1e-4, "the reading untouched")
+
+
 func test_no_dent_puts_the_original_back() -> void:
 	var mi := _panel()
 	var original := mi.mesh

@@ -440,6 +440,18 @@ const VRAM_BUDGET_US: int = 4000
 ## exported build ships those DLLs (build/*/data_DyingStar_*/), so a player's figure is the honest
 ## one — do not size the verbosity from what this number reads in the editor.
 var _report_cost_ms: float = 0.0
+## The heartbeat's lines still to write, one a frame (_write_one): its ten to twenty prints together took 15 to
+## 35 ms of one frame every 2 s, a freeze of this log's own making in the sessions it was turned on to explain
+## (prod, 2026-12-22). Their figures and time are those of the heartbeat.
+var _outbox: PackedStringArray = []
+## The threads' line is still to be made (_print_threads: a file read per thread), in a frame of its own.
+var _threads_due: bool = false
+## When the threads were last read (usec), 0 before.
+var _threads_usec: int = 0
+## Cost of the heartbeat being written: in all, and its worst frame (ms).
+var _writing_cost_ms: float = 0.0
+var _writing_worst_ms: float = 0.0
+var _report_worst_ms: float = 0.0
 
 ## name -> usec accumulated since the last heartbeat, and how many times it ran. Filled by
 ## scope_begin/scope_end from whatever code wants to account for itself (planet_body's 3 Hz spin
@@ -938,7 +950,7 @@ func _process(_delta: float) -> void:
 		_census_step()
 	if _vram != null and _vram.step(VRAM_BUDGET_US):
 		for line: String in _vram.lines():
-			print(line)
+			_outbox.append(line)
 		_vram = null
 	var proc_ms: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	var phys_ms: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
@@ -1095,7 +1107,9 @@ func _process(_delta: float) -> void:
 	# Real seconds, so the window this heartbeat divides by is the window that actually elapsed.
 	_t += ms / 1000.0
 	if _t < _interval:
+		_write_one()
 		return
+	_write_all()
 	_report()
 	_t = 0.0
 	_frames = 0
@@ -1149,7 +1163,7 @@ func _report() -> void:
 		pipe_delta.append(str(v - _pipe_prev[i]))
 	_pipe_prev = pipe_now
 
-	print((
+	_outbox.append((
 		"[CPerf] %s up=%.1fs | fps=%.1f worst=%.0fms@%.1fs hitches=%d"
 		+ " | win=%.1fs proc<=%.0f phys<=%.0f@%.0f/%dHz nav=%.2f ms"
 		+ " | scripts<=%.0f rcpu<=%.1f rgpu<=%.1f setup<=%.1f sync<=%.0f rsdraw<=%.0f"
@@ -1182,7 +1196,7 @@ func _report() -> void:
 		"/".join(pipe_delta),
 	])
 	if _hitch_suppressed > 0:
-		print("[CPerf] %s hitch lines suppressed this window: %d (over %.0f ms each)" % [
+		_outbox.append("[CPerf] %s hitch lines suppressed this window: %d (over %.0f ms each)" % [
 			_clock(), _hitch_suppressed, _hitch_ms])
 
 	# Second line: what the engine monitors cannot know. Kept separate so the first line stays a
@@ -1197,13 +1211,13 @@ func _report() -> void:
 	parts.append_array(_motion_context(window))
 	parts.append_array(_host_cpu_context(window))
 	if not parts.is_empty():
-		print("[CPerf+] %s | %s" % [_clock(), " | ".join(parts)])
+		_outbox.append("[CPerf+] %s | %s" % [_clock(), " | ".join(parts)])
 
 	_print_frame_signal_subs()
 	_print_bands()
 	_print_physics(window)
-	_print_threads(window)
-	print("[CPerfW] %s workers %s" % [_clock(), PerfTasks.line(PerfTasks.take_window(Time.get_ticks_usec()), window)])
+	_threads_due = true
+	_outbox.append("[CPerfW] %s workers %s" % [_clock(), PerfTasks.line(PerfTasks.take_window(Time.get_ticks_usec()), window)])
 	_print_gpu()
 	_report_extras(fps)
 	if _vram_due > 0.0 and _uptime() >= _vram_due and _vram == null:
@@ -1217,7 +1231,40 @@ func _report() -> void:
 	# Measured and reported, because this monitor prints ~6 lines per heartbeat through a logger that
 	# costs milliseconds: any figure it produces has to be readable NEXT to the price of producing it,
 	# or the instrument starts describing itself. Shown on the next [CPerf~].
-	_report_cost_ms = float(Time.get_ticks_usec() - report_started) / 1000.0
+	_report_cost_ms = _writing_cost_ms
+	_report_worst_ms = _writing_worst_ms
+	_writing_cost_ms = float(Time.get_ticks_usec() - report_started) / 1000.0
+	_writing_worst_ms = _writing_cost_ms
+
+
+## One line of the last heartbeat written, or the threads read, then no more this frame.
+func _write_one() -> void:
+	if _outbox.is_empty() and not _threads_due:
+		return
+	var started: int = Time.get_ticks_usec()
+	if _threads_due:
+		_threads_due = false
+		_print_threads(float(started - _threads_usec) / 1000000.0)
+		_threads_usec = started
+	else:
+		print(_outbox[0])
+		_outbox.remove_at(0)
+	var cost_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
+	_writing_cost_ms += cost_ms
+	_writing_worst_ms = maxf(_writing_worst_ms, cost_ms)
+
+
+## Every line still to write, now: the next heartbeat is due, or the session ends.
+func _write_all() -> void:
+	if _outbox.is_empty():
+		return
+	var started: int = Time.get_ticks_usec()
+	for line: String in _outbox:
+		print(line)
+	_outbox.clear()
+	var cost_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
+	_writing_cost_ms += cost_ms
+	_writing_worst_ms = maxf(_writing_worst_ms, cost_ms)
 
 
 # ------------------------------------------------------------------
@@ -1241,7 +1288,7 @@ func _report_extras(fps: float) -> void:
 		# Deliberately short: every figure worth having is on the [CPerf] line printed a moment ago.
 		# This is a MARKER — one greppable line per bad window, so "when did it start and how long
 		# did it last" is a grep and not a reading of three hundred heartbeats.
-		print((
+		_outbox.append((
 			"[CPerf!!] %s up=%.1fs LOW fps=%.1f (low window %d)"
 			+ " | worst=%.0fms hitches=%d(+%d suppressed) | deep census forced next heartbeat"
 		) % [
@@ -1275,7 +1322,7 @@ func _print_distribution() -> void:
 		while i < edges.size() and v >= edges[i]:
 			i += 1
 		buckets[i] += 1
-	print((
+	_outbox.append((
 		"[CPerf#] %s frames=%d p50=%.1f p90=%.1f p99=%.1f max=%.1f ms"
 		+ " | <8=%d <17=%d <34=%d <50=%d <100=%d <250=%d 250+=%d"
 		+ " | %.0f%% of the window was spent in frames over 34 ms"
@@ -1294,7 +1341,7 @@ func _print_memory() -> void:
 	var mem: Dictionary = OS.get_memory_info()
 	var avail: int = int(mem.get("available", -1))
 	var drift_mb: float = float(avail - _mem_avail_boot) / (1024.0 * 1024.0) if _mem_avail_boot > 0 else 0.0
-	print((
+	_outbox.append((
 		"[CPerf$] %s | godot static=%s peak=%s msgbuf=%s"
 		+ " | system avail=%s (%+.0f MB since boot) free=%s stack=%s"
 		+ " | vram=%s tex=%s buf=%s | objects=%d res=%d nodes=%d orphans=%d"
@@ -1330,12 +1377,13 @@ func _print_engine() -> void:
 		var prev: float = float(_custom_prev.get(cname, v))
 		_custom_prev[cname] = v
 		parts.append("%s=%.0f (%+.1f/s)" % [cname, v, (v - prev) / maxf(_interval, 0.001)])
-	print("[CPerf~] %s | fps_engine=%d drawn=%d phys_frames=%d time_scale=%.2f max_fps=%d vsync=%d focused=%s | monitor_cost=%.2fms | %s" % [
+	_outbox.append(("[CPerf~] %s | fps_engine=%d drawn=%d phys_frames=%d time_scale=%.2f max_fps=%d vsync=%d focused=%s"
+			+ " | monitor_cost=%.2fms worst_frame=%.2fms | %s") % [
 		_clock(),
 		Engine.get_frames_per_second(), Engine.get_frames_drawn(), Engine.get_physics_frames(),
 		Engine.time_scale, Engine.max_fps, int(DisplayServer.window_get_vsync_mode()),
 		DisplayServer.window_is_focused(),
-		_report_cost_ms,
+		_report_cost_ms, _report_worst_ms,
 		" ".join(parts) if not parts.is_empty() else "no custom monitors",
 	])
 
@@ -1350,20 +1398,20 @@ func _print_classes() -> void:
 	var parts: PackedStringArray = []
 	for i: int in mini(TOP_CLASSES, keys.size()):
 		parts.append("%s=%d" % [str(keys[i]), int(counts[keys[i]])])
-	print("[CPerf*] %s classes (top %d of %d distinct) %s | nodes with _process=%d _physics_process=%d" % [
+	_outbox.append("[CPerf*] %s classes (top %d of %d distinct) %s | nodes with _process=%d _physics_process=%d" % [
 		_clock(), mini(TOP_CLASSES, keys.size()), keys.size(), " ".join(parts), _procs, _phys_procs])
 	# Second line: who those _physics_process nodes are. Ranked, because the tail is never the story.
-	print("[CPerf*] %s _physics_process by script: %s | by class: %s" % [
+	_outbox.append("[CPerf*] %s _physics_process by script: %s | by class: %s" % [
 		_clock(), _top_pairs(_phys_by_script, 8), _top_pairs(_phys_by_class, 8)])
 	# And the idle half, which `scripts=` on the heartbeat gives a millisecond figure to.
-	print("[CPerf*] %s _process by script: %s | by class: %s" % [
+	_outbox.append("[CPerf*] %s _process by script: %s | by class: %s" % [
 		_clock(), _top_pairs(_proc_by_script, 8), _top_pairs(_proc_by_class, 8)])
 	# Third line: the monitoring areas, which measured out as this client's single biggest cost.
-	print("[CPerf*] %s monitoring Area3D by script: %s | by collision_mask: %s" % [
+	_outbox.append("[CPerf*] %s monitoring Area3D by script: %s | by collision_mask: %s" % [
 		_clock(), _top_pairs(_areas_by_script, 8), _top_pairs(_areas_by_mask, 8)])
 	# The rays cast every step, and what each of them is tested against.
-	print("[CPerf*] %s enabled rays=%d by owner: %s" % [_clock(), _rays_enabled, _top_pairs(_rays_by_owner, 10)])
-	print("[CPerf*] %s bodies in space=%d shapes=%d by kind: %s | shapes by scene: %s" % [
+	_outbox.append("[CPerf*] %s enabled rays=%d by owner: %s" % [_clock(), _rays_enabled, _top_pairs(_rays_by_owner, 10)])
+	_outbox.append("[CPerf*] %s bodies in space=%d shapes=%d by kind: %s | shapes by scene: %s" % [
 		_clock(), _bodies_in_space, _shapes_in_space, _top_pairs(_bodies_by_kind, 6),
 		_top_pairs(_shapes_by_scene, 10)])
 
@@ -1397,6 +1445,7 @@ func _summarise() -> void:
 	if not enabled or _summarised:
 		return
 	_summarised = true
+	_write_all()
 	var up: float = maxf(_uptime(), 0.001)
 	var totals: Dictionary = _session_usec
 	var keys: Array = totals.keys()
@@ -1547,7 +1596,7 @@ func _print_threads(window: float) -> void:
 	for s: Array in singles.slice(0, 5):
 		if float(s[0]) >= 5.0:
 			top.append("%s=%.0f%%" % [s[1], float(s[0])])
-	print("[CPerfT] %s threads cpu=%.0f%% | %s | busiest: %s" % [
+	_outbox.append("[CPerfT] %s threads cpu=%.0f%% | %s | busiest: %s" % [
 		_clock(), total, " ".join(parts), " ".join(top) if not top.is_empty() else "none"])
 
 
@@ -1886,7 +1935,7 @@ func _print_render() -> void:
 		if int(r[4]) > 0:
 			line += "/%dL" % r[4]
 		parts.append(line)
-	print(("[CPerfR] %s in view: %d geometries, %d surfaces (~draws), %d MultiMesh instances | shadow casters %d"
+	_outbox.append(("[CPerfR] %s in view: %d geometries, %d surfaces (~draws), %d MultiMesh instances | shadow casters %d"
 			+ " surfaces (sun %.0f m) | shadowed lights %d | by source (surfaces in view / s = shadow surfaces"
 			+ " / i = instances / L = shadowed lights): %s") % [
 		_clock(), tot[0], tot[1], tot[2], tot[3], _rc_sun_shadow_m, tot[4], " ".join(parts)])
@@ -2128,7 +2177,7 @@ func _print_gpu() -> void:
 			viewports[k.trim_prefix("viewport ")] = v
 		elif k != "total":
 			mean[k] = v
-	print("[CPerfG] %s gpu total=%.1f ms/frame over %d frames | passes: %s | viewports (%d): %s" % [
+	_outbox.append("[CPerfG] %s gpu total=%.1f ms/frame over %d frames | passes: %s | viewports (%d): %s" % [
 		_clock(), float(_gpu_sum.get("total", 0.0)) / float(_gpu_frames), _gpu_frames,
 		bands_line(mean, 0.1), viewports.size(), bands_line(viewports, 0.1)])
 
@@ -2143,7 +2192,7 @@ func _print_physics(window: float) -> void:
 	var total: Dictionary = {}
 	for k: String in _pband_sum:
 		total[k] = float(_pband_sum[k]) / w
-	print(("[CPerfP] %s steps=%d (%.2f/frame) | scripts=%.1f sig+pick=%.1f engine=%.1f idle=%.1f ms/s"
+	_outbox.append(("[CPerfP] %s steps=%d (%.2f/frame) | scripts=%.1f sig+pick=%.1f engine=%.1f idle=%.1f ms/s"
 			+ " | by script ms/s: %s | worst frame: %s") % [
 		_clock(), _pw_steps, float(_pw_steps) / float(frames),
 		float(_pw_scripts_usec) / 1000.0 / w, float(_pw_sig_usec) / 1000.0 / w, float(_pw_engine_usec) / 1000.0 / w,
@@ -2210,7 +2259,7 @@ func _print_frame_signal_subs() -> void:
 			top.append("%s=%d" % [k, int(by[k])])
 		out.append("%s subs=%d%s" % [
 			str(sig_name), conns.size(), (" " + " ".join(top)) if not top.is_empty() else ""])
-	print("[CPerf&] %s | %s" % [_clock(), " | ".join(out)])
+	_outbox.append("[CPerf&] %s | %s" % [_clock(), " | ".join(out)])
 
 
 ## Give [param node] the band of its script (or of its class, for the engine's own internal process),
@@ -2346,4 +2395,4 @@ func _print_bands() -> void:
 	var parts: PackedStringArray = []
 	for k: String in keys.slice(0, 12):
 		parts.append("%s=%.1f" % [k, float(_band_max[k])])
-	print("[CPerf%%] %s _process worst ms by script: %s" % [_clock(), " ".join(parts)])
+	_outbox.append("[CPerf%%] %s _process worst ms by script: %s" % [_clock(), " ".join(parts)])

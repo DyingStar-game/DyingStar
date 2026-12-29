@@ -61,6 +61,20 @@ func test_far_from_the_camera_it_waits_then_builds_once_near() -> void:
 	assert_eq(_builds, 1, "and only once")
 
 
+func test_two_screens_near_are_built_some_frames_apart() -> void:
+	var gui := _gui()
+	_camera(Vector3(0.0, 0.0, gui.build_range_m * 4.0))
+	gui.defer_build(_count_build)
+	get_viewport().get_camera_3d().global_position = Vector3(0.0, 0.0, gui.build_range_m * 0.5)
+	gui.set_process(false)  # the test asks itself
+	gui.set("_build_frame", Engine.get_process_frames())
+	gui._build_if_near()
+	assert_eq(_builds, 0, "another screen was just built")
+	gui.set("_build_frame", Engine.get_process_frames() - int(gui.get_script().get_script_constant_map()["BUILD_GAP_FRAMES"]))
+	gui._build_if_near()
+	assert_eq(_builds, 1, "its turn")
+
+
 func test_build_now_does_it_whatever_the_distance() -> void:
 	var gui := _gui()
 	_camera(Vector3(0.0, 0.0, gui.build_range_m * 4.0))

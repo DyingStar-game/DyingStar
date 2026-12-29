@@ -423,14 +423,17 @@ func _has_headroom(target_stance: int) -> bool:
 	if target_h <= current_h:
 		return true
 	var up: Vector3 = player.up_direction
-	return _solid_ray(player.global_position + up * current_h, player.global_position + up * (target_h + 0.05)).is_empty()
+	return not _solid_ray(player.global_position + up * current_h, player.global_position + up * (target_h + 0.05))
 
-## Cast for a solid obstacle (MASK_OBSTACLE) between two world points, ignoring our own body. Returns the
-## hit dict, or {} when clear. Shared by the headroom check and the vault probes (DRY).
-func _solid_ray(from_pos: Vector3, to_pos: Vector3) -> Dictionary:
-	var space = player.get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(from_pos, to_pos, Globals.MASK_OBSTACLE, [player.get_rid()])
-	return space.intersect_ray(query)
+## The headroom ray and the NPC debug report's, each hit read before the next cast.
+static var _ray := ReusableRay.new()
+
+
+## Whether a solid obstacle (MASK_OBSTACLE) stands between two world points, our own body ignored;
+## _ray.hit describes it on true.
+func _solid_ray(from_pos: Vector3, to_pos: Vector3) -> bool:
+	return _ray.cast(player.get_world_3d().direct_space_state, from_pos, to_pos, Globals.MASK_OBSTACLE,
+			[player.get_rid()])
 
 ## The posture this server holds, published when it takes the player (Player.server_publish_spawn_state)
 ## even at its defaults. Stance, floating and seat are replicated only on a CHANGE, and a new body starts
@@ -2652,17 +2655,12 @@ func _npc_debug_report() -> void:
 	# that surface is even in the layer mask the bake voxelizes.
 	var _floor_desc := "<nothing within 3 m>"
 	var _space = player.get_world_3d().direct_space_state
-	var _q := PhysicsRayQueryParameters3D.create(
-			player.global_position + player.up_direction * 0.5,
-			player.global_position - player.up_direction * 3.0)
-	_q.collision_mask = _NPC_NAV_COLLISION_MASK
-	_q.exclude = [player.get_rid()]
-	var _hit: Dictionary = _space.intersect_ray(_q)
-	if not _hit.is_empty():
-		var _cn = _hit.collider
+	if _ray.cast(_space, player.global_position + player.up_direction * 0.5,
+			player.global_position - player.up_direction * 3.0, _NPC_NAV_COLLISION_MASK, [player.get_rid()]):
+		var _cn = _ray.hit.collider
 		_floor_desc = "%s [%s] layer=%s  %.2f m below the NPC" % [_cn.name, _cn.get_class(),
 				str(_cn.collision_layer) if "collision_layer" in _cn else "?",
-				(player.global_position - _hit.position).dot(player.up_direction)]
+				(player.global_position - _ray.hit.position).dot(player.up_direction)]
 	var _off: Vector3 = near_npc - player.global_position
 	var _vert: float = _off.dot(player.up_direction)
 	var _horiz: float = (_off - player.up_direction * _vert).length()
@@ -2680,16 +2678,12 @@ func _npc_debug_report() -> void:
 	var _probe_line := ""
 	for i in 9:
 		var _pp: Vector3 = player.global_position.lerp(target, float(i) / 8.0)
-		var _pq := PhysicsRayQueryParameters3D.create(
-				_pp + player.up_direction * 20.0, _pp - player.up_direction * 60.0)
-		_pq.collision_mask = _NPC_NAV_COLLISION_MASK
-		_pq.exclude = [player.get_rid()]
-		var _ph: Dictionary = _space.intersect_ray(_pq)
-		if _ph.is_empty():
+		if not _ray.cast(_space, _pp + player.up_direction * 20.0, _pp - player.up_direction * 60.0,
+				_NPC_NAV_COLLISION_MASK, [player.get_rid()]):
 			_probe_line += "[%d/8: NOTHING] " % i
 		else:
-			var _pdy: float = (_ph.position - _pp).dot(player.up_direction)
-			_probe_line += "[%d/8: %s %+.1f m] " % [i, _ph.collider.name, _pdy]
+			var _pdy: float = (_ray.hit.position - _pp).dot(player.up_direction)
+			_probe_line += "[%d/8: %s %+.1f m] " % [i, _ray.hit.collider.name, _pdy]
 	print("    physics ground along route (ray 20 m up -> 60 m down): %s" % _probe_line)
 	print("    nearest navmesh is %.2f m %s the NPC and %.2f m sideways  (agent_max_climb=0.40) %s" % [
 			absf(_vert), "BELOW" if _vert < 0.0 else "ABOVE", _horiz,

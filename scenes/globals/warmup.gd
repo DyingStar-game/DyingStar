@@ -78,6 +78,18 @@ const SCENES: Array[String] = [
 	ELEVATOR + "section.tscn",
 	ELEVATOR + "platform.tscn",
 ]
+## Scenes the server spawns that no place's scene names: read from the disk on the main thread when the first one
+## came. A shelf, met while walking in the village, 30 to 44 ms in one frame; a lift 70 to 255 ms, its platform and
+## the elevator's own scene 12 to 51 (prod, 2026-12-22).
+const SPAWNED_SCENES: Array[String] = [
+	"res://scenes/_universe/props/furniture/metal_shelf.tscn",
+	LIFT + "vehicle_lift.tscn",
+	LIFT + "platform/platform_system.tscn",
+	LIFT + "platform/platform.tscn",
+	ELEVATOR + "truck_elevator.tscn",
+	ELEVATOR + "platform_system.tscn",
+]
+const LIFT := "res://scenes/_universe/structures/industrial/vehicle_lift/"
 ## What the intro is made of, when it will be played (GameOrchestrator.enter_universe): its scene, which brings its
 ## scripts, the shuttle and its passengers.
 const INTRO_SCENES: Array[String] = [
@@ -86,14 +98,15 @@ const INTRO_SCENES: Array[String] = [
 	"res://levels/menu_stage/mannequin.tscn",
 ]
 const ELEVATOR := "res://scenes/_universe/structures/industrial/truck_elevator/"
-## The mines' rock, which no scene names either (MineSite gives it the caves' milky rock at run time, CaveMineral),
+## The mines' rock, which no scene names either (MineSite gives it its milky rock at run time, CaveMineral),
 ## and the dust of a fallen layer: 72 pipelines compiled in one 10.7 s frame the first time a shaft was looked into
 ## (playtest 2026-11-11). Drawn on meshes made like the mine's own (mine_meshes), whose vertex format the pipelines
 ## depend on.
 const MINE_ROCK: Array[String] = [
-	"res://scenes/planet/cave/assets/crystal_corundum/corundum_rock_wall.tres",
-	"res://scenes/planet/cave/assets/crystal_corundum/corundum_rock_floor.tres",
-	"res://scenes/planet/cave/assets/crystal_corundum/corundum_rock_decor.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_wall.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_floor.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_crack.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_block.tres",
 ]
 const MINE_DUST_SHADER := preload("res://scenes/_universe/structures/industrial/mines/shaft/mine_dust.gdshader")
 ## A mining rock: drawn with its scene's materials and with the shader the game gives it at run time
@@ -241,6 +254,7 @@ static func wanted() -> Array[String]:
 	for dir: String in SCRIPT_DIRS:
 		paths.append_array(folder_resources(dir, ".gd"))
 	paths.append_array(SCENES)
+	paths.append_array(SPAWNED_SCENES)
 	if GameOrchestrator.has_intro() and not GameOrchestrator.intro_seen():
 		paths.append_array(INTRO_SCENES)
 	paths.append_array(RUNTIME_SURFACES)

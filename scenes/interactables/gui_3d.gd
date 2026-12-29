@@ -48,7 +48,10 @@ var _pending_builds: Array[Callable] = []
 ## The material this screen made to show node_viewport (_ready), whose texture the stand-in replaces
 ## while the interface waits; null when the scene brought its own.
 var _screen_material: StandardMaterial3D = null
-## The frame a screen was last built in: at most one a frame, whichever machines are near.
+## Frames between two screens built, whichever machines are near. One a frame, a town hall's four kiosks made
+## four long frames in a row: 94 to 163 ms each, a freeze one feels (prod, 2026-12-22).
+const BUILD_GAP_FRAMES := 6
+## The frame a screen was last built in; -1: none yet.
 static var _build_frame: int = -1
 
 
@@ -155,8 +158,8 @@ func _build_if_near() -> void:
 	if not _camera_near():
 		return
 	var frame := Engine.get_process_frames()
-	if frame == _build_frame:
-		_check_s = 0.0  # another screen took this frame: the next one
+	if _build_frame >= 0 and frame - _build_frame < BUILD_GAP_FRAMES:
+		_check_s = 0.0  # another screen was just built: asked again next frame
 		return
 	_build_frame = frame
 	build_now()

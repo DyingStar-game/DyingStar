@@ -187,8 +187,13 @@ func tile_state(nside: int, ipix: int) -> int:
 			return TILE_ABSENT
 		RemoteTileSource.PRESENCE_UNKNOWN:
 			return TILE_PENDING
-	if FileAccess.file_exists(source.tile_cache_path(nside, ipix)):
+	# Asked for some forty tiles per waiting chunk and per frame: the files seen once are remembered there.
+	var here: bool = source.on_disk(nside, ipix) if OS.get_thread_caller_id() == OS.get_main_thread_id() \
+			else FileAccess.file_exists(source.tile_cache_path(nside, ipix))
+	if here:
 		return TILE_READY
+	if source.is_lost(nside, ipix):
+		return TILE_ABSENT  # announced, but never served: a chunk that waits for it would never be built
 	source.queue(nside, ipix)
 	return TILE_PENDING
 
@@ -222,6 +227,11 @@ func read_tile(nside: int, ipix: int) -> PackedByteArray:
 	if raw.is_empty():
 		source.queue(nside, ipix)
 	return raw
+
+
+func is_to_come(nside: int, ipix: int) -> bool:
+	return source != null and _served.has(nside) and not _is_floor_level(nside) \
+			and source.presence_of(nside, ipix) != RemoteTileSource.PRESENCE_NO and not source.is_lost(nside, ipix)
 
 
 ## Every tile of a FLOOR level ([param nside] <= the service's floor_nside_max). A finer level is

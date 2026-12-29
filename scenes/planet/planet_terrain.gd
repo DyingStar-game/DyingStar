@@ -284,11 +284,20 @@ var _next_bridge_retry_ms: int = 0
 ## Intervalle entre deux tentatives de rattrapage. Assez court pour que le pont existe bien
 ## avant qu'un joueur n'atteigne le gouffre, assez long pour ne rien peser.
 const BRIDGE_RETRY_INTERVAL_MS := 2000
+## The crossings are looked at a few at a time, more often: a frame does not wait for thousands of them.
+const BRIDGE_CATCH_UP_MS := 200
+const BRIDGE_CLIENT_BUDGET_USEC := 2000
+const BRIDGE_SERVER_BUDGET_USEC := 10000
 ## Same catch-up for the profiled lines (railways, graded roads), whose tiles
 ## are far more numerous than a bridge's: see [method _poll_starved_grade_profiles].
 var _next_grade_retry_ms: int = 0
 ## Same catch-up for the terrain pads waiting on an elevation tile.
 var _next_pad_retry_ms: int = 0
+## The tiles still to look at in the pass under way (PlanetData.starved_pad_tiles).
+var _pad_retry_tiles: Array[int] = []
+## How long a physics step may spend looking at them (us), one tile at least. A look costs 0.2-0.4 ms and a
+## server waits for the tile of every village nobody is near: 118 on tarsis_3, ~2 s a pass at this pace.
+const PAD_RETRY_BUDGET_US := 500
 ## Bumped every time a profile is born late. A mesh task stamped with an
 ## older generation was built without that profile: its result is dropped if
 ## the chunk stands on the line, so the chunk is queued again with the bed.
@@ -1085,6 +1094,10 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# turned a few degrees apart opened a wedge across the road (tarsis_3, 39.5643 W 24.8320 N).
 		# v74 → v75: a tunnel ring on a piece's end runs along the whole line too (GradeTunnel.build_piece,
 		# GradeGeom.with_tangent): the tube had the same wedge at a tile seam.
+		# v75 → v96: a chunk waits for the lines of the chunks around it, and what was laid out before all its tiles were here (a
+		# line, a bridge that is not one) is no longer kept (TileResidency, PlanetData; v76 to v95 are another change's).
+		# v96 → v100: mesh and shape keep the heights of the cells a road's cutting refines, for the scattered rocks to
+		# stand on ("nova_fine", GradeRefine; v97 to v99 are other changes').
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1093,7 +1106,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v75%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v100%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -1674,7 +1687,7 @@ func _server_drain_chunk_queue() -> void:
 	# les différés ne le restent pas longtemps.
 	var budget: int = mini(_server_chunk_queue.size(), MAX_SERVER_CHUNK_TASKS * 2)
 	var deferred: Array[Dictionary] = []
-	var pads_caught_up := false
+	var pad_tiles_looked := {}
 	while budget > 0 and _server_chunk_tasks.size() < MAX_SERVER_CHUNK_TASKS \
 			and not _server_chunk_queue.is_empty():
 		budget -= 1
@@ -1685,12 +1698,10 @@ func _server_drain_chunk_queue() -> void:
 		# A pad waiting for its elevation tiles is waiting for the SAME tiles the chunk needs: if it only
 		# came in at the next throttled poll (_poll_starved_pads), the chunk would be built bare and then
 		# rebuilt — on the server an unload and a reload, the ground gone from under whatever stands on
-		# it, and a truck parked there left sunk 3 m under the platform when the pad came back. Once per
-		# drain, before its first start: the tiles do not move between two starts of one drain, and the
-		# retry cost ~2 ms a chunk, five chunks at each zone change (2026-11-07 measure).
-		if not pads_caught_up:
-			pads_caught_up = true
-			_catch_up_starved_pads_now()
+		# it, and a truck parked there left sunk 3 m under the platform when the pad came back. Only the
+		# tiles round this chunk, each once a drain (they do not move between two starts): a chunk that
+		# waits is looked at again every frame, and the villages of the whole planet were with it.
+		_catch_up_starved_pads_near(_parse_nside_from_key(key), entry["ipix"], pad_tiles_looked)
 		if not _server_start_chunk_load(key, entry["ipix"], entry["col_res"], entry.get("skip_cache", false)):
 			deferred.append(entry)
 	_server_chunk_queue.append_array(deferred)
@@ -1721,7 +1732,7 @@ func _next_queued_chunk() -> int:
 func _server_start_chunk_load(key: String, ipix: int, col_res: int, skip_cache: bool = false) -> bool:
 	if stargrot_registry != null and not stargrot_registry.ready_for_chunk(key):
 		return false
-	# The starved pads were caught up by the caller (_server_drain_chunk_queue), once for its starts.
+	# The starved pads round it were caught up by the caller (_server_drain_chunk_queue).
 	if not skip_cache and _chunk_cache != null and _chunk_cache.has_collision(key, 0) \
 			and not planet_data.chunk_cache_ineligible(_parse_nside_from_key(key), ipix):
 		return _server_submit_cache_read(key, ipix, col_res)
@@ -2131,7 +2142,10 @@ static func _prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3
 	query.shape_rid = shape.get_rid()
 	query.collision_mask = 0
 	query.collide_with_bodies = false
-	state.intersect_shape(query, 1)
+	# A result of its own: this runs on several chunk tasks at once, a shared one would be written by all.
+	var found := PhysicsIntersectShapeResult3D.new()
+	found.max_intersections = 1
+	state.intersect_shape_into(query, found)
 	return Time.get_ticks_usec() - t0
 
 
@@ -2654,6 +2668,9 @@ func _physics_process(_delta: float) -> void:
 	var _tp := _perf_begin()
 	_poll_starved_grade_profiles()
 	_perf_end("pre:grade_profiles", _tp)
+	_tp = _perf_begin()
+	_poll_starved_bridge_plans()
+	_perf_end("pre:bridge_plans", _tp)
 	# So does a pad whose elevation tiles have only just arrived.
 	_tp = _perf_begin()
 	_poll_starved_pads()
@@ -2671,7 +2688,6 @@ func _physics_process(_delta: float) -> void:
 
 	# ── Server: poll async collision chunk loading ────────────────
 	if is_server:
-		_poll_starved_bridge_plans()
 		planet_data.poll_line_merge()
 		if PropNet.prof_on:
 			var _t0: int = Time.get_ticks_usec()
@@ -6582,9 +6598,9 @@ func _nova_lay_rocks(key: String, nside: int, ipix: int, shape: ConcavePolygonSh
 	var slot := [-1]
 	slot[0] = PerfTasks.add_task("nova:lay_rocks", func() -> void:
 		var t0 := Time.get_ticks_usec()
-		var grid := NOVA_ROCKS.chunk_grid(data, nside, ipix, shape)
+		var ground: Array = NOVA_ROCKS.chunk_ground(data, nside, ipix, shape)
 		var t1 := Time.get_ticks_usec()
-		var boxes: Array = NOVA_ROCKS.lay(descs, data, data.nova_relief, nside, ipix, grid, origin, cancel)
+		var boxes: Array = NOVA_ROCKS.lay(descs, data, data.nova_relief, nside, ipix, ground[0], origin, cancel, ground[1])
 		var t2 := Time.get_ticks_usec()
 		var body: StaticBody3D = NOVA_ROCKS.make_body(boxes, key, origin)
 		var times := Vector3(t1 - t0, t2 - t1, Time.get_ticks_usec() - t2) / 1000.0
@@ -6923,6 +6939,7 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 	var res := int(mesh.get_meta("nova_res"))
 	var grid: PackedVector3Array = mesh.get_meta("nova_grid")
 	var vid: PackedInt32Array = mesh.get_meta("nova_vid")
+	var fine: Dictionary = mesh.get_meta("nova_fine", {})
 	var center: Vector3 = info.center
 	var data := planet_data
 	var mi_id := mi.get_instance_id()
@@ -6943,7 +6960,7 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 				# The zones and the ground kept clear round the chunk, read here and not on the main thread: their
 				# modifier tiles may be decoded, the roads, pads and village beds gathered (as the chunk builders do).
 				var zones := NovaScatter.zone_context(data, nside, ipix)
-				var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(res, grid, vid, center), zones,
+				var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(res, grid, vid, center, fine), zones,
 						cancel, false, masks)
 				PerfTasks.deferred("nova:scatter_done", _nova_scatter_done.bind(slot, job_id, mi_id, gen, epoch, cancel, masks,
 						laid)))
@@ -7552,9 +7569,17 @@ func _poll_starved_bridge_plans() -> void:
 	var now := Time.get_ticks_msec()
 	if now < _next_bridge_retry_ms:
 		return
-	_next_bridge_retry_ms = now + BRIDGE_RETRY_INTERVAL_MS
-	if planet_data.retry_starved_bridge_plans().is_empty():
+	_next_bridge_retry_ms = now + BRIDGE_CATCH_UP_MS
+	var born := planet_data.retry_starved_bridge_plans(BRIDGE_SERVER_BUDGET_USEC if is_server else BRIDGE_CLIENT_BUDGET_USEC)
+	if born.is_empty():
 		return
+	# The road built there runs down into the chasm: laid again, cut open under the deck and its ramps.
+	var tiles := planet_data.bridge_plan_tiles(born)
+	_grade_reborn_tiles.merge(tiles)
+	_grade_generation += 1
+	_rebuild_chunks_on_tiles(tiles, -1, "a crossing planned late")
+	if not is_server:
+		return  # its decks come with the chunks
 	# Un plan né en retard ne se pose pas tout seul : les chunks qui le possèdent sont déjà
 	# résidents et ne rappelleront pas _spawn_bridges. On repasse dessus — l'appel est
 	# idempotent (il saute les travées dont le tablier existe déjà).
@@ -8119,14 +8144,26 @@ func _register_pads_under(node: Node) -> int:
 ## et le serveur aplaniraient le sol à deux altitudes différentes — le bâtiment
 ## se retrouverait posé sur l'une des deux. Le pad attend donc, et le terrain
 ## sous lui reste naturel jusqu'à ce que ses tuiles soient là.
+##
+## A pass over the tiles waited for starts every BRIDGE_RETRY_INTERVAL_MS at most, spread over the steps
+## (PAD_RETRY_BUDGET_US). The chunk about to be built does not wait for it (_catch_up_starved_pads_near).
 func _poll_starved_pads() -> void:
 	if planet_data == null or not planet_data.pads_incomplete():
+		_pad_retry_tiles.clear()
 		return
-	var now := Time.get_ticks_msec()
-	if now < _next_pad_retry_ms:
-		return
-	_next_pad_retry_ms = now + BRIDGE_RETRY_INTERVAL_MS
-	_pads_changed(planet_data.retry_starved_pads())
+	if _pad_retry_tiles.is_empty():
+		var now := Time.get_ticks_msec()
+		if now < _next_pad_retry_ms:
+			return
+		_next_pad_retry_ms = now + BRIDGE_RETRY_INTERVAL_MS
+		_pad_retry_tiles = planet_data.starved_pad_tiles()
+	var end := Time.get_ticks_usec() + PAD_RETRY_BUDGET_US
+	var dirty := {}
+	while not _pad_retry_tiles.is_empty():
+		dirty.merge(planet_data.retry_starved_pads({_pad_retry_tiles.pop_back(): true}))
+		if Time.get_ticks_usec() >= end:
+			break
+	_pads_changed(dirty)
 	_announce_caught_up_pads()
 
 
@@ -8148,10 +8185,19 @@ var _late_pads_fresh: Dictionary = {}
 var _late_pads_pending := false
 
 
-func _catch_up_starved_pads_now() -> void:
+## The starved pads and village beds that can reach the chunk ([param nside], [param ipix]).
+## [param looked]: the tiles already looked at in this drain, completed here.
+func _catch_up_starved_pads_near(nside: int, ipix: int, looked: Dictionary) -> void:
 	if planet_data == null or not planet_data.pads_incomplete():
 		return
-	var dirty: Dictionary = planet_data.retry_starved_pads()
+	var tiles := {}
+	for t: int in planet_data.starved_pad_tiles_near(nside if nside > 0 else planet_data.export_nside, ipix):
+		if not looked.has(t):
+			looked[t] = true
+			tiles[t] = true
+	if tiles.is_empty():
+		return
+	var dirty: Dictionary = planet_data.retry_starved_pads(tiles)
 	_announce_caught_up_pads()
 	if dirty.is_empty():
 		return

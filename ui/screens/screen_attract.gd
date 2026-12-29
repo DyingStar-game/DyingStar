@@ -8,6 +8,8 @@ extends Control
 ## is told ([signal slept]) so it can go back to its start. Put it last in the screen's interface;
 ## the screen keeps working under it, only hidden.
 
+## Pressed: the screen under it comes after the loading ring, time for it to get ready unseen.
+signal waking
 signal woke
 signal slept
 
@@ -102,6 +104,7 @@ func wake() -> void:
 	_loading.visible = true
 	_ring.progress = 0.0
 	_chime()
+	waking.emit()
 
 
 ## Counts as a touch: a watched screen (ScreenLock) stays awake while its user is at it, though the

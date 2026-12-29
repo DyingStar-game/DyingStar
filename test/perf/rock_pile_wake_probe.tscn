@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://test/perf/rock_pile_wake_probe.gd" id="1"]
+
+[node name="RockPileWakeProbe" type="Node3D"]
+script = ExtResource("1")

@@ -271,6 +271,15 @@ func _held_off_ground() -> bool:
 	return false
 
 
+## Whether the object lies in a mine's air, deep enough to see no sky: the planet's ground is hundreds of
+## metres over it. That reads as a clearance far UNDER grounded_clearance, so refresh() took it for an object
+## sunk in the ground and painted the surface's soil on it, a second pass on each of its meshes: a mine's
+## ~400 blocks, three measures of 0.8 ms each, were 4-5 ms of every frame for 30 s (prod log 2026-12-22).
+func _down_a_mine() -> bool:
+	var prop := get_parent() as Node3D
+	return prop != null and MineSite.underground_at(prop.global_position) > 0.5
+
+
 ## PropDormancy, the object awake again: the measure put off while it slept, and its re-measures.
 func measure_owed() -> void:
 	owed = false
@@ -324,6 +333,9 @@ static func _run_schedule() -> void:
 				# Asleep far off, drawn by a batch that wears no fringe: measured when it wakes. A depot's
 				# crates and a mine's blocks took the whole budget of every frame as they streamed in.
 				tb.owed = true
+				continue
+			if tb._down_a_mine():
+				tb._clear()  # and no re-measure: brought up again, it is reparented and starts a new chain
 				continue
 			var one: int = ClientPerf.scope_begin()
 			tb.refresh()

@@ -509,17 +509,15 @@ func _project_by_raycast(points: Array[Vector3], up: Vector3) -> Array[Dictionar
 	var landed: Array[Dictionary] = []
 	var exclude := _own_collision_rids()
 	var max_slope := deg_to_rad(max_slope_deg)
+	var ray := ReusableRay.new()
 	for p in points:
 		var world := to_global(p)
-		var query := PhysicsRayQueryParameters3D.create(world + up * ray_length, world - up * ray_length, ground_mask, exclude)
-		query.collide_with_areas = false
-		var hit: Dictionary = space.intersect_ray(query)
-		if hit.is_empty():
+		if not ray.cast(space, world + up * ray_length, world - up * ray_length, ground_mask, exclude):
 			continue
-		var normal: Vector3 = hit["normal"]
+		var normal: Vector3 = ray.hit.normal
 		if normal.angle_to(up) > max_slope:
 			continue
-		landed.append({"position": hit["position"], "normal": normal})
+		landed.append({"position": ray.hit.position, "normal": normal})
 	return landed
 
 

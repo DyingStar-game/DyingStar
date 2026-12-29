@@ -533,6 +533,29 @@ func has_tile(nside: int, ipix: int) -> bool:
 	return (bits[byte] >> (i & 7)) & 1 == 1
 
 
+## Is this tile in the disk cache? Looks for the file, reads nothing. Main thread. A file once seen is not looked
+## for again until the cache throws some away.
+func on_disk(nside: int, ipix: int) -> bool:
+	if not serves(nside):
+		return false
+	var state := "%s/%d" % [version, lru.stat_evicted if lru != null else 0]
+	if state != _seen_state:
+		_seen_state = state
+		_seen.clear()
+	var tile := Vector2i(ipix, nside)
+	if _seen.has(tile):
+		return true
+	if not FileAccess.file_exists(tile_cache_path(nside, ipix)):
+		return false
+	_seen[tile] = true
+	return true
+
+
+## The tiles on_disk has seen, and the version and evictions they were seen at.
+var _seen: Dictionary = {}
+var _seen_state := ""
+
+
 ## Tuile depuis le cache disque, ou tableau vide. Ne déclenche AUCUN réseau.
 func take(nside: int, ipix: int) -> PackedByteArray:
 	var path := tile_cache_path(nside, ipix)
@@ -588,6 +611,14 @@ func _may_ask(url: String) -> bool:
 			and Time.get_ticks_msec() >= int((_retry.get(url, [0, 0]) as Array)[1])
 	_mutex.unlock()
 	return ok
+
+
+## Did the service answer that this tile does not exist (404), though its presence map announces it? It never comes.
+func is_lost(nside: int, ipix: int) -> bool:
+	_mutex.lock()
+	var lost: bool = _misses.has(tile_url(nside, ipix))
+	_mutex.unlock()
+	return lost
 
 
 ## Retient l'échec de la tuile [param url] ([param res] : la réponse de _request).

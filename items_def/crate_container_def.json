@@ -8,7 +8,8 @@
 				"position",
 				"rotation",
 				"scenename",
-				"parent_id"
+				"parent_id",
+				"motion"
 			]
 		},
 		{

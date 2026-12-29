@@ -21,6 +21,8 @@ const SURFACE_MARGIN_M := 0.05
 ## Lamps listed at most, nearest first.
 const MAX_LAMPS := 12
 
+static var _ray := ReusableRay.new()  # every ray of a report, each read before the next
+
 ## Where the summary is shown (PlayerClient._flash_prompt); empty: the log only.
 var show_line: Callable
 
@@ -79,10 +81,13 @@ func report() -> PackedStringArray:
 		if not light.is_visible_in_tree() or light.light_energy <= 0.0:
 			continue
 		if light is DirectionalLight3D:
-			var hit := _hit_toward(space, point, light.global_basis.z)
-			skies.append(_star_line(light, "" if hit.is_empty() else _named(hit.get("collider") as Node)))
-			if not hit.is_empty():
-				skies.append_array(_casters(hit.get("collider") as Node, point, hit["position"], cam.global_position))
+			if not _hit_toward(space, point, light.global_basis.z):
+				skies.append(_star_line(light, ""))
+				continue
+			var blocker := _ray.hit.collider as Node
+			var blocked_at: Vector3 = _ray.hit.position
+			skies.append(_star_line(light, _named(blocker)))
+			skies.append_array(_casters(blocker, point, blocked_at, cam.global_position))
 			continue
 		if not reaches(light.global_transform, kind_of(light), reach_of(light), _spot_angle(light), point):
 			continue
@@ -164,22 +169,20 @@ func _star_line(light: Light3D, wall: String) -> String:
 		light.light_energy, "ON" if light.shadow_enabled else "OFF", star_verdict(wall, light.shadow_enabled)]
 
 
-## The first obstacle from [param point] toward a star whose light comes from [param toward] (its +Z:
-## a DirectionalLight3D shines along -Z): the physics hit, {} for none.
-func _hit_toward(space: PhysicsDirectSpaceState3D, point: Vector3, toward: Vector3) -> Dictionary:
+## Whether an obstacle stands from [param point] toward a star whose light comes from [param toward]
+## (its +Z: a DirectionalLight3D shines along -Z); when one does, _ray.hit describes it.
+func _hit_toward(space: PhysicsDirectSpaceState3D, point: Vector3, toward: Vector3) -> bool:
 	var dir := toward.normalized()
 	var start := point + dir * SURFACE_MARGIN_M
 	return _first_hit(space, start, start + dir * REACH_M)
 
 
-## The first obstacle (Globals.MASK_OBSTACLE) from [param from] to [param to], our own body left out:
-## the physics hit, {} for none or outside a physics frame.
-func _first_hit(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:
+## Whether an obstacle (Globals.MASK_OBSTACLE) stands from [param from] to [param to], our own body left
+## out; false outside a physics frame. On true, _ray.hit describes it until the next ray.
+func _first_hit(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> bool:
 	if space == null:
-		return {}
-	var params := PhysicsRayQueryParameters3D.create(from, to, Globals.MASK_OBSTACLE)
-	params.exclude = _own_rids()
-	return space.intersect_ray(params)
+		return false
+	return _ray.cast(space, from, to, Globals.MASK_OBSTACLE, _own_rids())
 
 
 ## The meshes of the body [param blocker] (its whole apartment when it stands in one) that the segment
@@ -243,10 +246,13 @@ func _lamp_line(light: Light3D, distance_m: float, wall: String) -> String:
 ## The point the crosshair meets: the first solid body, or the terrain (no collision on a client: walked
 ## along the look against the planet's surface). {} for none. "what" names it.
 func _aimed_point(space: PhysicsDirectSpaceState3D, from: Vector3, look: Vector3) -> Dictionary:
-	var hit := _first_hit(space, from, from + look * REACH_M)
+	if not _first_hit(space, from, from + look * REACH_M):
+		return _terrain_point(from, look)
+	var hit_at: Vector3 = _ray.hit.position
+	var hit_node := _ray.hit.collider as Node
 	var ground := _terrain_point(from, look)
-	if not hit.is_empty() and (ground.is_empty() or from.distance_to(hit["position"]) <= from.distance_to(ground["position"])):
-		return {"position": hit["position"], "what": _named(hit.get("collider") as Node)}
+	if ground.is_empty() or from.distance_to(hit_at) <= from.distance_to(ground["position"]):
+		return {"position": hit_at, "what": _named(hit_node)}
 	return ground
 
 
@@ -271,8 +277,9 @@ func _wall_between(space: PhysicsDirectSpaceState3D, lamp: Vector3, point: Vecto
 	var to_point := point - lamp
 	if to_point.length() <= SURFACE_MARGIN_M:
 		return ""
-	var hit := _first_hit(space, lamp, point - to_point.normalized() * SURFACE_MARGIN_M)
-	return "" if hit.is_empty() else _named(hit.get("collider") as Node)
+	if not _first_hit(space, lamp, point - to_point.normalized() * SURFACE_MARGIN_M):
+		return ""
+	return _named(_ray.hit.collider as Node)
 
 
 ## A node named for a reader: its name, and the home it stands in when it is in one.

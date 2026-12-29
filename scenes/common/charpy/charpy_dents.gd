@@ -45,6 +45,8 @@ const CRACK_SHADER := preload("res://scenes/common/charpy/charpy_cracks.gdshader
 const SHATTER_DEPTH_M := 0.08
 ## Meta on a MeshInstance3D: what it was before any dent ({mesh, materials, arrays, aabb}).
 const ORIGINAL_META := &"charpy_original"
+## On an original mesh: what was read of it (_read), for every object drawn with it.
+const READ_META := &"charpy_read"
 
 ## Microseconds process() may spend per call before leaving the rest of the queue to the next one.
 var budget_usec: int = 2000
@@ -307,6 +309,11 @@ func _rebuild(mi: MeshInstance3D) -> int:
 				shattered.append(i)
 			out_surfaces.append(surfaces[i])
 			continue
+		var in_frame := to_frame * points
+		var touched := _within(in_frame, mine)
+		if touched.is_empty():
+			out_surfaces.append(surfaces[i])
+			continue
 		var dented := arrays.duplicate()  # shallow: the arrays below are replaced, not written into
 		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null \
 				else PackedVector3Array()
@@ -315,8 +322,8 @@ func _rebuild(mi: MeshInstance3D) -> int:
 		var new_points := points.duplicate()
 		var new_normals := normals.duplicate()
 		var new_tangents := tangents.duplicate()
-		for v in points.size():
-			var q := to_frame * points[v]
+		for v in touched:
+			var q := in_frame[v]
 			var d := displace(q, mine)
 			if d[0] == Vector3.ZERO and d[1] == Vector3.ZERO and d[2] == Vector3.ZERO and d[3] == Vector3.ZERO:
 				continue
@@ -347,6 +354,26 @@ func _rebuild(mi: MeshInstance3D) -> int:
 	original["shattered"] = shattered
 	_scrape(mi, to_frame, mine)
 	return moved
+
+
+## The indices of [param points] (dents' frame) a dent of [param dents] can move: displace() leaves the others where
+## they are. A dent moves a few dozen of the 7500 vertices of a truck's body: working out the bend of every one
+## took 39 ms for its largest mesh, in one frame (2026-12-23).
+static func _within(points: PackedVector3Array, dents: Array[Dictionary]) -> PackedInt32Array:
+	var centres := PackedVector3Array()
+	var reaches := PackedFloat64Array()  # squared
+	for dent in dents:
+		centres.append(dent.position as Vector3)
+		reaches.append(float(dent.reach) ** 2 + (AXIAL_END * float(dent.radius)) ** 2)
+	var out := PackedInt32Array()
+	var count := centres.size()
+	for v in points.size():
+		var point := points[v]
+		for i in count:
+			if point.distance_squared_to(centres[i]) < reaches[i]:
+				out.append(v)
+				break
+	return out
 
 
 ## Whether a pane of [param points] (its mesh's frame, [param to_frame] to the dents') shatters: a dent at
@@ -410,15 +437,25 @@ func _original_of(mi: MeshInstance3D) -> Dictionary:
 	var src := mi.mesh as ArrayMesh
 	if src == null or src.get_blend_shape_count() > 0:
 		return {}
-	var arrays: Array = []
 	var materials: Array = []
 	for i in src.get_surface_count():
-		arrays.append(src.surface_get_arrays(i))
 		materials.append(mi.get_surface_override_material(i))
-	var original := {"mesh": src, "surfaces": src.get("_surfaces"), "arrays": arrays,
+	var read := _read(src)
+	var original := {"mesh": src, "surfaces": read.surfaces, "arrays": read.arrays,
 			"materials": materials, "aabb": src.get_aabb()}
 	mi.set_meta(ORIGINAL_META, original)
 	return original
+
+
+## The surfaces and the decoded vertices of [param src], read once and kept with it: reading a mesh back waits for
+## the graphics card, and every truck of a village shares the same ones.
+static func _read(src: ArrayMesh) -> Dictionary:
+	if not src.has_meta(READ_META):
+		var arrays: Array = []
+		for i in src.get_surface_count():
+			arrays.append(src.surface_get_arrays(i))
+		src.set_meta(READ_META, {"surfaces": src.get("_surfaces"), "arrays": arrays})
+	return src.get_meta(READ_META)
 
 
 func _restore(mi: MeshInstance3D) -> void:

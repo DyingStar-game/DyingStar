@@ -464,6 +464,15 @@ static func corporation_role_label(value: Variant) -> String:
 	return _enum(value, CORP_ROLE_KEYS)
 
 
+## What a payroll run paid, from economie's answer ({paid: [...], total}): "N members paid, X credits". The
+## plain "done" said nothing of a run that paid nobody (playtest report 2026-12-19). An answer without the
+## figures (an older service) keeps the plain line.
+static func payroll_summary(data: Dictionary) -> String:
+	if not (data.get("paid") is Array) or data.get("total") == null:
+		return TranslationServer.translate("%%SVC_MSG_PAYROLL_DONE")
+	return TranslationServer.translate("%%SVC_MSG_PAYROLL_PAID") % [(data["paid"] as Array).size(), num(data["total"], 0)]
+
+
 ## The single letter a generated avatar shows: the first letter of [param value], uppercased.
 static func initial(value: Variant) -> String:
 	var text: String = str(value).strip_edges()

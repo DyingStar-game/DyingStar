@@ -3,6 +3,8 @@
 [ext_resource type="Script" uid="uid://bpb1urve1pqnj" path="res://scenes/_universe/vehicles/spaceship/spaceship.gd" id="1_ship"]
 [ext_resource type="Material" uid="uid://wm1k35sl1iwp" path="res://assets/_universe/environment/terrain/material_basic_orange.tres" id="2_orange"]
 [ext_resource type="Script" uid="uid://smslf5v47u3e" path="res://scenes/_universe/vehicles/vehicle_seat.gd" id="3_seat"]
+[ext_resource type="Texture2D" path="res://assets/textures/map_markers/spaceship.png" id="mm_icon"]
+[ext_resource type="Script" uid="uid://eaonkg3hk6kk" path="res://scenes/common/map_marker.gd" id="mm_script"]
 [ext_resource type="PackedScene" uid="uid://dumbqmrjvj582" path="res://scenes/grid/physics_grid.tscn" id="4_grid"]
 [ext_resource type="Script" path="res://scenes/_universe/vehicles/spaceship/spaceship_sound.gd" id="5_sound"]
 [ext_resource type="AudioStream" path="res://assets/_universe/audio/sfx/vehicles/spaceship/ship-engine-start.ogg" id="6_start"]
@@ -291,3 +293,11 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 3.2)
 script = ExtResource("5_sound")
 thrust_loop = ExtResource("9_thrust")
 puffs = Array[AudioStream]([ExtResource("11_puff"), ExtResource("12_puff"), ExtResource("13_puff"), ExtResource("14_puff")])
+
+[node name="MapMarker" type="Node3D" parent="." unique_id=604852780]
+script = ExtResource("mm_script")
+icon = ExtResource("mm_icon")
+label = "%%SPAWN_SHIP"
+importance = 2
+max_view_m = 1500.0
+show_footprint = false

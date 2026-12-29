@@ -24,6 +24,9 @@ const INTERIOR := &"Interior"
 
 static var _frame: int = -1
 static var _spent: int = 0
+## The frame an interior was last freed in, whichever the building: at most one a frame. Walking away from a row of
+## homes freed eleven at once, 1408 nodes, 15 ms of that frame (prod, 2026-12-22).
+static var _freed_frame: int = -1
 ## What each building still misses near the camera: streamer id -> [distance (m) of its nearest, when it
 ## asked (ms)]. See _nearest_of_all.
 static var _asks: Dictionary = {}
@@ -36,6 +39,8 @@ var _pose: Transform3D
 var _rooms: Node
 var _middle: Vector3
 var _wait: float = 0.0
+## Interiors are left to free: this building looks every frame until they are gone, one a frame.
+var _freeing: bool = false
 
 
 ## Whether interiors are streamed here: only where something is drawn.
@@ -73,22 +78,28 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_wait -= delta
-	if _wait > 0.0:
+	var look: bool = _wait <= 0.0
+	if not look and not _freeing:
 		return
-	_wait = CHECK_S
+	if look:
+		_wait = CHECK_S
 	var camera := get_viewport().get_camera_3d()
 	if camera != null and is_instance_valid(_rooms):
-		refresh(camera.global_position)
+		refresh(camera.global_position, look)
 
 
-## Instance or free the interiors for a camera at [param eye] (global): one a look, the nearest missing one
+## Instance or free the interiors for a camera at [param eye] (global). Freed: the farthest first, one a frame, all
+## the buildings together (_free_inside). Instanced: one a look, the nearest missing one
 ## of all the buildings (_nearest_of_all). In the order of the buildings and their nodes, a player woken up
 ## at home waited behind the loading splash for the bed under them until a neighbour's last home was
 ## furnished (5 to 11 s in one entry out of two, 2026-12-22). The pace is one interior every CHECK_S, all
 ## the buildings together: faster, a walk through the village lost 3 % of its frames.
-func refresh(eye: Vector3) -> void:
+## [param furnish] false: only free, a frame between two looks.
+func refresh(eye: Vector3, furnish: bool = true) -> void:
 	var next: Node3D = null
 	var next_m: float = INF
+	var left: Node3D = null
+	var left_m: float = 0.0
 	for room: Node in _rooms.get_children():
 		if not (room is Node3D):
 			continue
@@ -96,11 +107,17 @@ func refresh(eye: Vector3) -> void:
 		var distance_m: float = eye.distance_to((room as Node3D).global_transform * _middle)
 		var want: bool = wants(inside != null, distance_m)
 		if inside != null and not want:
-			room.remove_child(inside)  # its name is free at once; the node goes at the end of the frame
-			inside.queue_free()
+			if distance_m > left_m:
+				left = room
+				left_m = distance_m
 		elif inside == null and want and distance_m < next_m:
 			next = room
 			next_m = distance_m
+	_freeing = left != null
+	if left != null:
+		_free_inside(left)
+	if not furnish:
+		return
 	if next == null:
 		_asks.erase(get_instance_id())
 		return
@@ -111,6 +128,17 @@ func refresh(eye: Vector3) -> void:
 	fresh.transform = _pose
 	next.add_child(fresh)
 	loaded.emit(next)
+
+
+## Free the interior of [param room], unless another one was freed this frame: its turn comes the next ones.
+static func _free_inside(room: Node3D) -> void:
+	var frame: int = Engine.get_process_frames()
+	if frame == _freed_frame:
+		return
+	_freed_frame = frame
+	var inside: Node = room.get_node(NodePath(INTERIOR))
+	room.remove_child(inside)  # its name is free at once; the node goes at the end of the frame
+	inside.queue_free()
 
 
 ## Whether this building's nearest missing home, [param distance_m] away, comes before every other

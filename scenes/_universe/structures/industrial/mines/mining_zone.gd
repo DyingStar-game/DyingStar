@@ -123,6 +123,7 @@ const NEVER_GENERATED := 946724400
 			else:
 				_clear_preview()
 
+static var _ground_ray := ReusableRay.new()  # _ground_hit's ray, up to BUILD_POINTS_PER_STEP a step
 var _spawn_queue: Array[Dictionary] = []
 var _spawn_tick: int = 0
 var _detect_tick: int = 0
@@ -485,19 +486,19 @@ func _continue_spawn_queue() -> bool:
 		# Skip points with no ground under them rather than spawning a rock floating at the zone's
 		# flat y.
 		var t := Time.get_ticks_usec()
-		var hit: Dictionary = _ground_hit(to_global(Vector3(point.x, 0.0, point.y)))
+		var found: bool = _ground_hit(to_global(Vector3(point.x, 0.0, point.y)))
 		us["ray"] += Time.get_ticks_usec() - t
-		if hit.is_empty():
+		if not found:
 			continue
 		# Sit the rock ON the surface and orient it TO the surface, so it needs no settling at all.
-		var ground: Vector3 = hit["position"]
+		var ground: Vector3 = _ground_ray.hit.position
+		var normal: Vector3 = _ground_ray.hit.normal
 		t = Time.get_ticks_usec()
 		var in_poi: bool = not PlanetTerrain.first_blocking_poi(ground, poi_spheres, poi_margin).is_empty()
 		us["poi"] += Time.get_ticks_usec() - t
 		if in_poi:
 			culled += 1
 			continue
-		var normal: Vector3 = hit["normal"]
 		# A rock is as rich as the ground it sits on: the zone's `richness` is the base, and
 		# the provenance of the rock exposed there — inside a massif (mountain core), at the
 		# floor of a crevasse or a cutting (the collision surface below the sampled relief) —
@@ -612,27 +613,22 @@ func _too_close(placed: Array[Vector2], lx: float, lz: float) -> bool:
 	return false
 
 ## Raycast down along the zone's up axis to find the terrain / structure surface under a point.
-## Returns the raw hit ({position, normal, ...}), or {} if nothing was hit there — the NORMAL is
+## True when there is one, then described by _ground_ray.hit until the next call — the NORMAL is
 ## what lets a rock be laid flat on a slope instead of dropped. MUST be called from the physics step
 ## (direct_space_state is null outside it).
-func _ground_hit(world_xz: Vector3) -> Dictionary:
+func _ground_hit(world_xz: Vector3) -> bool:
 	var space := get_world_3d().direct_space_state
 	if space == null:
-		return {}
+		return false
 	var up: Vector3 = global_transform.basis.y.normalized()
-	var query := PhysicsRayQueryParameters3D.create(
-		world_xz + up * GROUND_SEARCH_M, world_xz - up * GROUND_SEARCH_M, Globals.MASK_OBSTACLE)
-	query.collide_with_areas = false
-	var hit: Dictionary = space.intersect_ray(query)
-	if hit.is_empty():
-		return {}
+	if not _ground_ray.cast(space, world_xz + up * GROUND_SEARCH_M, world_xz - up * GROUND_SEARCH_M,
+			Globals.MASK_OBSTACLE):
+		return false
 	# Validate the hit in DOUBLE precision, as PropSpawn.ground_point does: at this project's
 	# astronomic coordinates the ray's own origin is imprecise in Jolt's float32 narrowphase, so a
 	# ray can "catch" a collider far away and report a hit metres off. Anything beyond the search
 	# span is an artefact — dropping the point beats burying a rock inside a hillside.
-	if (hit["position"] as Vector3).distance_to(world_xz) > GROUND_SEARCH_M * 1.5:
-		return {}
-	return hit
+	return _ground_ray.hit.position.distance_to(world_xz) <= GROUND_SEARCH_M * 1.5
 
 func _pick_scene(rng: RandomNumberGenerator) -> String:
 	var total: float = weight_small + weight_medium + weight_large

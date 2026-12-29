@@ -25,8 +25,25 @@ const SPARE_PLAYERS_M := 2.5
 const SPARE_MAX_S := 6.0
 ## Distance (m) past which a block is not drawn: several hundred triangles each, and a mined gallery holds many.
 const VISIBLE_M := 120.0
+## Raw, freshly broken corundum (mine_rock_vein.gdshader): each rock paints a copy of it (RockMining).
+const BLOCK_MATERIAL := preload("res://scenes/planet/cave/assets/mine_corundum/mine_corundum_block.tres")
+## Gold on a cut face, sized so that it covers the share of the face the rock holds of it (its purity: 7 % of gold,
+## 7 % of the face). Patches per metre: small enough that a piece one can carry shows its share, not one patch or none.
+const GOLD_SCALE := 16.0
+## How gradually (in noise) a patch of gold ends. GOLD_THRESHOLDS holds for this value only.
+const GOLD_SOFTNESS := 0.04
+## Roughness (0 mirror..1) of that gold. Native gold in a break is not polished: smooth, it shone in a few points and was
+## a rusty brown everywhere else, with nothing but a torch to reflect.
+const GOLD_ROUGHNESS := 0.55
+## Noise threshold (y) over which rock_vein's noise turns to gold on a share x (0..1) of the surface, measured on that
+## noise: test_mine_rock_gold.gd measures it again.
+const GOLD_THRESHOLDS: Array[Vector2] = [
+    Vector2(0.0, 0.857), Vector2(0.01, 0.6878), Vector2(0.02, 0.663), Vector2(0.05, 0.6243), Vector2(0.1, 0.5878),
+    Vector2(0.2, 0.542), Vector2(0.3, 0.5072), Vector2(0.4, 0.4766), Vector2(0.5, 0.4483), Vector2(0.6, 0.4196),
+    Vector2(0.8, 0.3548), Vector2(1.0, -0.1)]
 
-## The block this rock is made of: MineFracture.layer_ref of its layer, plus "index".
+## The block this rock is made of: MineFracture.layer_ref of its layer, plus "index" and "tint", the colour of the
+## mine's walls (html; "" or missing: not known).
 var mine_block: Dictionary = {}
 
 var _shaped := false
@@ -38,6 +55,10 @@ var _holding := false
 ## Server: the players a falling block passes through, and since when (s).
 var _spared: Array[Node] = []
 var _spared_since := 0.0
+## Client: colour of the wall this block came out of, null until known.
+var _wall_tint: Variant = null
+## Those of the mines met, by uuid: a block keeps its colour once its mine is far.
+static var _mine_tints: Dictionary = {}
 
 
 func _ready() -> void:
@@ -63,6 +84,11 @@ func interact(interactor: Node = null) -> bool:
     return _shaped and super.interact(interactor)
 
 
+## Nor before its block is known, or while it is held in the wall it comes from.
+func server_shape_ready() -> bool:
+    return (_shaped or _failed) and not _holding and super.server_shape_ready()
+
+
 ## The mine this block came from, when it is live here.
 func mine() -> MineSite:
     return MineSite.find(str(mine_block.get("mine", "")))
@@ -76,7 +102,7 @@ func _split_data() -> Dictionary:
 func _try_shape() -> bool:
     if _shaped or _failed or mine_block.is_empty() or not is_inside_tree():
         return _shaped
-    var gap := MineFracture.BODY_GAP_M if GameOrchestrator.is_server() else 0.0
+    var gap := _gap()
     var blocks: Variant = MineFracture.blocks_for(mine_block, gap)
     if blocks == null:
         return false
@@ -100,9 +126,9 @@ func _install(block: Dictionary) -> void:
     if _pending.get("fractures") is Array:
         fractures = (_pending.fractures as Array).duplicate(true)
         fractures.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.get("seq", 0) < b.get("seq", 0))
-    # Uncut, drawn by a MeshInstance3D before the block's mesh is set: set on the scene's CSGMesh3D, it
-    # had Godot work the CSG out for every block (RockMining._ready drops it after, too late for that).
-    if not _has_pending_cuts():
+    # Drawn by a MeshInstance3D before the block's mesh is set: set on the scene's CSGMesh3D, it had Godot
+    # work the CSG out for every block (RockMining._ready drops it after, too late for that).
+    if not _has_pending_cuts() or RockCarve.usable():
         _ensure_csg_backend(false)
     var mesh_node := _mesh_node()
     var mesh := MineFracture.rock_mesh(block)
@@ -133,6 +159,70 @@ func _install(block: Dictionary) -> void:
     if not server and site != null:
         site.rock_arrived(int(mine_block.get("gallery", -1)), int(mine_block.get("step", -1)), int(block.index))
     set_process(server and _holding)
+
+
+## The block's arrays as they were built: its mesh is never read back from the renderer.
+func _source_arrays() -> Array:
+    return MineFracture.rock_arrays(_block)
+
+
+func _source_key() -> String:
+    return "%s#%d" % [MineFracture.ref_key(mine_block, _gap()), int(mine_block.get("index", -1))]
+
+
+func _new_rock_material() -> ShaderMaterial:
+    var mat := BLOCK_MATERIAL.duplicate() as ShaderMaterial
+    var tint: Variant = wall_tint()
+    if tint == null:
+        mat.set_shader_parameter("wall_tint_mix", 0.0)
+    else:
+        mat.set_shader_parameter("wall_tint", Vector3(tint.r, tint.g, tint.b))
+    return mat
+
+
+## A cut face, showing as much gold as the rock holds.
+func _make_inner_material() -> ShaderMaterial:
+    var mat := _make_rock_material(gold_threshold(ore_richness()), GOLD_SCALE, true)
+    mat.set_shader_parameter("ore_softness", GOLD_SOFTNESS)
+    mat.set_shader_parameter("ore_roughness", GOLD_ROUGHNESS)
+    return mat
+
+
+## The noise threshold that turns the share [param purity] (0..1) of a cut face to gold (GOLD_THRESHOLDS).
+static func gold_threshold(purity: float) -> float:
+    for i in range(1, GOLD_THRESHOLDS.size()):
+        var above := GOLD_THRESHOLDS[i]
+        if purity <= above.x:
+            var under := GOLD_THRESHOLDS[i - 1]
+            return remap(maxf(purity, 0.0), under.x, above.x, under.y, above.y)
+    return GOLD_THRESHOLDS[-1].y
+
+
+func _paint_signature() -> String:
+    return "%s|%s" % [super._paint_signature(), wall_tint()]
+
+
+## The colour of the wall this block came out of: its mine's as this client shows it (MineSite.wall_mineral), else the
+## one it carries. Null when neither is known: the block keeps its host rock's own colour.
+func wall_tint() -> Variant:
+    if _wall_tint != null:
+        return _wall_tint
+    var from := str(mine_block.get("mine", ""))
+    if not _mine_tints.has(from):
+        var site := mine()
+        var mineral: CaveMineral = site.wall_mineral() if site != null else null
+        if mineral != null:
+            _mine_tints[from] = mineral.wall_tint
+    if _mine_tints.has(from):
+        _wall_tint = _mine_tints[from]
+    elif Color.html_is_valid(str(mine_block.get("tint", ""))):
+        _wall_tint = Color.html(str(mine_block.tint))
+    return _wall_tint
+
+
+## The gap (m) between the blocks: bodies spawned touching fly apart.
+func _gap() -> float:
+    return MineFracture.BODY_GAP_M if GameOrchestrator.is_server() else 0.0
 
 
 ## Uncut, the block's hull is its own points (Mesh.create_convex_shape would run the engine's convex decomposition,
@@ -186,6 +276,7 @@ func _hold_release() -> void:
     freeze = false
     var frame := MineSite.face_frame_in(site.layout(), int(mine_block.gallery), float(mine_block.from_m))
     linear_velocity = (site.global_basis * frame.basis.z).normalized() * RELEASE_SPEED_M_S
+    PropRest.move_on(self, linear_velocity)
 
 
 ## Server: pass through the players within reach while falling (see SPARE_PLAYERS_M).

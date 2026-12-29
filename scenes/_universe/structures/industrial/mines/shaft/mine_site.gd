@@ -140,10 +140,10 @@ static var _live: Array[MineSite] = []
 @export var floor_material: Material = preload("res://scenes/planet/cave/libraries/gabarits/rock_floor.tres")
 ## Material of the fresh rock inside the cracks of a broken layer, and of its blocks' broken sides.
 @export var crack_material: Material = preload("res://assets/_universe/_shared/materials/mat_rock_mine_crack/mat_rock_mine_crack.tres")
-## The caves' rock style (CaveMineralStyle): with it the mine's walls, floor and broken blocks are the StarGrotte's
-## milky rock, tinted toward the planet's rock at the mine (the same as a cave beside it), without crystals, and lit
-## by no sun nor sky past the shaft's first metres. Empty = the three materials above, as they are.
-@export var mineral_style: CaveMineralStyle = preload("res://scenes/planet/cave/libraries/gabarits/corundum_mineral_style.tres")
+## How the mine shows the rock it is dug in (CaveMineralStyle): its walls, floor and broken blocks are the milky rock of
+## a cave beside it, tinted alike, but raw and dull as the drill leaves it, not polished by water; without crystals, and
+## lit by no sun nor sky past the shaft's first metres. Empty = the three materials above, as they are.
+@export var mineral_style: CaveMineralStyle = preload("res://scenes/_universe/structures/industrial/mines/shaft/mine_mineral_style.tres")
 ## Distance (m) around the player within which the rock is built. Higher = seen further down the galleries, more
 ## cells in memory and more building.
 @export_range(40.0, 600.0, 1.0, "suffix:m") var view_radius_m: float = 160.0
@@ -440,7 +440,7 @@ func _ensure_cells() -> void:
     _cells = MineCells.new()
     _cells.name = "Rock"
     _cells.physics = GameOrchestrator.is_server()
-    var mineral := _mineral()
+    var mineral := wall_mineral()
     _cells.wall_material = mineral.surface_material("wall", wall_material, mineral_style) if mineral else wall_material
     _cells.floor_material = mineral.surface_material("floor", floor_material, mineral_style) if mineral else floor_material
     if mineral != null:
@@ -623,6 +623,7 @@ func _spawn_fragments(id: int, step: int, ref: Dictionary, purity: float, blocks
     if MineralRegistry.has_mineral(StringName(host)):
         density = MineralRegistry.get_mineral(StringName(host)).density_kg_m3
     var layer := "%s|layer|%d|%d" % [uuid, id, step]
+    var tint := _wall_tint()
     var rocks: Array = []
     for block: Dictionary in blocks:
         if MineFracture.is_dust(block):
@@ -630,6 +631,7 @@ func _spawn_fragments(id: int, step: int, ref: Dictionary, purity: float, blocks
         var at: Vector3 = block.centroid
         var block_ref := ref.duplicate(true)
         block_ref.index = int(block.index)
+        block_ref.tint = tint
         rocks.append({
             "type": MineRock.TYPE,
             "uuid": PropSpawn.stable_uuid("%s#%d" % [layer, int(block.index)]),
@@ -773,7 +775,7 @@ func _preview_ready(id: int, step: int, blocks: Array) -> void:
     var rng := RandomNumberGenerator.new()
     rng.seed = ("%d|tilt|%d|%d" % [seed, id, step]).hash()
     var tilts: Array = []
-    var mineral := _mineral()
+    var mineral := wall_mineral()
     var walls := mineral.surface_material("wall", wall_material, mineral_style) if mineral else wall_material
     var cracks := mineral.surface_material("decor", crack_material, mineral_style) if mineral else crack_material
     for block: Dictionary in blocks:
@@ -917,6 +919,13 @@ func _host_rock() -> String:
     if terrain != null and terrain.planet_data != null and not terrain.planet_data.mining_zone_host_rock.is_empty():
         return terrain.planet_data.mining_zone_host_rock
     return "granite"
+
+
+## The colour of the mine's walls (html), "" where no catalogue rock applies. Its blocks carry it: far from the mine, a
+## client still shows them in that colour (MineRock).
+func _wall_tint() -> String:
+    var mineral := _planet_mineral()
+    return mineral.wall_tint.to_html(false) if mineral != null else ""
 
 
 ## CLIENT: a layer of gallery [param id] fell: its blocks drilled here wait for their rocks, dust where its face
@@ -1099,18 +1108,23 @@ func _await_limits() -> void:
 
 ## CLIENT: the planet's rock at the mine as a cave there shows it (CaveMineral.at), or null on the server, without a
 ## style, or where no catalogue rock applies (the mine keeps its own materials then). Kept once found.
-func _mineral() -> CaveMineral:
+func wall_mineral() -> CaveMineral:
     if _mineral_known or GameOrchestrator.is_server() or mineral_style == null:
         return _mineral_value
+    _mineral_value = _planet_mineral()
+    # Not found is asked again next time: the planet's zones may not be read yet.
+    _mineral_known = _mineral_value != null
+    return _mineral_value
+
+
+## The planet's rock at the mine, or null without a planet or where no catalogue rock applies.
+func _planet_mineral() -> CaveMineral:
     var terrain := _planet_terrain()
     if terrain == null or terrain.planet_data == null:
         return null
     var data := terrain.planet_data
     var dir := (terrain.global_transform.affine_inverse() * global_position).normalized()
-    _mineral_value = CaveMineral.for_slug(data.rock_at(dir), dir, data.radius)
-    # Not found is asked again next time: the planet's zones may not be read yet.
-    _mineral_known = _mineral_value != null
-    return _mineral_value
+    return CaveMineral.for_slug(data.rock_at(dir), dir, data.radius)
 
 
 ## This mine's frame in [param terrain]'s, composed from the local transforms up to their common Planet: exact and

@@ -137,6 +137,8 @@ static func find_spans_in_road(planet_data: PlanetData, road: Dictionary) -> Arr
 	var along := first + step
 
 	while along <= last:
+		if planet_data._grade_stop:
+			return []  # the planet is going (PlanetData.join_grade_jobs): the road is searched again if it comes back
 		var p := lonlat_at(cl, cum, along)
 		var d := chasm_depth_at(planet_data, p.x, p.y)
 		var now_in := d > 0.0

@@ -420,6 +420,11 @@ func is_streamed() -> bool:
 	return false
 
 
+## Read empty, does tile ([param nside], [param ipix]) hold something all the same, still on its way? Never blocks.
+func is_to_come(_nside: int, _ipix: int) -> bool:
+	return false
+
+
 ## Every non-empty ipix at [param nside], ascending.
 ##
 ## Enumerating a level any other way means probing 12*nside² pixels — 12.5

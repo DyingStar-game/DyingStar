@@ -55,10 +55,9 @@ var _selected_id: String = ""
 var _salary_roles: ItemList
 var _salary_members: ItemList
 var _page_salary_members: ServicePage
-var _salary_role: LineEdit
-## The roles this corporation already pays, offered next to the free-text role field so a typo is
-## not the price of a salary: a misspelled role does not error, it silently creates a second one.
-var _salary_role_known: OptionButton
+## The role a salary is set for: one of the treasury's roles (ServiceTypes.CORP_ROLE_KEYS), the only ones
+## the service takes -- a typed name was refused, or paid nobody (playtest report 2026-12-19).
+var _salary_role: OptionButton
 var _salary_role_amount: LineEdit
 var _salary_member_picker: ServiceTargetPicker
 var _salary_member_amount: LineEdit
@@ -281,19 +280,15 @@ func _build() -> void:
 	_action_button(side4, tr("%%SVC_ACT_LOAD_SALARIES"), func() -> void: _load_salaries())
 
 	var role_salary := _row()
-	_salary_role = _field(tr("%%SVC_PH_ROLE"), 140.0)
-	# Roles are free text BY DESIGN — a corporation names its own ("Deckhand", "Owner", whatever) —
-	# so this is a suggestion next to the field, never a replacement: picking one fills the field,
-	# and typing a name the list does not carry is exactly the case this has to keep working.
-	_salary_role_known = OptionButton.new()
-	_salary_role_known.custom_minimum_size = Vector2(160, 40)
-	ServiceStyle.apply_option(_salary_role_known)
-	_salary_role_known.item_selected.connect(func(_i: int) -> void: _adopt_known_role())
-	adopt_field(_salary_role)
+	_salary_role = OptionButton.new()
+	_salary_role.custom_minimum_size = Vector2(160, 40)
+	ServiceStyle.apply_option(_salary_role)
+	for role: String in ServiceTypes.CORP_ROLE_KEYS:
+		_salary_role.add_item(ServiceTypes.corporation_role_label(role))
+		_salary_role.set_item_metadata(_salary_role.item_count - 1, role)
 	_salary_role_amount = _number_field(tr("%%SVC_PH_AMOUNT"), 140.0)
 	role_salary.add_child(_label(tr("%%SVC_LBL_ROLE"), DIM))
 	role_salary.add_child(_salary_role)
-	role_salary.add_child(_salary_role_known)
 	role_salary.add_child(_salary_role_amount)
 	_action_button(role_salary, tr("%%SVC_ACT_SET_ROLE_SALARY"), func() -> void: _set_role_salary())
 	side4.add_child(role_salary)
@@ -1069,7 +1064,6 @@ func _load_salary_members() -> void:
 	var data: Dictionary = result.get("data", {}) if result.get("data") is Dictionary else {}
 	_apply_salary_list(_salary_roles, data.get("roleDefaults"), ServiceTypes.salary_role_line,
 			tr("%%SVC_MSG_NO_SALARIES"))
-	_fill_known_roles(data.get("roleDefaults"))
 	_apply_salary_list(_salary_members, _page_salary_members.rows(result),
 			ServiceTypes.salary_member_line, tr("%%SVC_MSG_NO_SALARIES"))
 
@@ -1085,45 +1079,13 @@ func _apply_salary_list(list: ItemList, value: Variant, formatter: Callable, emp
 	_fill_list(list, lines, metadata)
 
 
-## Offer the corporation's existing roles next to the free-text field. A corporation's own salary
-## rows are the authority on which role names exist — service-social has no catalogue of them.
-func _fill_known_roles(role_defaults: Variant) -> void:
-	if _salary_role_known == null:
-		return
-	var previous := _salary_role.text.strip_edges() if _salary_role != null else ""
-	_salary_role_known.clear()
-	_salary_role_known.add_item("%%SVC_MSG_ROLES_KNOWN")
-	_salary_role_known.set_item_metadata(0, "")
-	if role_defaults is Array:
-		for entry: Variant in role_defaults:
-			var role := str((entry as Dictionary).get("role", "")) if entry is Dictionary else ""
-			if role == "":
-				continue
-			_salary_role_known.add_item(role)
-			_salary_role_known.set_item_metadata(_salary_role_known.item_count - 1, role)
-	_salary_role_known.select(0)
-	if previous != "":
-		_salary_role.text = previous
-
-
-## A suggestion was picked: it is a NAME the corporation already uses, so it goes in the field like
-## any typed name would, and the field stays editable afterwards.
-func _adopt_known_role() -> void:
-	if _salary_role_known == null or _salary_role_known.selected < 0:
-		return
-	var role := str(_salary_role_known.get_item_metadata(_salary_role_known.selected))
-	if role != "":
-		_salary_role.text = role
-
-
 func _set_role_salary() -> void:
-	if _picked_corp() == "" or _salary_role.text.strip_edges() == "" \
-			or not _salary_role_amount.text.strip_edges().is_valid_int():
+	if _picked_corp() == "" or not _salary_role_amount.text.strip_edges().is_valid_int():
 		_say(tr("%%SVC_MSG_NEED_SALARY_FIELDS"), WARN)
 		return
 	release_fields()
 	var result: Dictionary = await PlayerServices.corporation_salary_set_role(
-			_picked_corp(), _salary_role.text.strip_edges(), int(_salary_role_amount.text))
+			_picked_corp(), str(_salary_role.get_item_metadata(_salary_role.selected)), int(_salary_role_amount.text))
 	if _report(result, tr("%%SVC_MSG_SALARY_ROLE_SET")):
 		_load_salaries()
 
@@ -1170,5 +1132,6 @@ func _payroll() -> void:
 		return
 	release_fields()
 	var result: Dictionary = await PlayerServices.corporation_payroll(_picked_corp())
-	if _report(result, tr("%%SVC_MSG_PAYROLL_DONE")):
+	var data: Variant = result.get("data")
+	if _report(result, ServiceTypes.payroll_summary(data if data is Dictionary else {})):
 		_load_corp()

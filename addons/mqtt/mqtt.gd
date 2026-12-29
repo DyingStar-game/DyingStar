@@ -179,12 +179,29 @@ func _process(delta):
 		receiveintobuffer()
 		while wait_msg():
 			pass
+		if websocket_lost():
+			return
 		if brokerconnectmode == BCM_CONNECTED and pingticksnext0 < Time.get_ticks_msec():
 			pingreq()
 			pingticksnext0 = Time.get_ticks_msec() + pinginterval*1000
 
 	elif brokerconnectmode == BCM_FAILED_CONNECTION:
 		cleanupsockets()
+
+# The broker closed the websocket on an open session: say so, once, so the owner can reconnect. Checked after
+# the last packets were read. With no CONNACK yet the connection failed (mosquitto closes without one when its
+# auth backend times out), later it is a disconnection.
+func websocket_lost() -> bool:
+	if websocket == null or websocket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		return false
+	if brokerconnectmode != BCM_WAITING_CONNACK and brokerconnectmode != BCM_CONNECTED:
+		return false
+	var was_connected = brokerconnectmode == BCM_CONNECTED
+	if verbose_level:
+		print("WebSocket lost with code: %d, reason %s." % [websocket.get_close_code(), websocket.get_close_reason()])
+	brokerconnectmode = BCM_FAILED_CONNECTION
+	emit_signal("broker_disconnected" if was_connected else "broker_connection_failed")
+	return true
 
 func _ready():
 	regexbrokerurl.compile(r'"^(tcp:\/\/|wss:\/\/|ws:\/\/|ssl:\/\/)?([^:\s]+)(:\d+)?$"')
@@ -445,6 +462,7 @@ func wait_msg():
 		else:
 			if verbose_level:
 				print("Bad connection retcode=", retcode) # see https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
+			brokerconnectmode = BCM_FAILED_CONNECTION
 			emit_signal("broker_connection_failed")
 
 	elif op == CP_PUBREC:

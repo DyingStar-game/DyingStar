@@ -35,6 +35,12 @@ func test_a_rock_is_warmed_with_the_shader_the_game_gives_it() -> void:
 		assert_true(Warmup.ROCK_SHADER in shaders, "drawn with rock_vein")
 
 
+func test_the_spawned_scenes_are_there_and_warmed() -> void:
+	for path: String in Warmup.SPAWNED_SCENES:
+		assert_true(ResourceLoader.exists(path), path)
+		assert_true(path in Warmup.wanted(), path)
+
+
 func test_the_layouts_read_ahead_are_among_those_loaded() -> void:
 	for path: String in Warmup.LAYOUTS:
 		assert_true(path in Warmup.wanted(), path)

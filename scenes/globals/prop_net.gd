@@ -456,6 +456,13 @@ static func server_tick(body: Node, state = null) -> void:
 		var data: Dictionary = {"position": pos, "rotation": rot}
 		if resend_parent:
 			data["parent_id"] = parent_id
+		# It moves: said with the pose it moves to, so that a server that stops now finds it falling (PropRest).
+		if body is RigidBody3D and state is PropSync and not (body is Vehicle):
+			var now: int = Time.get_ticks_msec()
+			if not PropRest.is_moving(state.server_motion) or now - state.server_motion_ms >= PropRest.REFRESH_MS:
+				state.server_motion = PropRest.motion_of((body as RigidBody3D).linear_velocity, parent)
+				state.server_motion_ms = now
+				data["motion"] = state.server_motion
 		state.emit_signal("hs_server_prop_update", state.uuid, data, state.type_name, state.has_parent)
 		state.server_last_position = pos
 		state.server_last_rotation = rot
