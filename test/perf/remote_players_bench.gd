@@ -4,7 +4,7 @@ extends Node3D
 ## Run WITH a display:
 ##   godot --path . res://test/perf/remote_players_bench.tscn -- count=30 [move=0] [dist=14] [noanim] [notag]
 ##       [nopuppet] [noshadow] [nophys] [noskel] [noscript] [sharedtag] [torch] [budget] [behind] [sun=0] [trimesh] [origin=3.3e10] [area=0]
-##       [look=<look code>]
+##       [noportrait] [look=<look code>]
 ## The avatars walk in small circles (move=1, default) fed at 30 Hz through net_set_target, like the
 ## network does, so the walk animation, interpolation and footsteps all run. Prints one line
 ## `PROBE count=… frame_ms=… proc_ms=… phys_ms=… rcpu_ms=… rgpu_ms=… draws=… prims=…` and appends it
@@ -59,6 +59,8 @@ func _ready() -> void:
 		else:
 			_flags[a] = true
 	get_window().size = Vector2i(1920, 1080)
+	if _flags.has("noportrait"):  # the nearest heads' hair as their style's shared mesh, not hair by hair
+		SettingsManager.render.set_transient({HairPortrait.OPTION: false})
 	# Raw frame time, not the monitor's refresh: vsync off, no fps cap.
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
@@ -181,6 +183,15 @@ func _ready() -> void:
 	_last_usec = Time.get_ticks_usec()
 
 
+## Whether a near head still waits for its hair drawn hair by hair (HairPortrait: one is built at a time).
+func _hair_awaited() -> bool:
+	for p in _players:
+		var looks := p.puppet.get_node_or_null("HumanAppearance") as HumanAppearance
+		if looks != null and looks.hair_portrait and looks.portrait_mesh() == null and looks.is_processing():
+			return true
+	return false
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	# 30 Hz replicated movement: each avatar walks a 1.5 m circle at ~1 m/s.
@@ -202,7 +213,7 @@ func _process(delta: float) -> void:
 	_last_usec = now
 	if _frame > 10:
 		_warm_max = maxf(_warm_max, frame_ms)  # arrival hitches: bank load, body bakes, first draws
-	if _frame == WARMUP and (HumanMeshCache.busy() or not HumanBuilder.warm()):
+	if _frame == WARMUP and (HumanMeshCache.busy() or _hair_awaited() or not HumanBuilder.warm()):
 		_bake_wait_frames += 1
 		return  # the avatars' bodies are still baking (HumanAppearance): measure the steady state
 	_frame += 1
@@ -224,6 +235,9 @@ func _process(delta: float) -> void:
 			_sum_rgpu / FRAMES, _draws, _prims,
 			int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)), _bake_wait_frames, _warm_max]
 		print(line)
+		print("PROBE hair drawn hair by hair: %d heads" % _players.filter(func(p: Node3D) -> bool:
+				var looks := p.puppet.get_node_or_null("HumanAppearance") as HumanAppearance
+				return looks != null and looks.portrait_mesh() != null).size())
 		var f := FileAccess.open("user://remote_players_bench.txt", FileAccess.READ_WRITE)
 		if f == null:
 			f = FileAccess.open("user://remote_players_bench.txt", FileAccess.WRITE)

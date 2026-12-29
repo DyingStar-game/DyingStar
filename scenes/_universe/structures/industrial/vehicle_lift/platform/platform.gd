@@ -48,6 +48,12 @@ func _ready() -> void:
 		axis_lock_angular_x = false
 		axis_lock_angular_y = false
 		axis_lock_angular_z = false
+		# Where hands may rest on its railing. Its system knows the layout, but was there before it: the platform is a prop of
+		# its own, which the network brings.
+		var system: Node = get_parent()
+		if system != null and "platform_railing_json" in system and has_node(^"Railing") \
+				and not String(system.platform_railing_json).is_empty():
+			VehicleLift.add_handrails(get_node(^"Railing"), system.platform_railing_json)
 	if not Engine.is_editor_hint() and GameOrchestrator.is_server():
 		contact_monitor = true
 		max_contacts_reported = 10

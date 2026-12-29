@@ -392,6 +392,12 @@ var tap_serial: int = 0
 ## Until when (Time.get_ticks_msec) the finger stays on the screen at tap_point: the button is held down
 ## (ScreenPoke). 0: not held. Pushed forward on the owner while it presses, on the others by each "hold:".
 var tap_hold_until_ms: int = 0
+## The last thing this body's hand worked with E, a door's handle or a button (BodyHands): its point in this body's frame, and
+## a counter that changes with each one -- an EVENT, which BodyRigs plays once. Set on every client by the server's word of it.
+var reach_point: Vector3 = Vector3.ZERO
+var reach_serial: int = 0
+## Whether a remote VR player's own hands move this avatar's arms (VrArms): nothing else may.
+var vr_hands_live: bool = false
 
 var spawn_position: Vector3 = Vector3.ZERO
 var spawn_up: Vector3 = Vector3.UP

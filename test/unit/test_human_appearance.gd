@@ -106,6 +106,71 @@ func test_binds_carry_the_mesh_and_the_body_stands_on_the_ground() -> void:
 	assert_eq((head.mesh as ArrayMesh).get_blend_shape_count(), 0, "a plain head carries no blend shape")
 
 
+func test_a_body_baked_before_any_skeleton_does_not_spoil_the_next() -> void:
+	var known: Dictionary = HumanMeshCache._template
+	HumanMeshCache._template = {}
+	HumanMeshCache._template_rests = []
+	HumanMeshCache._bases()  # a bake with no puppet yet
+	HumanMeshCache.set_template(_skeleton(_puppet()))
+	var rests: Array[Transform3D] = HumanMeshCache._bases()
+	var shoulder: int = HumanMorph.shared().bank.bone_names.find("LeftShoulder")
+	assert_eq(rests[shoulder], HumanMeshCache._template["LeftShoulder"], "the skeleton's, once there is one")
+	assert_ne(rests[shoulder], Transform3D.IDENTITY)
+	if not known.is_empty():
+		HumanMeshCache._template = known
+		HumanMeshCache._template_rests = []
+
+
+func test_the_shoes_say_what_the_feet_stand_on() -> void:
+	# Against the mesh as it is drawn: the lowest of the heel and of the forefoot, in the pose at rest.
+	for id: String in ["mh_shoes01", "mh_shoes03", "mh_shoes04_female"]:
+		var look: CharacterAppearance = CharacterAppearance.random(29)
+		var worn: Array = look.garments.filter(
+				func(g: Array) -> bool: return not String(CharacterAppearance.garment_entries()[g[0]]["id"]).contains("shoes"))
+		look.garments = CharacterAppearance.dressed(worn + [[CharacterAppearance.garment_index(id), 0]], "male")
+		var puppet: Node3D = _puppet()
+		var looks: HumanAppearance = puppet.get_node("HumanAppearance")
+		looks.set_appearance_now(look)
+		var skeleton: Skeleton3D = _skeleton(puppet)
+		var soles: Vector3 = skeleton.get_meta(&"soles", Vector3.ZERO)
+		assert_ne(soles, Vector3.ZERO, "%s is under the feet" % id)
+		assert_between(soles.z, 0.05, 0.11, "%s: its tip past the toes' joint (m)" % id)
+		var ankle: Vector3 = skeleton.get_bone_global_rest(skeleton.find_bone("LeftFoot")).origin
+		var toes: Vector3 = skeleton.get_bone_global_rest(skeleton.find_bone("LeftToes")).origin
+		var ahead: Vector3 = (toes - ankle) * Vector3(1.0, 0.0, 1.0)
+		var body: MeshInstance3D = looks.body_mesh()
+		var drawn: Transform3D
+		for i in body.skin.get_bind_count():
+			if body.skin.get_bind_name(i) == &"LeftFoot":
+				drawn = skeleton.get_bone_global_rest(skeleton.find_bone("LeftFoot")) * body.skin.get_bind_pose(i)
+		var under: float = INF  # the shoe's lowest point, over the line it is said to rest on
+		for s in body.mesh.get_surface_count():
+			if not body.mesh.surface_get_name(s).contains("shoes"):
+				continue
+			for v: Vector3 in body.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var at: Vector3 = drawn * v
+				if at.x * ankle.x > 0.0:
+					var along: float = (at - ankle).dot(ahead.normalized()) / ahead.length()
+					under = minf(under, at.y - lerpf(soles.x, soles.y, along))
+		assert_almost_eq(under, 0.0, 0.004, "%s rests on that line" % id)
+
+
+func test_the_thighs_say_what_the_hands_lie_on() -> void:
+	var bare: CharacterAppearance = CharacterAppearance.preset("default_male")
+	bare.garments = []
+	var laps: Array = []
+	for look: CharacterAppearance in [bare, CharacterAppearance.preset("default_male")]:
+		var baked: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+		assert_eq(baked.lap.size(), HumanBuilder.LAP_AT.size())
+		for k in baked.lap.size():
+			assert_between(baked.lap[k].y, 0.06, 0.13, "the thigh's front from the line of its joints (m)")
+			if k > 0:
+				assert_lt(baked.lap[k].y, baked.lap[k - 1].y, "thinner towards the knee")
+		laps.append(baked.lap)
+	for k in HumanBuilder.LAP_AT.size():
+		assert_between(laps[1][k].y - laps[0][k].y, -0.001, 0.03, "the trousers over the skin (m)")
+
+
 func test_height_scales_the_whole_body() -> void:
 	var short: CharacterAppearance = CharacterAppearance.preset("default_male")
 	var tall: CharacterAppearance = short.duplicate_appearance()
@@ -168,6 +233,8 @@ func test_colour_change_keeps_the_mesh() -> void:
 	assert_same(looks.body_mesh().mesh, mesh, "same shape: no new bake, no new mesh")
 	var look: Vector4 = looks.body_mesh().get_instance_shader_parameter(&"skin_look")
 	assert_almost_eq(look.x, b.skin_tone, 1e-6, "the skin tone is a per-avatar value")
+	# (its moles and freckles: elsewhere, and every character saved so far has them somewhere else)
+	assert_almost_eq(look.y, float(b.skin_seed % 997) / 997.0, 1e-6, "its marks are laid out as version 7 of a look laid them")
 
 
 func test_animator_follows_the_new_rests() -> void:
@@ -188,21 +255,41 @@ func test_animator_follows_the_new_rests() -> void:
 	assert_almost_eq(rig._arms[0].length, expected, 1e-6)
 
 
-func test_a_beard_no_zone_wears_adds_no_surface() -> void:
+func test_a_beard_is_a_surface_of_hairs_and_a_stubble_none() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(61)
 	look.macros["gender"] = 0.9
-	look.beard = 4  # the stubble, a shell alone
-	look.beard_length = 1.0
-	look.beard_cut = BeardCut.preset("stubble")
+	look.beard = 1
+	look.beard_cut = BeardCut.preset("full")
 	var worn: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	look.beard_cut = BeardCut.preset("stubble")
+	var stubble: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	look.beard_cut = BeardCut.preset("full")
 	for zone: StringName in BeardCut.ZONES:
 		look.beard_cut.set(zone, 0.0)
 	var bare: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
-	for baked: HumanBuilder.Baked in [worn, bare]:
+	for baked: HumanBuilder.Baked in [worn, stubble, bare]:
 		assert_eq(baked.head_mesh.get_surface_count(), baked.head_surface_assets.size(), "one asset per surface of the head")
 		for s in baked.head_mesh.get_surface_count():
 			assert_gt(baked.head_mesh.surface_get_array_len(s), 0, "no empty surface")
-	assert_lt(bare.head_mesh.get_surface_count(), worn.head_mesh.get_surface_count(), "the bare beard brings none")
+	assert_eq(worn.head_mesh.get_surface_count(), bare.head_mesh.get_surface_count() + 1, "a beard's hairs")
+	assert_eq(stubble.head_mesh.get_surface_count(), bare.head_mesh.get_surface_count(), "a stubble is the skin's shade")
+
+
+func test_the_skin_is_shaded_where_the_beard_grows() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(61)
+	look.macros["gender"] = 0.9
+	look.beard = 1
+	look.beard_cut = BeardCut.preset("goatee")
+	var looks: HumanAppearance = _puppet().get_node("HumanAppearance")
+	looks.set_appearance_now(look)
+	var zones: Vector4 = looks.head_mesh().get_instance_shader_parameter(&"beard_zones")
+	assert_gt(zones.y, 0.5, "the chin")
+	assert_eq(zones.z, 0.0, "not the cheeks")
+	assert_gt((looks.head_mesh().get_instance_shader_parameter(&"beard_look") as Vector4).z, 0.0, "in its shadow")
+	look.beard = 0
+	looks.set_appearance_now(look)
+	assert_eq(looks.head_mesh().get_instance_shader_parameter(&"beard_zones"), Vector4.ZERO, "shaven: none")
+	assert_eq(looks.head_mesh().get_instance_shader_parameter(&"beard_look"), Vector4.ZERO)
 
 
 func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
@@ -228,6 +315,7 @@ func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
 	assert_eq(baked.hair_asset.style, &"strands")
 	assert_same(baked.hair_mesh, HairStrands.mesh_of(baked.hair_asset), "one mesh per cut")
 	var other: CharacterAppearance = CharacterAppearance.random(62)
+	other.macros["gender"] = look.macros["gender"]  # a woman's hairline is round, a man's is not
 	other.hair = 2
 	other.cut = other.style_cut(2)
 	assert_same(HumanMeshCache.build_now(other, false).hair_mesh, baked.hair_mesh, "another head, the same cut: the same hair mesh")
@@ -276,9 +364,9 @@ func test_a_shaven_beard_shows_on_dark_haired_men_only() -> void:
 	look.hair_eumelanin = 0.1
 	assert_lt(HumanAppearance.stubble_of(look), 0.3 * dark, "a blond beard hardly shows")
 	look.hair_eumelanin = 1.0
-	look.hair_grey = 1.0
+	look.beard_grey = 1.0
 	assert_almost_eq(HumanAppearance.stubble_of(look), 0.0, 0.05, "nor a white one")
-	look.hair_grey = 0.0
+	look.beard_grey = 0.0
 	look.skin_tone = 0.9
 	assert_lt(HumanAppearance.stubble_of(look), 0.6 * dark, "less on a dark skin")
 	look.skin_tone = 0.15

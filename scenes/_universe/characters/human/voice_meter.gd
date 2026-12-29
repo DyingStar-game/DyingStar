@@ -1,15 +1,17 @@
 class_name VoiceMeter
 extends RefCounted
 
-## How loud a voice is right now, 0..1 -- what moves a talking face's mouth (FaceLife).
+## How loud a voice is right now, 0..1, and how it sounds (its level per band of frequencies) -- what moves a talking
+## face's mouth (FaceLife, MouthSpeech).
 ##
 ## The voice chat gives no level per speaker: a remote voice goes from LiveKit's native reader straight
 ## into its speaker's AudioStreamGenerator. So a speaker that a live face listens to is given an audio bus
-## of its own, sent to the bus it played on, and the bus' peak is read. Buses are made on demand and
-## removed when the face stops listening or the speaker is gone; at most MAX_BUSES at once (the faces
-## close enough to be live are few).
+## of its own, sent to the bus it played on, and the bus' peak is read, with a spectrum analyser on it. Buses are
+## made on demand and removed when the face stops listening or the speaker is gone; at most MAX_BUSES at once (the
+## faces close enough to be live are few).
 ##
-## Our own voice never plays here: livekit.gd writes the microphone's level to own_level while it sends.
+## Our own voice never plays here: livekit.gd writes the microphone's level to own_level while it sends, and its sound is
+## read on the bus the microphone is captured on.
 
 ## Buses a meter may add to the layout at once.
 const MAX_BUSES: int = 8
@@ -17,6 +19,12 @@ const MAX_BUSES: int = 8
 const SILENCE_DB: float = -48.0
 const FULL_DB: float = -18.0
 const BUS_PREFIX: String = "VoiceMeter"
+## Where the bands of a voice are cut (Hz). Up to 450: its hum and the close vowels. To 1100: an open vowel. To 3500: what
+## tells an "ee" from an "oo". Above: the hisses.
+const BAND_EDGES: Array[float] = [100.0, 250.0, 450.0, 700.0, 1100.0, 1700.0, 2500.0, 3500.0, 5000.0, 8000.0]
+const BAND_COUNT: int = 9
+## The bus livekit.gd captures the microphone on.
+const OWN_BUS: StringName = &"Record"
 
 ## Level of the local microphone while it sends (0..1, raw peak), 0 otherwise.
 static var own_level: float = 0.0
@@ -37,6 +45,42 @@ static func level(speaker: Node) -> float:
 		return 0.0
 	var peak: float = maxf(AudioServer.get_bus_peak_volume_left_db(bus, 0), AudioServer.get_bus_peak_volume_right_db(bus, 0))
 	return level_of_db(peak)
+
+
+## The level (dB) of each band (BAND_EDGES) of what [param speaker] plays now; empty while it is not metered (level).
+static func bands(speaker: Node) -> PackedFloat32Array:
+	if not is_instance_valid(speaker):
+		return PackedFloat32Array()
+	var entry: Array = _metered.get(speaker.get_instance_id(), [])
+	return _bands_on(StringName(entry[0])) if not entry.is_empty() else PackedFloat32Array()
+
+
+## The same of our own microphone; empty when there is none.
+static func own_bands() -> PackedFloat32Array:
+	return _bands_on(OWN_BUS)
+
+
+static func _bands_on(bus_name: StringName) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var bus: int = AudioServer.get_bus_index(bus_name)
+	if bus == -1:
+		return out
+	var found: AudioEffectSpectrumAnalyzerInstance = null
+	for k in AudioServer.get_bus_effect_count(bus):
+		found = AudioServer.get_bus_effect_instance(bus, k) as AudioEffectSpectrumAnalyzerInstance
+		if found != null:
+			break
+	if found == null:
+		var analyser := AudioEffectSpectrumAnalyzer.new()
+		analyser.fft_size = AudioEffectSpectrumAnalyzer.FFT_SIZE_1024
+		analyser.buffer_length = 0.1
+		AudioServer.add_bus_effect(bus, analyser)
+		return out  # (it has heard nothing yet)
+	for k in BAND_COUNT:
+		var heard: Vector2 = found.get_magnitude_for_frequency_range(BAND_EDGES[k], BAND_EDGES[k + 1],
+				AudioEffectSpectrumAnalyzerInstance.MAGNITUDE_AVERAGE)
+		out.append(linear_to_db(maxf(maxf(heard.x, heard.y), 1e-6)))
+	return out
 
 
 ## The 0..1 level of a peak in dB.

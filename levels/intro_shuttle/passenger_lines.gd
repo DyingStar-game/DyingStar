@@ -1,6 +1,7 @@
 extends Node3D
 ## What the other refugees say as the player passes: a line over the head of the nearest passenger within
-## HEAR_M, fading in and out. Each line is said once: the next one never said goes to the next passenger the
+## HEAR_M, fading in and out, that their lips spell out (FaceLife.say): the others turn to them (PassengerGaze).
+## Each line is said once: the next one never said goes to the next passenger the
 ## player comes near, who says it while the player stays and is silent once they have moved on; when every
 ## line has been said, the cabin falls quiet.
 ## How the player learns, without a word of the crew, what this shuttle is: refugees from the Icare system,
@@ -52,6 +53,9 @@ func _process(delta: float) -> void:
 		var bubble: Label3D = _bubbles[passenger]
 		var head: float = SEATED_HEAD_M if passenger.has_meta(CabinScript.META_SEAT_Z) else STANDING_HEAD_M
 		bubble.position = passenger.position + Vector3(0.0, head, 0.0)
+		var face := passenger.get_node_or_null(^"Puppet/FaceLife") as FaceLife
+		if passenger == speaking and bubble.modulate.a <= 0.0 and face != null:
+			face.say(tr(bubble.text))  # as it shows, and again for one only passed by before
 		bubble.modulate.a = move_toward(bubble.modulate.a, 1.0 if passenger == speaking else 0.0, FADE_RATE * delta)
 		bubble.outline_modulate.a = bubble.modulate.a
 		if bubble.modulate.a >= 1.0:

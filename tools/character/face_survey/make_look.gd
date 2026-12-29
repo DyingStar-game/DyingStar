@@ -33,8 +33,7 @@ func _ready() -> void:
 	for k: String in spec.get("cut", {}):
 		a.cut.set(k, spec["cut"][k])
 	# The beard likewise: the chosen style's settings at fields.beard_length kept, then "beard_cut".
-	a.beard_cut = a.beard_style_cut(a.beard, a.beard_length)
-	a.beard_length = 1.0
+	a.beard_cut = a.beard_style_cut(a.beard, float((spec.get("fields", {}) as Dictionary).get("beard_length", 1.0)))
 	for k: String in spec.get("beard_cut", {}):
 		a.beard_cut.set(k, spec["beard_cut"][k])
 	for k: String in spec.get("sliders", {}):

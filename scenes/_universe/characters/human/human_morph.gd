@@ -38,7 +38,7 @@ static func set_shared(morph: HumanMorph) -> void:
 ## thread: C# objects are made there (one made on a worker crashed the engine at exit).
 static func native_instance() -> Object:
 	var script: Script = NativeScript.load_usable(NATIVE_PATH,
-			["Configure", "Morph", "WithTarget", "Fit", "Surface", "SurfacePicked", "VisibleTriangles"])
+			["Configure", "Morph", "WithTarget", "Fit", "FitTurned", "Surface", "SurfacePicked", "VisibleTriangles"])
 	return script.new() if script != null else null
 
 
@@ -76,6 +76,13 @@ func fit(body: PackedVector3Array, asset: HumanAssetData) -> PackedVector3Array:
 	if _native != null:
 		return _native.call("Fit", body, asset.refs, asset.weights, asset.offsets, asset.scale_pairs, asset.scale_ref)
 	return fit_gd(body, asset.refs, asset.weights, asset.offsets, asset.scale_pairs, asset.scale_ref)
+
+
+## [positions, tangents] of the eyelashes on a face that moved from [param body] to [param moved] (see fit_turned_gd).
+func fit_turned(body: PackedVector3Array, moved: PackedVector3Array, asset: HumanAssetData, eyes: PackedVector3Array) -> Array:
+	if _native != null:
+		return _native.call("FitTurned", body, moved, asset.refs, asset.weights, asset.offsets, asset.tangent, eyes[0], eyes[1])
+	return fit_turned_gd(body, moved, asset.refs, asset.weights, asset.offsets, asset.tangent, eyes)
 
 
 ## [positions, normals, tangents] of a render surface over source points (see surface_gd).
@@ -167,6 +174,35 @@ func fit_gd(body: PackedVector3Array, refs: PackedInt32Array, weights: PackedFlo
 		out[i] = body[refs[r]] * weights[r] + body[refs[r + 1]] * weights[r + 1] + body[refs[r + 2]] * weights[r + 2] \
 				+ offsets[i] * size
 	return out
+
+
+## The eyelashes on a face that moved: each vertex rides the skin its lash grows from, turned about the eyeball ([param
+## eyes]: the left's centre, then the right's) by the angle that skin went round it. Only carried along, the lashes of a
+## shut eye stood straight up.
+func fit_turned_gd(body: PackedVector3Array, moved: PackedVector3Array, refs: PackedInt32Array, weights: PackedFloat32Array,
+		offsets: PackedVector3Array, tangents: PackedFloat32Array, eyes: PackedVector3Array) -> Array:
+	var positions := PackedVector3Array()
+	positions.resize(offsets.size())
+	var turned: PackedFloat32Array = tangents.duplicate()
+	for i in offsets.size():
+		var r: int = i * 3
+		var at: Vector3 = body[refs[r]] * weights[r] + body[refs[r + 1]] * weights[r + 1] + body[refs[r + 2]] * weights[r + 2]
+		var to: Vector3 = moved[refs[r]] * weights[r] + moved[refs[r + 1]] * weights[r + 1] + moved[refs[r + 2]] * weights[r + 2]
+		var eye: Vector3 = eyes[0] if at.x > 0.0 else eyes[1]
+		var a: Vector3 = (at - eye).normalized()
+		var b: Vector3 = (to - eye).normalized()
+		var axis: Vector3 = a.cross(b)
+		var sine: float = axis.length()
+		if sine < 1e-6:
+			positions[i] = to + offsets[i]
+			continue
+		var turn := Basis(axis / sine, atan2(sine, a.dot(b)))
+		positions[i] = to + turn * offsets[i]
+		var along: Vector3 = turn * Vector3(tangents[i * 4], tangents[i * 4 + 1], tangents[i * 4 + 2])
+		turned[i * 4] = along.x
+		turned[i * 4 + 1] = along.y
+		turned[i * 4 + 2] = along.z
+	return [positions, turned]
 
 
 ## Positions (points[map[i]] + shift), normals and tangents of a render surface. Normals are area-weighted

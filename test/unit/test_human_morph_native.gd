@@ -50,6 +50,38 @@ func test_fit_matches() -> void:
 				asset.scale_pairs, asset.scale_ref), "fit %s" % asset.id)
 
 
+func test_the_lashes_turn_alike_and_with_the_lids() -> void:
+	var asset: HumanAssetData = null
+	for each: HumanAssetData in _gd.bank.assets:
+		if each.kind == &"eyelashes":
+			asset = each
+	var body: PackedVector3Array = _gd.bank.base
+	var shut: PackedVector3Array = _gd.with_target_gd(body, _gd.bank.target_names.find("FACS_Eyes_Closed_Left"), 1.0)
+	var eyes := PackedVector3Array([Vector3(0.0335, 1.6346, 0.0474), Vector3(-0.0335, 1.6346, 0.0474)])
+	var native: Array = _native.fit_turned(body, shut, asset, eyes)
+	var here: Array = _gd.fit_turned_gd(body, shut, asset.refs, asset.weights, asset.offsets, asset.tangent, eyes)
+	_same_points(native[0], here[0], "turned lashes")
+	for k in range(0, asset.tangent.size(), 37):
+		assert_almost_eq((native[1] as PackedFloat32Array)[k], (here[1] as PackedFloat32Array)[k], 1e-4)
+	# An upper lash stands up over an open eye, by its root's height; shut, it no longer does. (10 vertices a lash; the first
+	# 48 strips are the shade along the lids.)
+	var open: PackedVector3Array = _gd.fit_gd(body, asset.refs, asset.weights, asset.offsets, asset.scale_pairs, asset.scale_ref)
+	var up_open := 0.0
+	var up_shut := 0.0
+	var lashes: int = 0
+	for root in range(480, open.size() - 9, 10):
+		var carried: Vector3 = here[0][root] - open[root]
+		if carried.y < -0.004 and open[root + 8].y > open[root].y + 0.001:
+			lashes += 1
+			up_open += open[root + 8].y - open[root].y
+			up_shut += (here[0][root + 8] as Vector3).y - (here[0][root] as Vector3).y
+			assert_almost_eq((here[0][root + 8] as Vector3).distance_to(here[0][root]), open[root + 8].distance_to(open[root]), 1e-4,
+					"a lash keeps its length")
+	assert_gt(lashes, 60, "one eye's upper lashes")
+	assert_gt(up_open / lashes, 0.0015, "open, their tips are over their roots")
+	assert_lt(up_shut / lashes, -0.0005, "shut, under them")
+
+
 func test_surface_and_visible_triangles_match() -> void:
 	var order: HumanBuilder.Order = _order(3)
 	var bank: HumanBank = _native.bank
@@ -73,6 +105,46 @@ func test_surface_and_visible_triangles_match() -> void:
 			hidden[v] = 1
 	assert_eq(_native.visible_triangles(index, bank.body_vertex, hidden),
 			_gd.visible_triangles_gd(index, bank.body_vertex, hidden), "same visible triangles")
+
+
+# Was (2026-11-16 to 2026-12-28): Godot's binormal goes up a map, the skin's went down it: its wrinkles and lids were lit upside down.
+func test_a_relief_is_lit_the_right_way_up() -> void:
+	var bank: HumanBank = _native.bank
+	var seen: Dictionary = {}
+	for who in 12:
+		var order: HumanBuilder.Order = _order(who)
+		var body: PackedVector3Array = _native.morph(order.targets, order.weights)
+		if who == 0:
+			var skin: Array = _native.surface(body, bank.body_vertex, HumanBuilder._body_index, bank.body_tangent, Vector3.ZERO)
+			assert_gt(_share_up(skin, bank.body_uv, HumanBuilder._body_index), 0.98, "the skin's")
+		for asset: HumanAssetData in order.assets:
+			if asset.normal == null or seen.has(asset.id):
+				continue
+			seen[asset.id] = true
+			var cloth: Array = _native.surface(_native.fit(body, asset), asset.vertex, asset.index, asset.tangent, Vector3.ZERO)
+			assert_gt(_share_up(cloth, asset.uv, asset.index), 0.95, "%s %s" % [asset.kind, asset.id])
+	assert_gt(seen.size(), 3, "what they wear is looked at too")
+
+
+## How much of a surface has its binormal going up its map, against v, 0..1.
+func _share_up(surface: Array, uv: PackedVector2Array, index: PackedInt32Array) -> float:
+	var up: float = 0.0
+	var all: float = 0.0
+	for k in range(0, index.size() - 2, 3):
+		var i: int = index[k]
+		var d1: Vector2 = uv[index[k + 1]] - uv[i]
+		var d2: Vector2 = uv[index[k + 2]] - uv[i]
+		var turned: float = d1.cross(d2)
+		if absf(turned) < 1e-10:
+			continue
+		var e1: Vector3 = surface[0][index[k + 1]] - surface[0][i]
+		var e2: Vector3 = surface[0][index[k + 2]] - surface[0][i]
+		var along: Vector3 = (surface[1][i] as Vector3).cross(Vector3(surface[2][i * 4], surface[2][i * 4 + 1], surface[2][i * 4 + 2]))
+		var size: float = e1.cross(e2).length()
+		all += size
+		if (e2 * d1.x - e1 * d2.x).dot(along * surface[2][i * 4 + 3]) * turned < 0.0:
+			up += size
+	return up / maxf(all, 1e-9)
 
 
 func test_face_unit_and_picked_surface_match() -> void:

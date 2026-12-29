@@ -2,9 +2,11 @@
 """The skin's detail maps, generated from the Vitruvian body's own geometry (nothing photographed).
 
     python3 tools/character/skin_detail/make_skin_detail.py build/character/human_bank.npz . [build/character/hair_head.npz]
+    python3 tools/character/skin_detail/make_skin_detail.py --beard build/character/hair_head.npz .   (the beard's map alone)
+    python3 tools/character/skin_detail/make_skin_detail.py --smile build/character/human_bank.npz .   (the smile's alone)
 
 For each skin zone (face, torso, arms, legs) the neutral body is rasterised into the zone's UV square: every
-texel learns where it is on the body (a position map). Anatomical regions and wrinkle lines are then drawn as
+texel learns where it is on the body (a position map). Anatomical regions and a smile's folds are then drawn as
 functions of that position, so they land where they belong whatever the UV layout.
 
 Writes assets/_universe/characters/human/skin/:
@@ -12,38 +14,58 @@ Writes assets/_universe/characters/human/skin/:
   skin_detail_<zone>_regions.webp  RGBA, where each skin detail of human_skin.gdshader may show:
         R = redness (cheeks, nose, chin, ears; knuckles, elbows, knees)
         G = freckles (nose bridge and cheeks first, then forehead; shoulders, upper back, forearms)
-        B = shadows under the eyes
-        A = marks allowed (freckles, moles): not on the lips, the eyelids' rims, inside the nostrils
-  skin_detail_face_wrinkles.webp   the expression lines: forehead, frown lines, crow's feet, under the eyes,
-        nasolabial folds, marionette lines, neck. RG = a tangent-space normal's x and y (OpenGL convention, as
-        convert_textures.py makes them), B = how deep the crease is there (1 = smooth skin, 0 = the deepest):
-        human_skin.gdshader adds the relief and shades the creases with the person's wrinkles. A = 0 on the
-        forehead and between the brows, 1 elsewhere: the lines a woman's face shows less of (the shader's
-        brow_lines_female). Not imported as a normal map (that keeps two channels): VRAM compressed, high quality.
-  skin_detail_face_smile.webp      RGBA, tangent-space slopes (0.5 = flat) of what a smile does to the skin:
-        RG = its folds (the nasolabial folds deepened, a cheek bulging over them, crow's feet), BA = dimples.
+        B = the eyelids: up to 0.5 their thin skin, above it their moist rims, inside the lashes (the face's only)
+        A = 1 where marks are allowed (freckles, moles), 0.5 where none are (round the lips, the eyelids' rims, inside the
+            nostrils, behind the head where they would not be round), and from there down to 0 the lips
+  skin_detail_face_smile.webp      RGBA, what a smile does to the skin: RG = its dimples (tangent-space slopes, 0.5 = flat),
+        B = nothing, A = how much light its folds beside the mouth leave on it (1 = all).
         human_skin.gdshader adds them as the face smiles (FaceLife), the dimples by the person's own amount.
-  skin_detail_face_stubble.webp    grey, where a man's beard grows (1 = where it is thickest: moustache and chin,
-        less on the cheeks and the neck), from the head's beard zones (hair_head.npz, groom.py's; written only
-        when it is given): human_skin.gdshader darkens a shaven man's skin there.
+  skin_detail_face_beard.webp      RGBA, how much of each zone of a man's beard grows there (moustache, chin, cheeks,
+        neck), from the head's (hair_head.npz beard_map, beard_zones.py's; written only when it is given):
+        human_skin.gdshader shades the skin under a beard, and a shaven man's, by it.
+  (A face's lines: make_face_lines.py. Its pores: bake_face_pores.py.)
   skin_detail.txt                  credit (the prefix covers every skin_detail_* file).
 """
 import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy.interpolate import CubicSpline
+from scipy.ndimage import gaussian_filter
+from scipy.spatial import cKDTree
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "flame"))
+from transfer_flame import read_targets  # noqa: E402
 
 OUT_REL = "assets/_universe/characters/human/skin"
 SIZES = {"Face": 2048, "Torso": 1024, "Arms": 1024, "Legs": 1024}
 CREDIT = "Discord - ddurieux - 456525763215228948\n"
-WRINKLE_SLOPE_P99 = 0.55
-SMILE_FOLD_SLOPE = 0.7  # steepest slope of a smile's folds (tangent space)
-DIMPLE_SLOPE = 0.8
-STUBBLE_SIZE = 512
-# How thick the beard is in each of its zones (BeardCut.ZONES: moustache, chin, cheeks, neck), over its thickest.
-STUBBLE_ZONES = (1.0, 1.0, 0.8, 0.6)
-STUBBLE_BLUR = 5  # texels: the beard's edge is no line
+# The fold beside the mouth, from the nose's wing down, on the base body's left half (x, y in mm): the median of where
+# FFHQ-Wrinkle's tracers put it on 383 smiling faces, level by level; and where a dimple is.
+FOLD = ((20.4, 1601.9), (21.3, 1599.2), (23.5, 1594.1), (27.1, 1588.5), (30.6, 1583.4), (33.4, 1578.8), (34.7, 1574.6),
+        (36.0, 1570.3), (35.9, 1566.3), (35.3, 1562.7), (34.8, 1558.7), (34.8, 1554.4), (34.1, 1550.1))
+DIMPLE = (39.5, 1557.5)
+# How far the fold's shade goes on either side of it, where 1/e of it is left (mm): towards the lips, and into the cheek (the light across
+# it on 360 photos of women and men of 18 to 27, at rest and smiling: ../face_survey/fold_measure.py).
+FOLD_WIDTH = (3.2, 4.2)
+# The skin of a smile is not where it is at rest: the keys of the bank that take it there (real_heads/smile_keys.py), and how much of each.
+SMILE_KEYS = {"Smile_Real_Shut_Left": 0.23, "Smile_Real_Teeth_Left": 0.23}
+# The lips' outline on the face's UV square, from a corner to the middle: where photos have it (MediaPipe's landmarks on our
+# face, tools/character/complexion/face_layout.py); and how far past it their colour still is (units of the square).
+UPPER_LIP = ((0.3854, 0.6307), (0.4040, 0.6121), (0.4206, 0.6017), (0.4411, 0.5904), (0.4684, 0.5865), (0.5000, 0.5969))
+LOWER_LIP = ((0.3854, 0.6307), (0.4048, 0.6513), (0.4216, 0.6626), (0.4420, 0.6738), (0.4708, 0.6798), (0.5000, 0.6820))
+PAST_LIPS = 0.0014
+# The lashes' two rows on the same square, from the eye's outer corner to the inner: the lids' moist rims lie between them, and
+# are all there within RIM_SOFT.
+UPPER_LASHES = ((0.318, 0.3630), (0.360, 0.3635), (0.390, 0.3625), (0.405, 0.3635), (0.420, 0.3670), (0.430, 0.3725))
+LOWER_LASHES = ((0.318, 0.3770), (0.330, 0.3820), (0.350, 0.3850), (0.370, 0.3850), (0.390, 0.3840), (0.410, 0.3820), (0.420, 0.3795),
+                (0.430, 0.3735))
+RIM_SOFT = 0.0018
+DIMPLE_SLOPE = 0.42
+# How many times longer than wide the skin is on its square where marks begin to be fewer, and where there are none: the back of
+# the head is laid out four times narrower than it is, and a mole there was a dash two centimetres long.
+ROUND_ENOUGH, TOO_LONG = 2.2, 3.0
 
 
 def smoothstep(a, b, x):
@@ -110,15 +132,6 @@ def dilate(image, seen, passes=8):
     return image
 
 
-def normal_from_height(height, slope_p99):
-    du = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
-    dv = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5
-    scale = slope_p99 / max(float(np.percentile(np.hypot(du, dv), 99.5)), 1e-9)
-    n = np.stack([-du * scale, dv * scale, np.ones_like(height)], axis=-1)
-    n /= np.linalg.norm(n, axis=-1, keepdims=True)
-    return n * 0.5 + 0.5
-
-
 class Landmarks:
     """Points of the neutral face, measured on the mesh."""
 
@@ -140,6 +153,9 @@ class Landmarks:
         self.eye_outer = front[np.argmax(front[:, 0])]
         self.eye_inner = front[np.argmin(front[:, 0])]
         self.eye_half_height = float(np.ptp(front[:, 1])) * 0.5
+        # The ball of the eye: the sphere its white lies on.
+        fit = np.linalg.lstsq(np.c_[2.0 * sclera, np.ones(len(sclera))], (sclera ** 2).sum(1), rcond=None)[0]
+        self.ball, self.ball_radius = fit[:3], float(np.sqrt(fit[3] + (fit[:3] ** 2).sum()))
         face = zone_points("Face")
         mid = face[np.abs(face[:, 0]) < 0.003]
         self.nose_tip = mid[np.argmax(mid[:, 2])]
@@ -161,8 +177,57 @@ class Landmarks:
               f"lips {len(lips)} pts, top {self.top:.3f}")
 
 
-def face_regions(p, lm):
-    """R redness, G freckles, B under-eye shadow, A marks allowed -- for points p of the face zone."""
+def rims(size):
+    """How much of the lids' moist rims each texel of the face is, 0..1: what lies between the two rows of lashes."""
+    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
+    u = np.minimum(u, 1.0 - u)
+    over, under = (np.interp(u, *zip(*line)) for line in (UPPER_LASHES, LOWER_LASHES))
+    ends = smoothstep(UPPER_LASHES[0][0], UPPER_LASHES[0][0] + RIM_SOFT, u) * smoothstep(
+        UPPER_LASHES[-1][0], UPPER_LASHES[-1][0] - RIM_SOFT, u)
+    return ends * smoothstep(over, over + RIM_SOFT, v) * smoothstep(under, under - RIM_SOFT, v)
+
+
+def lips(size):
+    """How much of a lip each texel of the face is, 0..1: the outline bent smoothly through its points, its edge soft."""
+    fine = 4
+    sides = []
+    for half in (UPPER_LIP, LOWER_LIP):
+        points = np.array(half + tuple((1.0 - u, v) for u, v in half[-2::-1]))
+        t = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+        spline = CubicSpline(t, points)
+        curve = spline(np.linspace(0.0, t[-1], 400))
+        away = spline(np.linspace(0.0, t[-1], 400), 1)
+        away = np.stack([away[:, 1], -away[:, 0]], -1) / np.linalg.norm(away, axis=1, keepdims=True)
+        sides.append(curve + away * PAST_LIPS * (1.0 if half is UPPER_LIP else -1.0))
+    drawn = Image.new("L", (size * fine // 2, size * fine // 2))
+    ring = np.concatenate([sides[0], sides[1][::-1]]) * (size * fine // 2)
+    ImageDraw.Draw(drawn).polygon([tuple(p) for p in ring], fill=255)
+    soft = gaussian_filter(np.asarray(drawn.resize((size, size), Image.BOX), dtype=np.float32) / 255.0, 1.4 * size / 2048.0)
+    return np.clip(soft, 0.0, 1.0)
+
+
+def stretch(pos, uv, tris):
+    """How many times longer than wide a round spot of the UV square is on the skin, at each vertex."""
+    e1, e2 = pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]]
+    u1, u2 = uv[tris[:, 1]] - uv[tris[:, 0]], uv[tris[:, 2]] - uv[tris[:, 0]]
+    det = u1[:, 0] * u2[:, 1] - u2[:, 0] * u1[:, 1]
+    det = np.where(np.abs(det) < 1e-14, 1e-14, det)[:, None]
+    du = (e1 * u2[:, 1:2] - e2 * u1[:, 1:2]) / det
+    dv = (e2 * u1[:, 0:1] - e1 * u2[:, 0:1]) / det
+    a, b, c = (du * du).sum(1), (du * dv).sum(1), (dv * dv).sum(1)
+    middle, apart = (a + c) * 0.5, np.sqrt(((a - c) * 0.5) ** 2 + b * b)
+    longer = np.sqrt((middle + apart) / np.maximum(middle - apart, 1e-12))
+    area = np.linalg.norm(np.cross(e1, e2), axis=1)
+    total, weight = np.zeros(len(pos)), np.zeros(len(pos))
+    for corner in range(3):
+        np.add.at(total, tris[:, corner], np.minimum(longer, 10.0) * area)
+        np.add.at(weight, tris[:, corner], area)
+    return total / np.maximum(weight, 1e-12)
+
+
+def face_regions(p, lm, longer):
+    """R redness, G freckles, B eyelids, A marks allowed and lips -- for points p of the face zone, the skin [longer] there
+    than wide on its square (stretch)."""
     q = p.copy()
     q[..., 0] = np.abs(q[..., 0])  # symmetric
     front = smoothstep(0.0, 0.035, q[..., 2])
@@ -178,15 +243,17 @@ def face_regions(p, lm):
                 + blob(q, (0.0, lm.nose_tip[1] + 0.008, lm.nose_tip[2]), (0.01, 0.01, 0.03)) * 0.7
                 + smoothstep(lm.brow_y + 0.01, lm.brow_y + 0.03, q[..., 1]) * smoothstep(lm.top - 0.01, lm.top - 0.04, q[..., 1]) * 0.35
                 ) * front
-    under = blob(q, (lm.eye[0] - 0.002, lm.eye[1] - lm.eye_half_height - 0.006, lm.eye[2] - 0.004), (0.014, 0.006, 0.03))
-    under += blob(q, (lm.eye_inner[0] + 0.002, lm.eye_inner[1] - 0.004, lm.eye_inner[2]), (0.006, 0.006, 0.03)) * 0.8
+    # The lids, by how far from the eyeball the skin is, and their rims, between the two rows of lashes.
+    off = np.linalg.norm(q - lm.ball, axis=-1) - lm.ball_radius
+    lids = smoothstep(0.0095, 0.0045, off) * 0.5 + rims(p.shape[0]) * 0.5
     # Not on the lips, the lids' rims, inside the nostrils.
     lip = ((q[..., 0] / lm.lips_half[0]) ** 2 + ((q[..., 1] - lm.mouth_y) / lm.lips_half[1]) ** 2 < 1.0) & (q[..., 2] > 0.05)
     eye_d = np.hypot((q[..., 0] - lm.eye[0]) / 0.017, (q[..., 1] - lm.eye[1]) / (lm.eye_half_height + 0.003))
     lid = (eye_d < 1.0) & (q[..., 2] > lm.eye[2] - 0.02)
     nostril = (np.hypot(q[..., 0] - lm.nose_wing[0] * 0.55, q[..., 1] - (lm.nose_wing[1] - 0.004)) < 0.006) & (q[..., 2] > 0.06)
-    marks = 1.0 - (lip | lid | nostril).astype(np.float32)
-    return np.stack([np.clip(red, 0, 1), np.clip(freckles, 0, 1), np.clip(under, 0, 1), marks], -1)
+    round_there = smoothstep(TOO_LONG, ROUND_ENOUGH, longer)
+    marks = (0.5 + 0.5 * round_there * ~(lip | lid | nostril)) * (1.0 - lips(p.shape[0]))
+    return np.stack([np.clip(red, 0, 1), np.clip(freckles, 0, 1), lids, marks], -1)
 
 
 def body_regions(p, zone):
@@ -205,182 +272,118 @@ def body_regions(p, zone):
     return np.stack([knees, np.full(knees.shape, 0.2), np.zeros_like(knees), np.ones_like(knees)], -1)
 
 
-def waver(t, rng, low, high, count=3):
-    """An irregular wave of t (m), -1..1: a few sines of random frequency (rad/m, low..high) and phase."""
-    out = np.zeros_like(t)
-    for f in rng.uniform(low, high, count):
-        out += np.sin(t * f + rng.uniform(0.0, 2.0 * np.pi))
-    return out / count
+def at_rest(bank, line):
+    """Where on the left half of the face at rest the skin is that a smile brings under a line (x, y in mm)."""
+    rest = bank["base"].astype(np.float64)
+    moved = rest.copy()
+    for name, ids, delta, scale in read_targets(bank):
+        if name in SMILE_KEYS:
+            moved[ids] += delta * scale * SMILE_KEYS[name]
+    zone = [str(z) for z in bank["zone_names"]].index("Face")
+    skin = np.unique(bank["body_vertex"][bank["zone_vertex_ptr"][zone]:bank["zone_vertex_ptr"][zone + 1]])
+    skin = skin[(rest[skin, 0] > 0.0) & (rest[skin, 2] > 0.03)]
+    away, near = cKDTree(moved[skin, :2] * 1000.0).query(line, k=6)
+    share = 1.0 / np.maximum(away, 0.01) ** 2
+    share /= share.sum(1, keepdims=True)
+    return line - (((moved - rest)[skin[near], :2] * 1000.0) * share[..., None]).sum(1)
 
 
-def strokes(t, rng, present):
-    """Where a line shows along its length t (m), 0..1: it comes and goes, `present` of it there (0..1)."""
-    return smoothstep(-0.2, 0.2, waver(t, rng, 30.0, 110.0) + (present - 0.5) * 1.4)
-
-
-def wrinkles(p, lm, rng):
-    """Height map (0 = smooth, negative = a crease, -1 the deepest) of the expression lines, at points p of the face,
-    and where the forehead's and the frown's are (1 there, 0 elsewhere).
-
-    No line is clean: each wavers, comes and goes along its length and has its own depth, and the two sides of the
-    face differ -- parallel even lines read as drawn on the skin."""
-    q = p.copy()
-    q[..., 0] = np.abs(q[..., 0])
-    sx = p[..., 0]  # signed: what must not mirror
-    x, y, z = q[..., 0], q[..., 1], q[..., 2]
-    side = np.sign(sx)
-    h = np.zeros(x.shape)
-    front = smoothstep(0.02, 0.045, z)
-    # Forehead: horizontal lines across it, each its own -- wavering, broken, fading at the temples. Shallow and a
-    # millimetre and a half wide: deeper and finer, five of them read as a waffle pressed on the skin.
-    fade = smoothstep(0.058, 0.03, x) * front
-    for k in range(5):
-        level = lm.brow_y + 0.015 + k * 0.0092 + rng.uniform(-0.002, 0.002) + 0.0022 * waver(sx, rng, 50.0, 170.0) \
-            + 0.004 * (x / 0.05) ** 2
-        depth = rng.uniform(0.5, 1.0) * (1.0 - 0.1 * k)
-        h -= groove(y - level, rng.uniform(0.0013, 0.0021)) * fade * depth * strokes(sx, rng, rng.uniform(0.4, 0.75))
-    # Frown lines: short verticals between the brows, one side deeper than the other. Soft: at the forehead's depth
-    # they knit every brow past forty, and made a man of a woman.
-    for at, depth in ((0.0055, 0.7), (0.0095, 0.35)):
-        for which in (-1.0, 1.0):
-            line = groove(sx * which - at - 0.002 * (y - lm.brow_y) / 0.02 - 0.0006 * waver(y, rng, 150.0, 400.0), 0.0013)
-            h -= line * smoothstep(lm.brow_y - 0.012, lm.brow_y - 0.004, y) * (sx * which > 0.0) * front \
-                * smoothstep(lm.brow_y + rng.uniform(0.011, 0.018), lm.brow_y + 0.006, y) * depth * rng.uniform(0.5, 1.0)
-    # Crow's feet: lines fanning out from the eye's outer corner, not the same on both sides.
-    dx, dy = x - (lm.eye_outer[0] + 0.004), y - lm.eye_outer[1]
-    radius = np.hypot(dx, dy)
-    angle = np.arctan2(dy, np.maximum(dx, 1e-6))
-    beside_eye = smoothstep(0.0, 0.02, z)  # the face's side, not the back of the head
-    for k, a in enumerate((-0.55, -0.22, 0.08, 0.38)):
-        own = 1.0 + side * rng.uniform(-0.35, 0.35)
-        reach = rng.uniform(0.016, 0.024)
-        h -= groove(radius * (angle - a - 0.05 * side * rng.uniform(-1.0, 1.0)), 0.0008) * smoothstep(0.0015, 0.004, radius) \
-            * smoothstep(reach, reach - 0.01, radius) * (dx > -0.001) * (0.8 - 0.1 * k) * own * beside_eye
-    # Under the eyes: the lid's crease, and the bag's lower edge -- a soft valley, never a clean arc.
-    ey = (y - (lm.eye[1] - lm.eye_half_height)) / 0.009
-    ex = (x - lm.eye[0]) / 0.017
-    ring = np.hypot(ex, np.minimum(ey, 0.0))
-    h -= groove(ring - 1.0 - 0.05 * waver(sx, rng, 300.0, 900.0), 0.09) * (ey < 0.0) * smoothstep(1.4, 0.6, np.abs(ex)) \
-        * 0.4 * front * (0.6 + 0.4 * strokes(sx, rng, 0.7))
-    wobble = 0.1 * waver(sx, rng, 400.0, 1400.0, 4)
-    h -= groove(ring - 1.75 - wobble, 0.22) * (ey < 0.0) * smoothstep(1.1, 0.3, np.abs(ex)) * 0.16 * front
-    # Nasolabial folds: from the nose's wing to past the mouth's corner, bowed outward; a fold, wider than a line.
-    a, b = np.array([lm.nose_wing[0] + 0.002, lm.nose_wing[1] + 0.001]), np.array([lm.mouth_corner[0] + 0.011, lm.mouth_corner[1] - 0.006])
-    h -= segment_groove(x, y, a, b, 0.0025, 0.0021) * front * (0.55 + 0.1 * side)
-    # Marionette lines: from the mouth's corner down.
-    a2, b2 = np.array([lm.mouth_corner[0] + 0.008, lm.mouth_corner[1] - 0.009]), np.array([lm.mouth_corner[0] + 0.011, lm.chin[1] + 0.012])
-    h -= segment_groove(x, y, a2, b2, -0.001, 0.0014) * front * (0.38 - 0.08 * side)
-    # Neck: two rings under the jaw, at the front.
-    for level in (lm.chin[1] - 0.045, lm.chin[1] - 0.07):
-        line = groove(y - level - 0.004 * (x / 0.05) ** 2 - 0.002 * waver(sx, rng, 40.0, 130.0), 0.0018)
-        h -= line * smoothstep(-0.01, 0.03, z) * (y < lm.chin[1] - 0.02) * 0.55 * strokes(sx, rng, 0.8)
-    # Fine creases everywhere, in two crossing directions (the skin's own grain): never quite smooth.
-    grain = np.sin(x * 2400.0 + y * 900.0 + np.sin(y * 300.0) * 2.0) * np.sin(y * 2600.0 - x * 700.0 + np.sin(x * 260.0) * 2.0)
-    h -= np.clip(grain, 0.0, 1.0) ** 6 * 0.12 * smoothstep(-0.02, 0.02, z)
-    return h, smoothstep(lm.brow_y - 0.016, lm.brow_y - 0.006, y) * front
-
-
-def smile(p, lm):
-    """Height maps (0 = rest, negative = in) of a smile: its folds, and dimples -- at points p of the face."""
-    q = p.copy()
-    q[..., 0] = np.abs(q[..., 0])
-    x, y, z = q[..., 0], q[..., 1], q[..., 2]
-    front = smoothstep(0.02, 0.045, z)
-    # The nasolabial fold: a soft valley from the nose's wing to past the mouth's corner, bowed outward, the
-    # cheek bulging over its outer side.
-    a, b = np.array([lm.nose_wing[0] + 0.004, lm.nose_wing[1] + 0.001]), np.array([lm.mouth_corner[0] + 0.015, lm.mouth_corner[1] - 0.011])
-    # A few millimetres wide: a fine groove only drew a thin line of light.
-    fold = -segment_groove(x, y, a, b, 0.004, 0.0042) * front
-    cheek = (lm.mouth_corner[0] + 0.026, 0.5 * (lm.nose_wing[1] + lm.mouth_corner[1]) + 0.004, lm.mouth_corner[2])
-    fold += blob(q, cheek, (0.012, 0.013, 0.03)) * 0.8 * front
+def smile(p, lm, fold_line):
+    """What a smile does to the skin at points p of the face: how much its folds shade it, 0..1, and the height of its dimples (negative = in)."""
+    x, y, z = np.abs(p[..., 0]) * 1000.0, p[..., 1] * 1000.0, p[..., 2] * 1000.0
+    front = smoothstep(20.0, 45.0, z)
+    # The fold beside the mouth: a shade as wide as on photos (FOLD_WIDTH), strongest from the nose's wing to over the mouth's corner,
+    # hardly any past it. (A relief, the cheek rising over it in 4 mm, caught the light in a pale ridge beside a thin dark line: on a face
+    # of twenty, the fold of someone twice that age.)
+    beyond, t = beside(x, y, fold_line)
+    across = np.exp(-(np.abs(beyond) / np.where(beyond > 0.0, FOLD_WIDTH[1], FOLD_WIDTH[0])) ** 1.6)
+    fold = across * smoothstep(-0.06, 0.1, t) * (1.0 - 0.7 * smoothstep(0.45, 0.75, t)) * smoothstep(1.0, 0.75, t) * front
     # (No crow's feet here: fine grooves caught the light as white scratches; the age's own lines do.)
-    # Dimples: a small dent in the cheek, beside and a little under the mouth's corner.
-    d = np.hypot((x - (lm.mouth_corner[0] + 0.017)) / 0.0032, (y - (lm.mouth_corner[1] - 0.001)) / 0.0042)
-    dimple = -np.exp(-d ** 2) * front
+    # Dimples: a dent in the cheek, longer than wide, beside the mouth's corner.
+    dimple = -np.exp(-((x - DIMPLE[0]) / 4.2) ** 2 - ((y - DIMPLE[1]) / 7.0) ** 2) * front
     # Nothing on the lips (nor the mouth's inside, whose corners lie there too).
-    lips = smoothstep(1.0, 1.4, np.hypot(x / lm.lips_half[0], (y - lm.mouth_y) / lm.lips_half[1]))
+    lips = smoothstep(1.0, 1.4, np.hypot(x / (lm.lips_half[0] * 1000.0), (y - lm.mouth_y * 1000.0) / (lm.lips_half[1] * 1000.0)))
     return fold * lips, dimple * lips
 
 
+def write_smile(posmap, seen, lm, bank, out):
+    """The smile's map (the head of this file), from the face's position map."""
+    fold, dimple = (dilate(made[..., None], seen)[..., 0] for made in smile(posmap, lm, at_rest(bank, np.array(FOLD))))
+    left = 1.0 - 0.98 * fold  # (never quite 0: the importer repaints what an alpha of 0 hides)
+    drawn = np.concatenate([scaled_slopes(dimple, DIMPLE_SLOPE) * 0.5 + 0.5, np.zeros_like(fold)[..., None], left[..., None]], -1)
+    half = drawn.reshape(drawn.shape[0] // 2, 2, drawn.shape[1] // 2, 2, 4).mean((1, 3))
+    Image.fromarray((half * 255 + 0.5).astype(np.uint8), "RGBA").save(
+        os.path.join(out, "skin_detail_face_smile.webp"), "WEBP", lossless=True, exact=True, method=6)
+
+
+def beside(x, y, line):
+    """How far points are from a line (its points from the top down), less than 0 on its inner side, and where along it (0..1)."""
+    best = np.full(x.shape, np.inf)
+    side = np.ones(x.shape)
+    along = np.zeros(x.shape)
+    for k, (a, b) in enumerate(zip(line, line[1:])):
+        ab = b - a
+        t = ((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / (ab @ ab)
+        inside = np.clip(t, 0.0, 1.0)
+        away = np.hypot(x - a[0] - ab[0] * inside, y - a[1] - ab[1] * inside)
+        nearer = away < best
+        best = np.where(nearer, away, best)
+        side = np.where(nearer, np.sign(ab[0] * (y - a[1]) - ab[1] * (x - a[0])), side)
+        along = np.where(nearer, (k + np.clip(t, 0.0 if k else -1.0, 1.0 if k < len(line) - 2 else 2.0)) / (len(line) - 1.0), along)
+    return best * side, along
+
+
 def scaled_slopes(height, steepest):
-    """Tangent-space slopes (du, dv as normal_from_height) of a height map, scaled so the steepest is `steepest`."""
+    """Tangent-space slopes (x, y of the normal, OpenGL convention) of a height map, scaled so the steepest is `steepest`."""
     du = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
     dv = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5
     scale = steepest / max(float(np.percentile(np.hypot(du, dv), 99.99)), 1e-9)
     return np.clip(np.stack([-du * scale, dv * scale], -1), -1.0, 1.0)
 
 
-def segment_groove(x, y, a, b, bow, width):
-    ab = b - a
-    t = np.clip(((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / (ab @ ab), 0.0, 1.0)
-    px = a[0] + ab[0] * t
-    py = a[1] + ab[1] * t
-    normal = np.array([ab[1], -ab[0]]) / np.linalg.norm(ab)
-    px = px + normal[0] * bow * np.sin(np.pi * t)
-    py = py + normal[1] * bow * np.sin(np.pi * t)
-    taper = np.sin(np.pi * np.clip(t * 0.9 + 0.08, 0.0, 1.0))
-    return groove(np.hypot(x - px, y - py), width) * taper
-
-
-def stubble(head):
-    """Where the beard grows, in the face's UV square (STUBBLE_SIZE, 0..1), from the head's beard zones."""
-    zones = head["beard_zones"].reshape(-1, 4).astype(np.float64)
-    thick = np.clip((zones * np.array(STUBBLE_ZONES)).sum(1), 0.0, 1.0)[head["beard_shell_vertex"]]
-    grown, _seen = rasterise(head["beard_shell_uv"].astype(np.float64), head["beard_shell_index"].reshape(-1, 3),
-            thick[:, None], STUBBLE_SIZE)
-    grown = grown[..., 0]
-    for _ in range(3):  # three box blurs: near a Gaussian
-        for axis in (0, 1):
-            acc = np.zeros_like(grown)
-            for shift in range(-STUBBLE_BLUR, STUBBLE_BLUR + 1):
-                acc += np.roll(grown, shift, axis=axis)
-            grown = acc / (2 * STUBBLE_BLUR + 1)
-    return grown
+def write_beard(head, out):
+    """The zones of a beard as the skin's shader reads them ([head]: hair_head.npz)."""
+    # (Lossless, and exact: the other three zones count where the neck's, the alpha, is 0.)
+    Image.fromarray(head["beard_map"], "RGBA").save(os.path.join(out, "skin_detail_face_beard.webp"), "WEBP", lossless=True,
+                                                    exact=True, method=6)
 
 
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    bank = np.load(sys.argv[1], allow_pickle=True)
+    if sys.argv[1] == "--beard":
+        write_beard(np.load(sys.argv[2]), os.path.join(sys.argv[3], OUT_REL))
+        return
+    only_smile = sys.argv[1] == "--smile"
+    if only_smile:
+        del sys.argv[1]
+    kept = np.load(sys.argv[1], allow_pickle=True)
+    bank = {name: kept[name] for name in kept.files}  # (each read of the file's opens it again)
     out = os.path.join(sys.argv[2], OUT_REL)
     verts = bank["base"].astype(np.float64)
     zones = [str(z) for z in bank["zone_names"]]
     vptr, iptr = bank["zone_vertex_ptr"], bank["zone_index_ptr"]
     lm = Landmarks(bank)
-    rng = np.random.default_rng(20261113)
     for zone, size in SIZES.items():
+        if only_smile and zone != "Face":
+            continue
         z = zones.index(zone)
         uv = bank["body_uv"][vptr[z]:vptr[z + 1]].astype(np.float64)
         pos = verts[bank["body_vertex"][vptr[z]:vptr[z + 1]]]
         tris = bank["body_index"][iptr[z]:iptr[z + 1]].reshape(-1, 3)
-        posmap, seen = rasterise(uv, tris, pos, size)
+        posmap, seen = rasterise(uv, tris, np.column_stack([pos, stretch(pos, uv, tris)]), size)
         posmap = dilate(posmap, seen)
+        posmap, longer = posmap[..., :3], posmap[..., 3]
         print(f"{zone}: {seen.mean() * 100:.0f} % of the UV square covered")
-        regions = face_regions(posmap, lm) if zone == "Face" else body_regions(posmap, zone)
-        Image.fromarray((np.clip(regions, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(
-            os.path.join(out, f"skin_detail_{zone.lower()}_regions.webp"), "WEBP", quality=90, method=6)
         if zone == "Face":
-            height, brow_lines = wrinkles(posmap, lm, rng)
-            height = dilate(height[..., None], seen)[..., 0]
-            brow_lines = dilate(brow_lines[..., None], seen)[..., 0]
-            lines = normal_from_height(height, WRINKLE_SLOPE_P99)
-            lines[..., 2] = 1.0 - np.clip(-height, 0.0, 1.0)
-            lines = np.concatenate([lines, 1.0 - np.clip(brow_lines[..., None], 0.0, 1.0)], -1)
-            Image.fromarray((lines * 255 + 0.5).astype(np.uint8), "RGBA").save(
-                os.path.join(out, "skin_detail_face_wrinkles.webp"), "WEBP", quality=95, method=6)
-            fold, dimple = smile(posmap, lm)
-            fold = dilate(fold[..., None], seen)[..., 0]
-            dimple = dilate(dimple[..., None], seen)[..., 0]
-            slopes = np.concatenate([scaled_slopes(fold, SMILE_FOLD_SLOPE), scaled_slopes(dimple, DIMPLE_SLOPE)], -1)
-            Image.fromarray(((slopes * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8), "RGBA").save(
-                os.path.join(out, "skin_detail_face_smile.webp"), "WEBP", lossless=True, method=6)
-            if os.environ.get("SKIN_DEBUG"):  # a folder for the height map and the regions, to look at
-                Image.fromarray((np.clip(1.0 + height * 1.2, 0, 1) * 255).astype(np.uint8), "L").save(
-                    os.path.join(os.environ["SKIN_DEBUG"], "face_wrinkle_height.png"))
+            write_smile(posmap, seen, lm, bank, out)
+        if only_smile:
+            return
+        regions = face_regions(posmap, lm, longer) if zone == "Face" else body_regions(posmap, zone)
+        Image.fromarray((np.clip(regions, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(
+            os.path.join(out, f"skin_detail_{zone.lower()}_regions.webp"), "WEBP", quality=90, exact=True, method=6)
     if len(sys.argv) > 3:
-        grown = stubble(np.load(sys.argv[3], allow_pickle=True))
-        Image.fromarray((np.clip(grown, 0, 1) * 255 + 0.5).astype(np.uint8), "L").save(
-                os.path.join(out, "skin_detail_face_stubble.webp"), "WEBP", quality=90, method=6)
+        write_beard(np.load(sys.argv[3]), out)
     with open(os.path.join(out, "skin_detail.txt"), "w") as f:
         f.write(CREDIT)
     print("written to", out)

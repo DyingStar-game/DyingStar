@@ -382,6 +382,8 @@ META_KEYS = ("id", "zones", "support", "layer", "access", "hides", "material", "
              "name_en", "name_fr", "bound_on", "body_signature")
 ARRAY_KEYS = ("refs", "weights", "offsets", "scale_pairs", "scale_ref", "vertex", "uv", "index", "tangent",
               "bones", "bone_weights", "delete")
+# Triangles of the body (their number in the bank) drawn although `delete` has one of their corners: hide_again.py's. Often none.
+SHOWN_KEY = "shown"
 
 
 def write_garment(path, arrays, meta):
@@ -392,6 +394,8 @@ def write_garment(path, arrays, meta):
     meta = dict(meta)
     meta["format"] = GARMENT_FORMAT
     out = {k: arrays[k] for k in ARRAY_KEYS}
+    if len(arrays.get(SHOWN_KEY, ())):
+        out[SHOWN_KEY] = np.asarray(arrays[SHOWN_KEY], dtype=np.int32)
     out["meta_json"] = np.array(json.dumps(meta, sort_keys=True))
     with open(path, "wb") as f:  # np.savez_compressed adds ".npz" to a bare path; a file object keeps the name
         np.savez_compressed(f, **out)
@@ -400,4 +404,6 @@ def write_garment(path, arrays, meta):
 def read_garment(path):
     data = np.load(path, allow_pickle=False)
     meta = json.loads(str(data["meta_json"]))
-    return {k: data[k] for k in ARRAY_KEYS}, meta
+    arrays = {k: data[k] for k in ARRAY_KEYS}
+    arrays[SHOWN_KEY] = data[SHOWN_KEY] if SHOWN_KEY in data else np.zeros(0, dtype=np.int32)
+    return arrays, meta

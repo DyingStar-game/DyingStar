@@ -35,6 +35,7 @@ static func read_geometry(r: NpzReader, prefix: String, a: HumanAssetData) -> vo
 	a.bones = r.raw(prefix + "bones")
 	a.bone_weights = PackedFloat32Array(r.array(prefix + "bone_weights"))
 	a.delete = PackedInt32Array(r.array(prefix + "delete"))
+	a.shown = PackedInt32Array(r.array(prefix + "shown")) if r.has(prefix + "shown") else PackedInt32Array()
 
 
 ## A garment file as a HumanAssetData (kind "garment", no textures yet), or null (the error is pushed).

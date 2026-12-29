@@ -1,10 +1,10 @@
 """Learn the photo reading on real faces: MediaPipe's landmarks of Ava-256's photos -> the creator's shape sliders
 fitted to their meshes (ava_targets.py), a ridge per base body; judged on NoW's scans (eval_now's protocol: the
 model dir holds eval_now.tscn's model_*, its metrical.txt run -- each NoW person's base -- and variants1.json, the
-landmark fit to blend with).
+landmark fit to blend with: both as eval_now.py and eval_now.gd wrote them until 2026-12-26). The game used what it learnt
+from 2026-12 to 2026-12-26, when the law of real heads (FacePopulation) told a face better: ../README.md, 9.
 
     python3 -I ava_learn.py <eval_now dir> [--views front|front,left|front,right|front,left,right]
-    python3 -I ava_learn.py <eval_now dir> --export ava_reader.npz   # then pack_face_fit.tscn --reader=
 """
 import argparse, json, os, re, sys, glob
 import numpy as np
@@ -123,43 +123,11 @@ def now_sets(views):
     return out
 
 
-SETS = {1: ["front"], 3: ["front", "left"], 5: ["front", "right"], 7: ["front", "left", "right"]}
-
-
-def export(args, targets, lm, models):
-    """Per base and view set (mask: 1 front, 2 left -- turn() > 0, 4 right), the reader learnt on every identity,
-    at the alpha the cross-validation chose for the front alone (1000)."""
-    out = {}
-    keys_all = None
-    masks, bases = [], []
-    for b, base in enumerate(e.BASES):
-        for mask, views in SETS.items():
-            samples, y, groups, keys = ava_samples(views, base, targets, lm)
-            keys_all = keys_all or keys
-            assert keys == keys_all
-            r = Reader(views, 1000.0).fit(samples, y)
-            tag = f"{b}_{mask}"
-            out["mean_landmarks_" + tag] = np.concatenate([getattr(r, "ref_" + v).ravel() for v in views]).astype(np.float32)
-            out["feature_mean_" + tag] = r.mean.astype(np.float32)
-            out["feature_std_" + tag] = r.std.astype(np.float32)
-            out["beta_" + tag] = r.beta.astype(np.float32).ravel()
-            out["weight_mean_" + tag] = r.ymean.astype(np.float32)
-            masks.append(mask)
-            bases.append(b)
-            print(f"{base} views {views}: {len(samples)} photos, {r.beta.shape[0]} features")
-    out["reader_masks"] = np.array(masks, np.int32)
-    out["reader_female"] = np.array(bases, np.int32)
-    out["reader_keys"] = np.frombuffer("\n".join(keys_all).encode(), np.uint8)
-    np.savez(args.export, **out)
-    print("->", args.export, sum(v.nbytes for v in out.values()) / 1e6, "MB")
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("models")
     ap.add_argument("--views", default="front")
     ap.add_argument("--alphas", default="10,100,1000,10000,100000")
-    ap.add_argument("--export", help="write every view set's readers to this npz (pack_face_fit.tscn --reader=) and stop")
     args = ap.parse_args()
     views = args.views.split(",")
     targets = json.load(open(os.path.join(ROOT, "targets.json")))
@@ -172,9 +140,6 @@ def main():
         m = re.match(r"(\S+) \|.*\((male|female)\)$", line.strip())
         if m:
             chosen[m.group(1)] = "default_" + m.group(2)
-    if args.export:
-        export(args, targets, lm, models)
-        return
     readers = {}
     for base in e.BASES:
         samples, y, groups, keys = ava_samples(views, base, targets, lm)

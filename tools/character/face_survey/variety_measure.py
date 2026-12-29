@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""How varied our random faces are beside real ones, measure by measure: the numbers CharacterAppearance.RANDOM_FEATURES
-are set on. Never per person: spreads over groups.
+"""How varied our random faces are beside real ones, measure by measure, and whether their measures go together as real faces'
+do. Never per person: spreads over groups.
 
     python variety_measure.py <origin> <renders' landmarks.npz>... [--tight 5] [--ffhq ~/datasets/ffhq]
 
@@ -11,7 +11,8 @@ runs are shown side by side: the same seeds before and after a change.
 
 Per sex and measure (age_measure.py's, and a few more; every length over the distance between the pupils), with the
 age's trend taken off both: our spread over the photos' (1 = as varied as real faces), and the gap of our mean to
-theirs in the photos' standard deviations.
+theirs in the photos' standard deviations. Last, how far apart the measures' correlations are (rms over their pairs), beside
+what as many photos drawn at random are from all of them, by chance: a wide jaw should come with the nose it goes with.
 
 A photo's measures also move with the head's pose and the mouth's state, which our renders do not have: --tight N
 keeps the photos whose head is within N degrees of the front and whose mouth is shut and unsmiling. On Europeans
@@ -88,6 +89,12 @@ def renders(path):
             np.array([who[n][1] for n in names]))
 
 
+def together(ours, theirs):
+    """How far apart the correlations of two sets of measures (people, measures) are."""
+    pairs = np.triu_indices(ours.shape[1], 1)
+    return np.sqrt(((np.corrcoef(ours.T) - np.corrcoef(theirs.T))[pairs] ** 2).mean())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("origin")
@@ -102,19 +109,27 @@ def main():
         print("\n%s %s: %d photos; %s" % (args.origin, label, group.sum(),
                 ", ".join("%s %d" % (name, (f == female).sum()) for name, _, f, _ in runs)))
         print("%-14s %8s | %s" % ("", "photos", " | ".join("%-13s" % (name[:6] + " sd, gap") for name, *_ in runs)))
-        ratios = {name: [] for name, *_ in runs}
+        ratios, left, theirs = {name: [] for name, *_ in runs}, {name: [] for name, *_ in runs}, []
         for key in ref:
             coef = np.linalg.lstsq(trend(ref_age[group]), ref[key][group], rcond=None)[0]
-            spread = (ref[key][group] - trend(ref_age[group]) @ coef).std()
+            theirs.append(ref[key][group] - trend(ref_age[group]) @ coef)
+            spread = theirs[-1].std()
             row = "%-14s %8.4f" % (key, spread)
             for name, mine, f, age in runs:
                 own = f == female
                 values = mine[key][own]
                 flat = values - trend(age[own]) @ np.linalg.lstsq(trend(age[own]), values, rcond=None)[0]
                 ratios[name].append(flat.std() / spread)
+                left[name].append(flat)
                 row += " | %5.2f %+6.2f" % (flat.std() / spread, (values - trend(age[own]) @ coef).mean() / spread)
             print(row)
         print("%-14s %8s" % ("median", "") + "".join(" | %5.2f       " % np.median(ratios[name]) for name, *_ in runs))
+        theirs, dice, apart = np.array(theirs).T, np.random.default_rng(1), []
+        for name, *_ in runs:
+            ours = np.array(left[name]).T
+            some = [theirs[dice.choice(len(theirs), min(len(ours), len(theirs)), False)] for _ in range(20)]
+            apart.append(" | %5.2f (%.2f) " % (together(ours, theirs), np.mean([together(s, theirs) for s in some])))
+        print("%-14s %8s" % ("correlations", "") + "".join(apart))
 
 
 if __name__ == "__main__":

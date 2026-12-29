@@ -13,13 +13,16 @@ sockets, the teeth the mouth), only the face's UV square is written:
 Two bakes, multiplied: rays stopped at FOLD_DISTANCE (the folds, at full strength) and at FORM_DISTANCE (the eye
 sockets, under the nose and the lower lip, behind the ears; FORM_SHARE of it) -- not further: the chin's shadow on
 the neck is the lights' to cast. The neck's lower rim, tucked under the trunk's skin, is left open: it is shut in
-on the model only.
+on the model only. The nostrils and the corners of the mouth, which the model has none of, are shut in after
+(vitruvian/hollows.py).
 """
 import os
 import sys
 
-import bpy
 import numpy as np
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vitruvian"))
+import hollows  # noqa: E402
 
 OUT_REL = "assets/_universe/characters/human/skin/skin_detail_face_ao.webp"
 SIZE = 1024
@@ -31,7 +34,15 @@ NECK_RIM_V = 0.93  # below this (v, down the image) the face's map is the neck's
 ZONE = "Face"
 
 
+def write(grey, root):
+    from PIL import Image  # Blender's Python may lack it: then save the raw array beside the output instead
+    Image.fromarray((np.clip(grey, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8), "L").save(os.path.join(root, OUT_REL),
+            lossless=True)
+    print("baked", os.path.join(root, OUT_REL))
+
+
 def main():
+    import bpy
     args = sys.argv[sys.argv.index("--") + 1:]
     raw = np.load(args[0], allow_pickle=True)
     root = args[1] if len(args) > 1 else "."
@@ -77,10 +88,7 @@ def main():
         bakes.append(pixels.reshape(SIZE, SIZE, 4)[::-1, :, 0].copy())  # Blender's rows run up the image
     grey = bakes[0] * (1.0 - FORM_SHARE * (1.0 - bakes[1]))
     grey[int(NECK_RIM_V * SIZE):] = 1.0
-    from PIL import Image  # Blender's Python may lack it: then save the raw array beside the output instead
-    Image.fromarray((np.clip(grey, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8), "L").save(os.path.join(root, OUT_REL),
-            lossless=True)
-    print("baked", os.path.join(root, OUT_REL))
+    write(hollows.shaded(grey), root)
 
 
 if __name__ == "__main__":

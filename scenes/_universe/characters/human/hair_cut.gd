@@ -16,10 +16,14 @@ const BYTES: int = 12
 ## Bytes of a cut stored before low_line (appearance version 4), and before flyaways (version 5).
 const V4_BYTES: int = 10
 const V5_BYTES: int = 11
-## Under this length (m, on top) the hair is a stubble: the shell alone, no strands.
+## Under this length (m, on top) the hair is a stubble: a shade on the scalp (HairGroom._shell), no strands.
 const SHELL_ONLY_BELOW: float = 0.012
+## Under a longer top, hair shorter than this (m: shaved sides) is that shade alone; from this on it has its strands, over it.
+const SHAVED_BELOW: float = 0.009
 ## The hair on top at its shortest (m): top_length() at a length of 0.
 const TOP_SHORTEST: float = 0.004
+## The hair on top (m) from which a parted cut begins to fall as a curtain, and from which it wholly does (HairGroom).
+const CURTAIN_LENGTH := Vector2(0.1, 0.16)
 
 ## 0..1: how long the hair is on top, from shaved (0) to the waist (1); see top_length().
 var length: float = 0.3
@@ -156,6 +160,7 @@ func snapped_to(steps: int) -> HairCut:
 	var out := HairCut.from_bytes(to_bytes())
 	for key in [&"length", &"sides", &"volume", &"curl", &"density", &"fringe", &"recession", &"crown_bald", &"low_line", &"flyaways"]:
 		out.set(key, roundf(float(out.get(key)) * (steps - 1)) / (steps - 1))
+	out.round_line = round_line
 	return out
 
 

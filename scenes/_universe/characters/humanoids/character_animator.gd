@@ -47,6 +47,16 @@ const HEAD_SHADOW_HEIGHT_M: float = 0.34
 ## The Walk clip looks clean (feet match the ground) at this ground speed, so its playback is scaled by
 ## planar_speed / this (clamped) to kill foot-sliding at other walk speeds. Calibrated in-game.
 const WALK_REF_SPEED: float = 1.0
+## The gaits that go another pace: how fast (m/s) the carrying foot of each clip goes back under the body, measured on
+## the clips (test_body_ik.gd checks them). Played like Walk, or at their own pace whatever the body's, they slid by 20 to
+## 30 cm at every step.
+const CLIP_SPEED: Dictionary = {
+	&"Walk_L": 0.66, &"Walk_R": 0.68, &"Walk_Carry": 0.70,
+	&"Crouch_Fwd": 0.74, &"Crouch_Bwd": 0.73, &"Crouch_Left": 0.48, &"Crouch_Right": 0.43,
+	&"Crawl_Fwd": 0.61, &"Crawl_Bwd": 0.45, &"Crawl_Left": 0.29, &"Crawl_Right": 0.31,
+}
+## With its hips lower than this (m) over its feet, a body is not standing on them: sitting on the ground, lying.
+const STANDING_HIPS_M: float = 0.35
 const WARP_MIN: float = 0.4
 ## Absolute ceiling on the walk warp. The real cap is derived per player in setup() -- the top of the
 ## mouse wheel -- and this only guards against an absurd walk_speed_max in a scene.
@@ -84,6 +94,23 @@ const DATAPAD_REACH_M: float = 0.45
 ## Bone the shared belt mount follows. Retargeted rigs expose the humanoid profile name ("Hips"); a raw
 ## Unreal-named rig calls it "pelvis". Tools holster onto player.belt_mount.
 @export var belt_bone: StringName = &"Hips"
+
+@export_group("Feet, gaze and hands")
+## Put the feet where the ground is, on a slope, a step or flat, and keep them there while they carry the body (BodyIK), on
+## the few bodies nearest to the camera. Off: the clips' own feet, which float a few centimetres over it and slide.
+@export var feet_on_ground: bool = true
+## How far (m) the hips of our OWN body may come down for both feet to reach the ground: the first-person camera stays where
+## the clip has the eyes, and a body sunk far under it would show its collar. Higher = both feet reach on steeper ground.
+@export_range(0.0, 0.25, 0.01) var own_hips_drop_max: float = 0.09
+## How far apart a body that stands still keeps its feet, as a share of the idle clip's stance, which has them wide apart, as if
+## ready to leap. Lower = closer together, under the body, as people stand; 1 = the clip's.
+@export_range(0.2, 1.0, 0.05) var stance_width: float = 0.55
+## People turn their eyes, then their head, then their chest to who speaks or comes near (BodyGaze), on the few bodies nearest
+## to the camera. Off: they look straight ahead, eyes alone alive.
+@export var looks_at_people: bool = true
+## The hands go to the crate carried, the tool's grips, the handle or button worked, the rail stood by (BodyHands), on the few
+## bodies nearest to the camera. Off: the clips' own arms.
+@export var hands_on_things: bool = true
 
 @export_group("Seated pose")
 ## Where the eye sits off the head bone of a body lying on its back (body frame: up from the face, back
@@ -240,7 +267,9 @@ var _emote_enter: StringName = &""  # resolved emote clips (from the animation s
 var _emote_idle: StringName = &""
 var _emote_exit: StringName = &""
 var _emote_seen: String = ""  # last player.emote_key processed, to detect a fresh request
+var _emote_key: String = ""  # the emote under way, while _emote_phase is not NONE
 var _vault_clip: StringName = &""  # resolved climb clip while a vault plays (&"" = none)
+var _tools_held: bool = true  # see _hold_tools
 var _vault_seen: String = ""  # last player.vault_key processed, to detect a fresh vault (like emotes)
 var _vault_key: String = ""  # current vault TYPE (vault / climb_1m / climb_2m), selects the pose offset
 var _vault_height: float = 0.0  # obstacle height (m) of the current vault, for the height-based pose offset
@@ -254,6 +283,8 @@ var _warp_max: float = 3.0    # fastest walk playback, = walk_speed_max / WALK_R
 var _sprint_min: float = 4.0  # walk -> sprint boundary (m/s), midpoint of walk_speed_max and sprint_speed
 
 var _dormant: bool = false  # frozen off-screen / hidden (see set_dormant)
+var _rigs: BodyRigs = null  # the feet on the ground, the gaze, the hands on things (IK over the clips)
+var _hips_bone: int = -1
 var _hands: HandsOnWheel = null  # a driver's hands on the steering wheel (IK), null on a rig without arms
 var _hands_weight: float = 0.0  # 0 = the Driving clip alone, 1 = hands on the grips
 var _wrist_raise = null  # WristRaise: the raised-wrist rig (IK + forearm twist), see _create_mounts
@@ -308,13 +339,20 @@ func _ready() -> void:
 ## is not seen, yet the engine kept posing 53 bones per avatar per frame (1.3 ms for 30 hidden
 ## puppets, test/perf/remote_players_bench `noskel`), plus this script on top (0.7 ms). Resuming
 ## simply continues the current clip; a one-shot (emote, vault, stance transition) waits, paused,
-## and finishes once back on screen. PlayerClient drives it from a VisibleOnScreenNotifier3D.
+## and finishes once back on screen, but what it worked or climbed all unseen is not played late.
+## PlayerClient drives it from a VisibleOnScreenNotifier3D.
 func set_dormant(dormant: bool) -> void:
 	if dormant == _dormant:
 		return
 	_dormant = dormant
 	if _anim != null:
 		_anim.active = not dormant
+	if dormant and _rigs != null:
+		_rigs.sleep()
+	if not dormant and _player != null:
+		_vault_seen = _player.vault_key
+		if _player.emote_key == BodyHands.REACH_EMOTE and not _lying_shown:  # (in bed the emote under way is another)
+			_end_emote()
 	set_process(not dormant and _anim != null and anim_set != null)
 
 ## Called by PlayerClient once `player` and the puppet are in the tree.
@@ -346,11 +384,15 @@ func setup(player_body, is_local: bool) -> void:
 		# Local: hidden in first person; every avatar: tilted to the look pitch.
 		_head_bone = _resolve_bone([&"Head", &"head"])
 		_neck_bone = _resolve_bone([&"Neck", &"neck"])
+		# The feet and the gaze first: every rig of the arms reaches from the body as these leave it.
+		_hips_bone = _resolve_bone([&"Hips", &"pelvis"])
+		_rigs = BodyRigs.new(_player, _puppet, _skeleton, _is_local, _body_radius)
 		# The hands on the wheel BEFORE the mounts: modifiers run in tree order, and the wrist raise (made
 		# with the mounts) must come after the hands, or a driver's left hand stayed on the wheel while the
 		# DataPad was read (playtest 2026-10-19). After them, it takes the left arm off the wheel as it
 		# rises, blended by its own weight; the right hand keeps driving.
 		_hands = HandsOnWheel.attach(_skeleton)
+		_rigs.add_hands()
 		_create_mounts()  # shared attachment points props hang from (they follow the animated body)
 		_poke = ScreenPoke.attach(_skeleton)  # after the wrist raise: the right arm, over the clip
 		if _is_local:
@@ -462,6 +504,8 @@ func set_wrist_screen(screen_centre: Vector3) -> void:
 func on_rest_changed() -> void:
 	if _skeleton == null:
 		return
+	if _rigs != null:
+		_rigs.remeasure()
 	if _hands != null:
 		_hands.remeasure(_skeleton)
 	if _poke != null:
@@ -662,6 +706,16 @@ func _process(delta: float) -> void:
 		var pivot := Vector3(0.0, float_pivot_height, 0.0)
 		_puppet.basis = tip * _puppet_base_basis
 		_puppet.position = _puppet_base_position + offset + pivot - tip * pivot
+	_hold_tools(not _emote_takes_hands() or _player.vr_rig != null or _player.vr_hands_live)
+	if _rigs != null and _puppet != null and _rigs.at_work(delta):
+		if _rigs.takes_settings():
+			_rigs.feet_on_ground = feet_on_ground
+			_rigs.looks_at_people = looks_at_people
+			_rigs.hands_on_things = hands_on_things
+			_rigs.hips_drop_max = own_hips_drop_max if _is_local else BodyIK.MOST_DROP_M
+			_rigs.stance = _stance_now()
+		_rigs.gesturing = _emote_phase != EmotePhase.NONE
+		_rigs.drive(delta, _on_its_feet())
 	_drive_hands(delta)  # after the puppet moved: the grips are taken in the skeleton's space as it is now
 	# First-person camera placed at the body's eyes (position only; the mouse still owns orientation), so
 	# the view is the avatar's own, short or tall, and the animated body never clips through a fixed camera
@@ -674,6 +728,23 @@ func _process(delta: float) -> void:
 			and _player.flashlight.get_parent() == _player.head_mount:
 		aim_torch(_player.flashlight, _player.camera_pivot, _player.torch_head_offset,
 				breath_angle(Time.get_ticks_msec() / 1000.0, torch_breath_deg, torch_breath_period_s))
+
+## Whether an emote under way needs the hands. The gesture at something out of their reach does not: they keep the tool, the body
+## alone makes it.
+func _emote_takes_hands() -> bool:
+	return _emote_phase != EmotePhase.NONE and _emote_key != BodyHands.REACH_EMOTE
+
+
+## The tool out in the hands stays there ([param held]), or goes to the belt for as long as an emote takes them: nothing would
+## hold it.
+func _hold_tools(held: bool) -> void:
+	if held == _tools_held:
+		return
+	_tools_held = held
+	for tool: Node in [_player.get(&"mining_tool"), _player.get(&"repair_held")]:
+		if tool != null:
+			tool.set(&"put_away", not held)
+
 
 ## Put our own camera pivot at the body's eyes for the pose it is in (owner only, once a frame).
 func _place_camera(delta: float) -> void:
@@ -851,6 +922,25 @@ static func _near_plane_reach(cam: Camera3D) -> float:
 	var th: float = tv * aspect
 	return cam.near * sqrt(1.0 + tv * tv + th * th)
 
+## How far apart this body keeps its feet now (BodyRigs.stance): as the clip has them but when it just stands. A driller stands as
+## wide as its clip.
+func _stance_now() -> float:
+	if _shown_stance != 0 or _emote_phase != EmotePhase.NONE or _stance_transition != &"" \
+			or (_player.mining_tool != null and _player.mining_tool.is_perforating):
+		return 1.0
+	return stance_width
+
+
+## Does this body stand on its feet now: not seated, lying, floating, climbing or in the air, nor low on the ground?
+func _on_its_feet() -> bool:
+	var s: Dictionary = _player.locomotion_sample
+	if s.is_empty() or s.get("airborne", false) or s.get("seated", false) or s.get("lying", false) or s.get("teleport", false):
+		return false
+	if _player.floating or _player.vr_rig != null or _vault_clip != &"" or _jump_phase != JumpPhase.GROUND or _shown_stance == 2:
+		return false
+	return _hips_bone != -1 and _skeleton.get_bone_global_pose(_hips_bone).origin.y > STANDING_HIPS_M
+
+
 ## A driver's hands go to the wheel's grips, faded in over hands_on_wheel_time; off the driver's seat they
 ## let go at once. On every avatar: the seat and the vehicle are known to every client.
 func _drive_hands(delta: float) -> void:
@@ -1008,7 +1098,7 @@ func _physics_process(delta: float) -> void:
 ## Pick the clip for the current state, highest priority first.
 func _select_clip(delta: float) -> StringName:
 	var s: Dictionary = _player.locomotion_sample
-	_target_speed_scale = 1.0  # reset each frame; only the walk tier warps it (see _locomotion_clip)
+	_target_speed_scale = 1.0  # reset each frame; a gait plays at the pace of the body (see _paced)
 	_tier_held += delta  # ages the current locomotion tier (see TIER_MIN_HOLD in _tier_for_speed)
 	if s.is_empty():
 		return _idle
@@ -1070,7 +1160,10 @@ func _select_clip(delta: float) -> StringName:
 	# Emote (on foot): start on a fresh request; a staged emote plays its exit when you move, else drops.
 	if _player.emote_key != _emote_seen:
 		_emote_seen = _player.emote_key
-		_start_emote(_player.emote_key)
+		if _player.emote_key == BodyHands.REACH_EMOTE and _rigs != null and _rigs.takes_reach():
+			_end_emote()  # a hand goes there by itself: the clip's gesture, another arm's, is for the bodies it does not
+		else:
+			_start_emote(_player.emote_key)
 	if _emote_phase != EmotePhase.NONE:
 		var emote_clip: StringName = _emote_clip(speed)
 		if emote_clip != &"":
@@ -1123,7 +1216,7 @@ func _select_clip(delta: float) -> StringName:
 		return _idle_clip(delta)
 	_reset_idle()
 	if carrying and _has(anim_set.carry_move):
-		return anim_set.carry_move
+		return _paced(anim_set.carry_move, speed)
 	return _locomotion_clip(speed, float(s.get("forward", 0.0)), float(s.get("right", 0.0)))
 
 ## Standing idle: mostly the base idle, with an occasional variation (look around, fold arms…) for life.
@@ -1164,6 +1257,7 @@ func _pick_idle_variation() -> StringName:
 # --- Emotes (see EmoteCatalog) ------------------------------------------------------------------------
 ## Begin the emote for `key` ("" = none). Skipped if its clips aren't on this puppet (e.g. UAL2 not merged).
 func _start_emote(key: String) -> void:
+	_emote_key = key
 	var def: Dictionary = EmoteCatalog.get_emote(key)
 	_emote_enter = _emote_field(def, "enter")
 	_emote_idle = _emote_field(def, "idle")
@@ -1327,8 +1421,13 @@ func _locomotion_clip(speed: float, forward: float, right: float) -> StringName:
 	# not slide. This IS the fast-walk gait at the top of the wheel -- the same clip, played faster,
 	# rather than a different one. _warp_max reaches the top wheel notch, so the fastest walk still
 	# plants its feet; the old 1.8 ceiling would have made them skate above 1.8 m/s.
-	_target_speed_scale = clampf(speed / WALK_REF_SPEED, WARP_MIN, _warp_max)
-	return _clip_or(_walk_dir(fs, rs), _clip_or(anim_set.walk_fwd, _idle))
+	return _paced(_clip_or(_walk_dir(fs, rs), _clip_or(anim_set.walk_fwd, _idle)), speed)
+
+
+## [param clip], played as fast as its own steps go over the ground at [param speed] (m/s).
+func _paced(clip: StringName, speed: float) -> StringName:
+	_target_speed_scale = clampf(speed / float(CLIP_SPEED.get(clip, WALK_REF_SPEED)), WARP_MIN, _warp_max)
+	return clip
 
 ## Locomotion tier with hysteresis: once in a tier, the speed must cross the boundary by TIER_HYSTERESIS
 ## to switch, so a speed hovering on the boundary does not jitter between Walk and Sprint.
@@ -1367,10 +1466,10 @@ func _crouch_clip(speed: float, forward: float, right: float) -> StringName:
 	var fs: int = (1 if nf > DIR_DEADZONE else (-1 if nf < -DIR_DEADZONE else 0))
 	var rs: int = (1 if nr > DIR_DEADZONE else (-1 if nr < -DIR_DEADZONE else 0))
 	if fs > 0:
-		return _clip_or(anim_set.crouch_fwd, _idle)
+		return _paced(_clip_or(anim_set.crouch_fwd, _idle), speed)
 	if fs < 0:
-		return _clip_or(anim_set.crouch_bwd, _clip_or(anim_set.crouch_fwd, _idle))
-	return _clip_or(anim_set.crouch_left if rs < 0 else anim_set.crouch_right, _clip_or(anim_set.crouch_fwd, _idle))
+		return _paced(_clip_or(anim_set.crouch_bwd, _clip_or(anim_set.crouch_fwd, _idle)), speed)
+	return _paced(_clip_or(anim_set.crouch_left if rs < 0 else anim_set.crouch_right, _clip_or(anim_set.crouch_fwd, _idle)), speed)
 
 ## Prone/crawling directional gait: idle when still, else one of the 4 cardinal crawl clips (diagonals fall
 ## to forward). A missing clip falls back to prone_fwd / the idle.
@@ -1383,10 +1482,10 @@ func _crawl_clip(speed: float, forward: float, right: float) -> StringName:
 	var fs: int = (1 if nf > DIR_DEADZONE else (-1 if nf < -DIR_DEADZONE else 0))
 	var rs: int = (1 if nr > DIR_DEADZONE else (-1 if nr < -DIR_DEADZONE else 0))
 	if fs > 0:
-		return _clip_or(anim_set.prone_fwd, _idle)
+		return _paced(_clip_or(anim_set.prone_fwd, _idle), speed)
 	if fs < 0:
-		return _clip_or(anim_set.prone_bwd, _clip_or(anim_set.prone_fwd, _idle))
-	return _clip_or(anim_set.prone_left if rs < 0 else anim_set.prone_right, _clip_or(anim_set.prone_fwd, _idle))
+		return _paced(_clip_or(anim_set.prone_bwd, _clip_or(anim_set.prone_fwd, _idle)), speed)
+	return _paced(_clip_or(anim_set.prone_left if rs < 0 else anim_set.prone_right, _clip_or(anim_set.prone_fwd, _idle)), speed)
 
 ## In-place turn clip when standing still but pivoting fast enough: left/right from the yaw-rate sign, or
 ## &"" (too slow / clip missing / disabled). Flip turn_left/turn_right in the set if the sides feel swapped.
