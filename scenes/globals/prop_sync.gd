@@ -290,7 +290,24 @@ func _physics_process(_delta: float) -> void:
 	if _parks(host):
 		_park()
 		return
+	if host is RigidBody3D:
+		_in_the_water(host, _delta)
 	_server_tick(host)
+
+
+## SERVER: the water it is in, carried and in a truck's bed excepted (WaterProp).
+var _water: WaterProp = null
+
+
+func _in_the_water(rb: RigidBody3D, delta: float) -> void:
+	if PropNet.rides_parent(rb) or rb.freeze:
+		if _water != null:
+			_water.leave(rb)
+			_water = null
+		return
+	if _water == null:
+		_water = WaterProp.new()
+	_water.update(rb, delta)
 
 
 func _server_tick(host: Node3D) -> void:
@@ -311,9 +328,24 @@ func _process(delta: float) -> void:
 	if _interp != null and not PropNet.rides_parent(_body()):
 		_interp.update(_body(), delta)
 		_gliding = not _interp.settle(_body())
+		_splash_of(_body(), delta)
 	if _landing_watch:
 		_watch_landing(delta)
 	_client_refresh_process()
+
+
+## CLIENT: what a gliding prop throws up of the water (BodySplash).
+var _splash: BodySplash = null
+var _box := AABB()
+
+
+func _splash_of(body: Node3D, delta: float) -> void:
+	if smooth_transform or not body is RigidBody3D:
+		return  # a machine's part, not a prop let go
+	if _splash == null:
+		_splash = BodySplash.new()
+		_box = InteriorGi.local_aabb(body)
+	_splash.update(body, delta, _box.size, -_box.position.y)
 
 
 ## CLIENT: whether _process has work: hold the pose on a carrier (a truck's bed, a player's hands), glide
@@ -463,7 +495,7 @@ func _apply_carry_collision_exception(parent: Node) -> void:
 ## (reception lists, machine state, …) through an optional apply_prop_data(data) method on the body.
 func client_channel_data_update(data: Dictionary) -> void:
 	var body := _body()
-	if smooth_transform and body != null and not PropNet.rides_parent(body):
+	if body != null and not PropNet.rides_parent(body) and (smooth_transform or _afloat(body, data)):
 		_set_smooth_target(body, data)
 	else:
 		PropNet.apply_client_transform(body, self, data)
@@ -478,7 +510,12 @@ func client_channel_data_update(data: Dictionary) -> void:
 		body.apply_prop_data(data)
 	data_received.emit(data)
 
-## Client, smooth_transform: record the replicated LOCAL pose as the interpolation target (the same
+## Client: whether [param body] is told a move in the water: rocked by the waves it never stops, and glides as a smooth_transform one does.
+func _afloat(body: Node3D, data: Dictionary) -> bool:
+	return body is RigidBody3D and data.has("position") and WaterWatch.near(body)
+
+
+## Client, smooth_transform or afloat: record the replicated LOCAL pose as the interpolation target (the same
 ## _ride_local_* fields apply_client_transform fills, so a later ride_pin still has the right pose).
 ## A payload without position / rotation (a state-only update) keeps the previous target.
 func _set_smooth_target(body: Node3D, data: Dictionary) -> void:
