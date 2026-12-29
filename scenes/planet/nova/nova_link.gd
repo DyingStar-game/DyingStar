@@ -6,7 +6,9 @@ extends Node
 ## The dock's settings show in the game at once, without saving; its "go to" moves send the player; the
 ## game reports where its camera stands. The line is Godot's own debugger channel (EngineDebugger): it
 ## exists only while the editor runs the game, never in an exported game, and the terrain creates this node
-## only then and only on a client (PlanetTerrain._nova_setup).
+## only then and only on a client (PlanetTerrain._nova_setup). Nova's game view creates it itself under the
+## body it stands on when the terrain opened none (no Nova data, or Nova turned off): the dock still learns
+## the game is up and on which body.
 ##
 ## Editor → game:  nova:profile [path, values]   one settings file as the dock holds it in memory
 ##                 nova:goto [dir, above]        put the player over ground point dir, above metres up
@@ -15,12 +17,17 @@ extends Node
 ##                 nova:camera [dir, height]     ground point under the camera (body frame), metres up
 
 const CHANNEL := "nova"
+## What the dock asks of the game view it starts (written by the dock just before, read by the view):
+## [game] body (the body to stand on), grass (scatter the meadow grass).
+const GAME_SETTINGS := "user://nova_game.cfg"
 ## Seconds between two looks at the camera, and after the last scatter change before the rocks are re-laid.
 const CAMERA_PERIOD := 0.25
 const SCATTER_DELAY := 0.3
 
 ## The body this end speaks for (set by the terrain before the node enters the tree).
 var body_name := ""
+## The only body a terrain may create the link for; "" lets the first Nova body that opens take it.
+static var only_body := ""
 
 var _terrain: PlanetTerrain
 var _since_camera := 0.0
@@ -39,9 +46,11 @@ func _exit_tree() -> void:
 
 
 func _on_message(message: String, data: Array) -> bool:
-	var nova: NovaBody = _terrain.planet_data.nova
+	var nova: NovaBody = _terrain.planet_data.nova if _terrain != null and _terrain.planet_data != null else null
 	match message:
 		"profile":
+			if nova == null:
+				return true  # a body without Nova data: no settings to show
 			var profile := nova.profile_for_edit(str(data[0]))
 			var scatter_before := _scatter_of(profile.values)
 			profile.values = (data[1] as Dictionary).duplicate(true)
@@ -71,6 +80,8 @@ static func _scatter_of(values: Dictionary) -> Dictionary:
 
 
 func _process(delta: float) -> void:
+	if _terrain == null:
+		return
 	if _scatter_due >= 0.0:
 		_scatter_due -= delta
 		if _scatter_due < 0.0:

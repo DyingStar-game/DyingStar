@@ -21,7 +21,8 @@ const NOT_AXES := ["name", "color_hex", "biome_type", "biome_index", "coverage",
 ## Bump when what a chunk bakes for Nova changes (vertex channels, routing).
 const BAKE_VERSION := 5
 ## Columns of the parameter texture, one RGBA float texel each (see terrain_biome.gdshader, nova_*).
-const PARAM_COLUMNS := 25
+## Column 27: the wetness over the body's sea (ground/wet_*).
+const PARAM_COLUMNS := 28
 ## The ground shader with Nova's code compiled in (terrain_biome.gdshader leaves it out, for every other body).
 const NOVA_SHADER := "res://assets/_universe/environment/terrain/terrain_biome_nova.gdshader"
 ## The micro-grain every ground can lay over itself close to the camera ("ground/grain_*", "ground/sparkle_*"),
@@ -47,6 +48,9 @@ var planet_name := ""
 var variants: Array[Dictionary] = []
 ## The material Nova chunks use: the body's terrain material plus Nova uniforms.
 var material: ShaderMaterial
+## The planet's own sea level (PlanetData.water_level), set by the terrain that opens the body: the wet band's
+## when the body's file does not set body/sea_level_m.
+var planet_sea_level_m := 0.0
 
 var _id_by_key: Dictionary = {}
 var _profiles: Dictionary = {}  # path → NovaProfile, loaded or created on demand
@@ -66,6 +70,9 @@ var _relief_read := false
 ## Variant id → the width of its transitions, metres (read with the reliefs).
 var _transition: Dictionary = {}
 var _transition_max := 0.0
+var _spill_max := 0.0
+var _own_meadow: Dictionary = {}  # ids of the meadows with a ground of their own (own_meadow)
+var _own_forest: Dictionary = {}  # ids of the temperate forests with a ground of their own (own_forest)
 ## Variant id → the biome's definition with that relief, made on first use by a chunk builder (any thread).
 var _relief_biomes: Dictionary = {}
 var _relief_mutex := Mutex.new()
@@ -112,7 +119,7 @@ const DETAIL_FAR := 18.0
 const PATCH_RIM := 0.07
 ## Cells a side a texture is brought down to before its mean is taken (texture_mean).
 const MEAN_SIDE := 32
-## Points a side a height image is read at (height_samples).
+## Points a side a height image is read at (_height_samples).
 const HEIGHT_SAMPLES := 16
 
 
@@ -130,14 +137,9 @@ static func enable_path(body: String) -> String:
 	return body_dir(body).path_join(DEFAULT_KEY + ".tres")
 
 
-## Nova set aside for every body built from now on: the game as it is without it. The game view's
-## "before / after" key (nova_world.gd); never set in the editor.
-static var disabled := false
-
-
 ## True when [param body] has Nova data (its terrain then uses it).
 static func is_enabled_for(body: String) -> bool:
-	return not disabled and body != "" and ResourceLoader.exists(enable_path(body))
+	return body != "" and ResourceLoader.exists(enable_path(body))
 
 
 ## Archetype file of a biome type ("_default" for the ground outside zones).
@@ -391,21 +393,53 @@ func fingerprint() -> String:
 		keys.append("relief %d %s" % [id, _relief[id]])
 	for id: int in _transition:
 		keys.append("transition %d %s" % [id, _transition[id]])
+	for id: int in _own_meadow:
+		keys.append("meadow %d" % id)
+	for id: int in _own_forest:
+		keys.append("forest %d" % id)
+	# PlanetChunk leaves the wetlands' sheet of water out of its coarse chunks (SHALLOW_WATER_MIN_NSIDE).
+	if variants.any(func(v: Dictionary) -> bool: return str(v.key).begins_with("wetland-")):
+		keys.append("wetland far")
 	return ("v%d|%s" % [BAKE_VERSION, "\n".join(keys)]).md5_text().substr(0, 12)
 
 
 func _read_baked() -> void:
 	_relief.clear()
 	_transition.clear()
+	_own_meadow.clear()
+	_own_forest.clear()
 	_transition_max = 0.0
+	_spill_max = 0.0
 	for v in variants:
 		var low := float(resolve(v.id, "ground/relief_min_m"))
 		var high := float(resolve(v.id, "ground/relief_max_m"))
 		if high > low:
 			_relief[v.id] = [low, high, float(resolve(v.id, "ground/relief_wavelength_m"))]
+			var far: Color = resolve(v.id, "ground/far_color")
+			if far.r + far.g + far.b > 0.0:
+				(_relief[v.id] as Array).append(far)
 		_transition[v.id] = float(resolve(v.id, "ground/transition_m"))
 		_transition_max = maxf(_transition_max, _transition[v.id])
+		for slot in range(1, NovaSchema.SCATTER_SLOTS + 1):
+			if bool(resolve(v.id, NovaSchema.scatter_key(slot, "enabled"))):
+				_spill_max = maxf(_spill_max, float(resolve(v.id, NovaSchema.scatter_key(slot, "spill_m"))))
+		if str(v.key).begins_with(MeadowSteppeMeadowTerrain.BIOME_TYPE) and str(resolve(v.id, "ground/albedo_texture")) != "":
+			_own_meadow[v.id] = true
+		if str(v.key).begins_with(ForestTemperateForestTerrain.BIOME_TYPE) and str(resolve(v.id, "ground/albedo_texture")) != "":
+			_own_forest[v.id] = true
 	_relief_read = true
+
+
+## Whether the meadow of [param zone] wears a ground of its own, set in Nova: a chunk then leaves out the game's meadow
+## ground (PlanetChunk's yellow grass surface), which would lie over it. Thread-safe once [method fingerprint] ran.
+func own_meadow(zone: Dictionary) -> bool:
+	return _own_meadow.has(variant_id_for_zone(zone))
+
+
+## The same for the temperate forest of [param zone]: a chunk then leaves out the game's leaf-litter surface, whose
+## whole quads drew it as dark diamonds from orbit.
+func own_forest(zone: Dictionary) -> bool:
+	return _own_forest.has(variant_id_for_zone(zone))
 
 
 ## How wide the ground of variant [param id] blends into its neighbours, metres (0 before
@@ -417,6 +451,11 @@ func transition_m(id: int) -> float:
 ## The widest transition of the body's variants, metres.
 func max_transition_m() -> float:
 	return _transition_max
+
+
+## The farthest an object of one of the body's variants can stand from its frontier, metres.
+func max_spill_m() -> float:
+	return maxf(_transition_max, _spill_max)
 
 
 ## The definition whose relief [param zone]'s ground follows: [param bd] (its biome's), or a copy of it
@@ -437,6 +476,8 @@ func relief_biome(zone: Dictionary, bd: BiomeDefinition) -> BiomeDefinition:
 		custom.relief_max_m = rel[1]
 		if float(rel[2]) > 0.0:
 			custom.relief_wavelength_m = rel[2]
+		if rel.size() > 3:
+			custom.color = rel[3]  # ground/far_color
 		_relief_biomes[id] = custom
 	_relief_mutex.unlock()
 	return custom
@@ -479,14 +520,50 @@ func save_profile(path: String) -> Error:
 	return ResourceSaver.save(p, path)
 
 
-## Resolved value of [param key] for variant [param id].
+## Resolved value of [param key] for variant [param id]. A body setting ("body/…") is the same for every
+## variant: the body's "_default" file, else the default.
 func resolve(id: int, key: String) -> Variant:
 	var path := origin_of(id, key)
 	return profile_at(path).own(key) if path != "" else NovaSchema.default_of(key)
 
 
+## Does the body's own file set its sea level (body/sea_level_m)? Then it replaces PlanetData.water_level for the
+## session (PlanetTerrain._nova_setup); else the planet's level is the sea's and the wet band's.
+func sets_sea_level() -> bool:
+	return origin_of(1, "body/sea_level_m") != ""
+
+
+## The sea level the ground is wetted at (m over the radius): the body's body/sea_level_m when it sets it, else
+## the planet's ([member planet_sea_level_m]).
+func sea_level_m() -> float:
+	return float(resolve(1, "body/sea_level_m")) if sets_sea_level() else planet_sea_level_m
+
+
+## The shore profile's settings the body's own file sets (NovaSchema.SHORE_KEYS): PlanetData property → value, the
+## percentages turned into tan. The others stay the planet's (PlanetData.shore_*).
+func shore_overrides() -> Dictionary:
+	var out := {}
+	for key: String in NovaSchema.SHORE_KEYS:
+		if origin_of(1, key) == "":
+			continue
+		var prop: String = NovaSchema.SHORE_KEYS[key]
+		var v: Variant = resolve(1, key)
+		out[prop] = float(v) / 100.0 if key.ends_with("_pct") else v
+	return out
+
+
+## The material (or shader) the body's level sea is drawn with, near or from afar ([param far]): body/sea_material,
+## body/sea_material_far; "" = the planet's own (PlanetData.sea_surface_material).
+func sea_material_path(far := false) -> String:
+	return str(resolve(1, "body/sea_material_far" if far else "body/sea_material"))
+
+
 ## Where [param key] of variant [param id] comes from: the file that sets it, or "" for the default.
 func origin_of(id: int, key: String) -> String:
+	if key.begins_with("body/"):
+		var bp := enable_path(planet_name)
+		var own := profile_at(bp)
+		return bp if own != null and own.has_own(key) else ""
 	var v := variant(id)
 	if v.is_empty():
 		return ""
@@ -692,7 +769,7 @@ static func layer_weights(look: Dictionary, pos: Variant = null) -> PackedFloat3
 	w[0] = 1.0
 	var where := patch_where(look, pos) if pos is Vector3 else Vector2(-1.0, -1.0)
 	# The first material's heights: a patch fills its hollows first (the shader's (0.5 - height) * 0.35).
-	var heights := height_samples(layers[0].get("orh"))
+	var heights := _height_samples(layers[0].get("orh"))
 	for i in range(1, layers.size()):
 		var l: Dictionary = layers[i]
 		var share := clampf(float(l.share), 0.0, 1.0)
@@ -729,7 +806,7 @@ static func patch_where(look: Dictionary, pos: Vector3) -> Vector2:
 ## Heights (the blue of an occlusion / roughness / height image) at HEIGHT_SAMPLES² points of [param orh], read
 ## once: their spread is what lets a patch fill the hollows first. [0.5] without an image, or one that cannot be
 ## read (the shader then takes the texel's brightness: its mean is close enough). Any thread.
-static func height_samples(orh: Texture2D) -> PackedFloat32Array:
+static func _height_samples(orh: Texture2D) -> PackedFloat32Array:
 	if orh == null:
 		return PackedFloat32Array([0.5])
 	var key := "h|%d" % orh.get_instance_id()
@@ -939,7 +1016,7 @@ func _refresh_textures_later() -> void:
 		make.call()
 
 
-## The mean colours and the heights ground_look's readers ask for (texture_mean, height_samples), read ahead.
+## The mean colours and the heights ground_look's readers ask for (texture_mean, _height_samples), read ahead.
 func _read_means(albedo: PackedStringArray, orh: PackedStringArray) -> void:
 	var kept: Array[Texture2D] = []
 	for path in albedo:
@@ -949,7 +1026,7 @@ func _read_means(albedo: PackedStringArray, orh: PackedStringArray) -> void:
 	for path in orh:
 		var tex := load(path) as Texture2D if ResourceLoader.exists(path) else null
 		texture_mean(tex, false)
-		height_samples(tex)
+		_height_samples(tex)
 		kept.append(tex)
 	_mean_textures = kept
 
@@ -1138,6 +1215,12 @@ func refresh_ground() -> void:
 		# Then the sparkle's density, the first material's roughness offset, the grain's strength.
 		_params_img.set_pixel(12, id, Color(float(resolve(id, "ground/sparkle_density")),
 				float(resolve(id, "ground/roughness_offset")), float(resolve(id, "ground/grain_strength")), 0.0))
+		# Column 19: wetness over the body's sea: the band's height (m), soaked brightness and roughness, how far the
+		# second material follows it (terrain_biome, nova_sea_level_m).
+		_params_img.set_pixel(27, id, Color(float(resolve(id, "ground/wet_band_m")),
+				float(resolve(id, "ground/wet_darkening")), float(resolve(id, "ground/wet_roughness")),
+				float(resolve(id, "ground/layer2_wet_bias"))))
+	material.set_shader_parameter("nova_sea_level_m", sea_level_m())
 	if _params_tex == null:
 		_params_tex = ImageTexture.create_from_image(_params_img)
 		material.set_shader_parameter("nova_params", _params_tex)
