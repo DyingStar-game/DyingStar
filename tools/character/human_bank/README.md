@@ -11,6 +11,8 @@ What stays here is what the Vitruvian tools still use:
   them before carrying its outfits over to the Vitruvian one.
 - `build_human_bank.py`: retired as a script, kept for its mesh helpers.
 - `export_textures.py`: the outfits' textures as WebP (already in the project).
+- `neck_keys.py`: draws the neck's shapes (tendons, larynx, the hollows over the breastbone and the collarbones) as keys of
+  a bank `.npz`: the base body's neck is a smooth tube.
 - `pack_human_bank.gd/.tscn`: packs a bank `.npz` into `human_bank.res`.
 
 Requirements: MPFB 2 in Blender with the "makehuman_system_assets" pack (paths in `human_model.py`).

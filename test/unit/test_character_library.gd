@@ -30,12 +30,16 @@ func _clear() -> void:
 
 func test_a_sheet_carries_the_look_and_what_to_filter_by() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(6)
+	look.macros["gender"] = 0.9
+	look.origins.fill(0.0)
+	look.origins[CharacterAppearance.catalogue()["origins"].find("Race_MiddleEastern")] = 1.0
+	look.hair = 1
 	var sheet: Dictionary = CharacterSheet.make("Ada", look)
 	assert_eq(sheet["appearance_version"], CharacterDocument.VERSION)
 	assert_eq(sheet["filters"]["gender"], "male")
 	assert_eq(sheet["filters"]["age"], int(roundf(look.years())))
 	assert_eq(sheet["filters"]["origin"], "Race_MiddleEastern")
-	assert_eq(sheet["filters"]["hair"], "crest")
+	assert_eq(sheet["filters"]["hair"], "buzz")
 	var back: Dictionary = CharacterSheet.read(JSON.parse_string(JSON.stringify(sheet)))
 	assert_eq(back["name"], "Ada")
 	assert_eq((back["look"] as CharacterAppearance).encode(), look.encode())

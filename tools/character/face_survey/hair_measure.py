@@ -28,7 +28,7 @@ Per photo (the measure's name, then what it is):
   hair_rgb         median linear RGB of the hair (highlights dropped); skin_rgb the face's, to compare
   bald, moustache, beard, sideburns, age, male   ffhq-features (Azure Face API) when given
 --grey prints the hair's lightness (L* of hair_rgb) by age, men and women apart: how hair greys, and at how
-different an age from a person to the next (CharacterAppearance.GREY_FROM_YEARS). The ages are ffhq-features', or
+different an age from a person to the next (RandomLook.GREY_MAN). The ages are ffhq-features', or
 for our renders photo_pairs' faces.tsv (the landmarks' images named as its lines are). White hair is the segmenter's
 weak spot, on photos as on renders: a head it misses is left out.
 Needs opencv (cv2), numpy and mediapipe: run with the MediaPipe venv.

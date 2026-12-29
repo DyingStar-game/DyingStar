@@ -831,46 +831,49 @@ func collect_entries(box: NavBox) -> Array:
 	params.collision_mask = COLLISION_MASK
 	params.collide_with_bodies = true
 	params.collide_with_areas = false
-	var hits: Array = space.intersect_shape(params, QUERY_MAX_RESULTS)
-	if hits.size() >= QUERY_MAX_RESULTS:
-		push_warning("NpcNavCache: %d colliders in one box hit QUERY_MAX_RESULTS; the bake is INCOMPLETE" % hits.size())
-	var entries: Array = entries_from_hits(hits, box.frame.global_transform.affine_inverse())
-	if PropNet.prof_on:
-		print("[NpcNav] %s collected %d hits -> %d static entries" % [box.frame.name, hits.size(), entries.size()])
-	return entries
-
-
-## Turn intersect_shape hits into extraction entries: {shape, xform} for a StaticBody3D's shape (the
-## Shape3D resource is refcounted, so a chunk unloaded mid-extraction is harmless), {faces, xform} for a
-## use_collision CSG root (its faces are read HERE — Mesh.get_faces() goes through the RenderingServer,
-## main thread only). RigidBody3D / CharacterBody3D hits are dropped: a bake sees static solids only,
-## exactly like the engine parser. Public for the tests.
-static func entries_from_hits(hits: Array, frame_inv: Transform3D) -> Array:
+	var hits := PhysicsIntersectShapeResult3D.new()  # one query per bake: not worth keeping
+	hits.max_intersections = QUERY_MAX_RESULTS
+	var count: int = hits.get_intersection_count() if space.intersect_shape_into(params, hits) else 0
+	if count >= QUERY_MAX_RESULTS:
+		push_warning("NpcNavCache: %d colliders in one box hit QUERY_MAX_RESULTS; the bake is INCOMPLETE" % count)
+	var frame_inv: Transform3D = box.frame.global_transform.affine_inverse()
 	var entries: Array = []
 	var seen: Dictionary = {}
-	for hit: Dictionary in hits:
-		var collider: Object = hit.get("collider")
-		if collider == null:
-			continue
-		var key: String = "%d:%d" % [hit.get("collider_id", 0), hit.get("shape", 0)]
-		if seen.has(key):
-			continue
-		seen[key] = true
-		if collider is StaticBody3D:
-			# AnimatableBody3D included (doors, platforms) — it is a StaticBody3D, as in the engine parser.
-			var body := collider as StaticBody3D
-			var owner_id: int = body.shape_find_owner(int(hit.get("shape", 0)))
-			var owner: Object = body.shape_owner_get_owner(owner_id)
-			if owner is CollisionShape3D and (owner as CollisionShape3D).shape != null:
-				var cs := owner as CollisionShape3D
-				entries.append({"shape": cs.shape, "xform": frame_inv * cs.global_transform})
-		elif collider is CSGShape3D:
-			# A use_collision CSG root owns a concave shape of its own mesh; get_meshes() is that mesh.
-			var meshes: Array = (collider as CSGShape3D).get_meshes()
-			if meshes.size() == 2 and meshes[1] is Mesh:
-				entries.append({"faces": (meshes[1] as Mesh).get_faces(),
-						"xform": frame_inv * (collider as CSGShape3D).global_transform * meshes[0]})
+	for i in count:
+		add_entry(entries, seen, hits.get_collider(i), hits.get_collider_id(i), hits.get_collider_shape(i), frame_inv)
+	if PropNet.prof_on:
+		print("[NpcNav] %s collected %d hits -> %d static entries" % [box.frame.name, count, entries.size()])
 	return entries
+
+
+## Turn one intersect_shape hit into an extraction entry, appended to [param entries]: {shape, xform} for a
+## StaticBody3D's shape (the Shape3D resource is refcounted, so a chunk unloaded mid-extraction is
+## harmless), {faces, xform} for a use_collision CSG root (its faces are read HERE — Mesh.get_faces() goes
+## through the RenderingServer, main thread only). RigidBody3D / CharacterBody3D hits are dropped: a bake
+## sees static solids only, exactly like the engine parser. A shape already in [param seen] is skipped.
+## Public for the tests.
+static func add_entry(entries: Array, seen: Dictionary, collider: Object, collider_id: int, shape_index: int,
+		frame_inv: Transform3D) -> void:
+	if collider == null:
+		return
+	var key: String = "%d:%d" % [collider_id, shape_index]
+	if seen.has(key):
+		return
+	seen[key] = true
+	if collider is StaticBody3D:
+		# AnimatableBody3D included (doors, platforms) — it is a StaticBody3D, as in the engine parser.
+		var body := collider as StaticBody3D
+		var owner_id: int = body.shape_find_owner(shape_index)
+		var owner: Object = body.shape_owner_get_owner(owner_id)
+		if owner is CollisionShape3D and (owner as CollisionShape3D).shape != null:
+			var cs := owner as CollisionShape3D
+			entries.append({"shape": cs.shape, "xform": frame_inv * cs.global_transform})
+	elif collider is CSGShape3D:
+		# A use_collision CSG root owns a concave shape of its own mesh; get_meshes() is that mesh.
+		var meshes: Array = (collider as CSGShape3D).get_meshes()
+		if meshes.size() == 2 and meshes[1] is Mesh:
+			entries.append({"faces": (meshes[1] as Mesh).get_faces(),
+					"xform": frame_inv * (collider as CSGShape3D).global_transform * meshes[0]})
 
 
 ## Worker task: turn every entry into triangles and add them to `src`. Pure data, no node access.

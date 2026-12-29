@@ -41,7 +41,11 @@ static func start(wanted: bool) -> void:
 		_kept.append(shader)
 
 
-## [param code] without the lines that write SSS_STRENGTH, the only thing the engine calls SSS by. The light through
-## thin parts (SSS_TRANSMITTANCE_*) stays: it needs none of those variants. Static and pure.
+## [param code] without the statements that write SSS_STRENGTH, the only thing the engine calls SSS by, each left as so many
+## empty lines (an error still tells the right one). The light through thin parts (SSS_TRANSMITTANCE_*) stays: it needs none
+## of those variants. Static and pure.
 static func without_sss(code: String) -> String:
-	return RegEx.create_from_string("(?m)^[ \\t]*SSS_STRENGTH\\s*=.*$").sub(code, "", true)
+	var out: String = code
+	for found: RegExMatch in RegEx.create_from_string("(?m)^[ \\t]*SSS_STRENGTH\\s*=[^;]*;.*$").search_all(code):
+		out = out.replace(found.get_string(), "\n".repeat(found.get_string().count("\n")))
+	return out

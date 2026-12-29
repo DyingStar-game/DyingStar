@@ -439,8 +439,12 @@ func _travellers_inside() -> Array[Node3D]:
 	query.transform = shape.global_transform
 	query.collision_mask = (1 << (Globals.LAYER_VEHICLE - 1)) | (1 << (Globals.LAYER_PLAYER - 1))
 	query.collide_with_bodies = true
-	for hit in space.intersect_shape(query, MAX_TRAVELLERS):
-		var node = hit.get("collider")
+	var hits := PhysicsIntersectShapeResult3D.new()  # one query per teleport: not worth keeping
+	hits.max_intersections = MAX_TRAVELLERS
+	if not space.intersect_shape_into(query, hits):
+		return out
+	for i in hits.get_intersection_count():
+		var node = hits.get_collider(i)
 		# The actor is excluded: they are sent first, by _move_actor.
 		if node == _actor or not (node is Vehicle or node is Player):
 			continue

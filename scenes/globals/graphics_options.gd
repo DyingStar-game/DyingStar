@@ -167,6 +167,11 @@ const OPTIONS : Array[Dictionary] = [
 	{"key": "skin_sss", "section": SEC_EFFECTS, "label": "%%MENU_GFX_SKIN_SSS",
 		"help": "%%MENU_GFX_HELP_SKIN_SSS", "kind": TOGGLE,
 		"default": true, "presets": [false, false, true, true]},
+	# The hair of the few nearest heads -- in the character creator, a mirror, someone talked to -- drawn hair by hair
+	# (HairPortrait): up to 3 ms of a mid-range GPU for a head that fills the screen, nothing past 3.5 m.
+	{"key": "hair_close_up", "section": SEC_EFFECTS, "label": "%%MENU_GFX_HAIR_CLOSE_UP",
+		"help": "%%MENU_GFX_HELP_HAIR_CLOSE_UP", "kind": TOGGLE,
+		"default": true, "presets": [false, true, true, true]},
 	# 2 = bicubic upscale, the engine's desktop default and so what the game always rendered.
 	{"key": "glow", "section": SEC_EFFECTS, "label": "%%MENU_GFX_GLOW",
 		"help": "%%MENU_GFX_HELP_GLOW", "kind": CHOICE,

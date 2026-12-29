@@ -63,7 +63,7 @@ func test_the_fine_feature_sliders_move_the_face_only() -> void:
 	# Made of the model's expression keys (tools/character/face_survey/feature_keys.py), which also carry about a
 	# millimetre of noise on the arms: a slider of the face must not reach below the neck.
 	var morph := HumanMorph.new(_bank)
-	for key: String in ["Eyes_EyebrowsHeight", "Eyes_EyelidsOpening", "Nose_Width"]:
+	for key: String in ["Eyes_EyebrowsHeight", "Eyes_EyelidsOpening", "Nose_Width", "Eyes_EyebrowsTail"]:
 		var slot: int = _bank.target_index(key)
 		assert_ne(slot, -1, "%s is in the bank" % key)
 		if slot == -1:
@@ -77,7 +77,8 @@ func test_the_fine_feature_sliders_move_the_face_only() -> void:
 			lowest = minf(lowest, _bank.base[v].y)
 			furthest = maxf(furthest, points[v].distance_to(_bank.base[v]))
 		assert_gt(lowest, 1.5, "%s stays above the neck (m)" % key)
-		assert_between(furthest, 0.002, 0.008, "%s: a slider's end moves the skin by millimetres" % key)
+		var most: float = 0.012 if key == "Eyes_EyebrowsTail" else 0.008  # (past the tail's hairs, on the temple)
+		assert_between(furthest, 0.002, most, "%s: a slider's end moves the skin by millimetres" % key)
 
 
 func test_a_blink_shuts_the_eyes_wherever_the_lid_slider_is() -> void:

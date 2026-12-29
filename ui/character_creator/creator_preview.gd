@@ -38,6 +38,10 @@ const AMBIENT: float = 0.35
 ## FFHQ's photos (128 European faces remade from their photo, the cheeks' chroma in Lab: 20 against 26; 25 with this),
 ## and hair with it (9 against 11). Given back after it.
 const SATURATION: float = 1.5
+## Frames a picture taken aside waits for: the face it holds still is drawn at the second, the hair settled on it at the next.
+const SHOT_FRAMES: int = 3
+## The longest a look tried on is waited for (s; about 2 as a rule): past it, it is seen as it is.
+const SETTLING_MOST: float = 20.0
 const MIN_ZOOM: float = 0.5
 const MAX_ZOOM: float = 1.6
 
@@ -55,6 +59,8 @@ const EXPRESSION_BUTTONS: Array = [
 	[&"disgust", preload("res://ui/character_creator/icons/face-grimace-regular-full.svg"), "%%CHAR_EXPR_DISGUST"],
 	[&"fear", preload("res://ui/character_creator/icons/face-frown-open-regular-full.svg"), "%%CHAR_EXPR_FEAR"],
 ]
+## The expressions without a button of their own (a photo's: PhotoDialog.made), and the one that is lit for them.
+const LIT_FOR: Dictionary = {&"smile_shut": &"smile"}
 ## An expression button's side and the gap to the view's corner (px); an idle button's tint.
 const EXPRESSION_BUTTON_PX: float = 30.0
 const EXPRESSION_MARGIN_PX: float = 12.0
@@ -71,6 +77,10 @@ var _aim := Vector3(0.0, BODY_AIM, 0.0)
 var _distance: float = BODY_DISTANCE
 var _rise: float = 0.08
 var _expressions: Dictionary = {}  # FaceLife.EXPRESSIONS key -> its button
+var _worn: int = 0  # how many looks were put on so far: tells tried() that another took its place
+var _posing: bool = false  # the one on is tried(), to be compared to a photo
+var _motion: AnimationPlayer  # the figure's
+var _breath: float = -1.0  # where in its idle clip it was when it was made to _stand(); under 0 as it breathes
 
 
 func _ready() -> void:
@@ -105,12 +115,14 @@ func _ready() -> void:
 	_looks = _puppet.get_node("HumanAppearance")
 	_looks.use_lods = false  # a slider drag shows its body in ~40 ms
 	_looks.face_life = true  # the face made here is seen close up: it blinks and looks back
+	_looks.hair_portrait = true  # and its hair is seen hair by hair
+	_looks.hair_portrait_whole = true
 	# No face units here: they make a bake ~1.3 s, and every slider drag bakes.
 	stage.add_child(_puppet)
 	_skeleton = _puppet.get_node("Body/Armature/GeneralSkeleton") as Skeleton3D
-	var player: AnimationPlayer = _puppet.get_node("AnimationPlayer")
-	if player.has_animation(&"Idle"):
-		player.play(&"Idle")
+	_motion = _puppet.get_node("AnimationPlayer")
+	if _motion.has_animation(&"Idle"):
+		_motion.play(&"Idle")
 	# The idle clip bows the head some 17 degrees (in the game, a player's camera aims it): here the face is
 	# what is being made, it looks straight ahead.
 	_skeleton.add_child(LevelHead.new())
@@ -125,6 +137,10 @@ func _ready() -> void:
 
 ## Wear [param look] on the figure (baked in the background; the previous body stays meanwhile).
 func set_appearance(look: CharacterAppearance) -> void:
+	_worn += 1
+	_posing = false
+	_stir()
+	_stand(false)
 	_looks.set_appearance(look)
 
 
@@ -135,10 +151,11 @@ func set_expression(key: StringName) -> void:
 	var face := _puppet.get_node_or_null(^"FaceLife") as FaceLife
 	if face != null:
 		face.expression = key
+	var lit: StringName = LIT_FOR.get(key, key)
 	for k: StringName in _expressions:
 		var button: Button = _expressions[k]
-		button.set_pressed_no_signal(k == key)
-		_paint_expression(button, k == key)
+		button.set_pressed_no_signal(k == lit)
+		_paint_expression(button, k == lit)
 
 
 ## The expression held on the figure's face.
@@ -193,10 +210,15 @@ func _paint_expression(button: Button, held: bool) -> void:
 ## Frame the whole body (&"body"), the face (&"face") or the head and its hair (&"hair").
 func focus(framing: StringName) -> void:
 	_framing = framing
-	# A breeze stirs the hair when the whole body is shown; none while the face or the hair is being set.
+	_stir()
+
+
+## A breeze stirs the hair when the whole body is shown; none while the face or the hair is being set, nor from the first look tried() to
+## the next one put on: nothing blows aside the hair a photo's is compared to.
+func _stir() -> void:
 	var motion: HairMotion = HairMotion.of(self)
 	if motion != null:
-		motion.breeze = CREATOR_BREEZE if framing == &"body" else Vector3.ZERO
+		motion.breeze = CREATOR_BREEZE if _framing == &"body" and not _posing else Vector3.ZERO
 
 
 func _process(delta: float) -> void:
@@ -240,25 +262,92 @@ func _gui_input(event: InputEvent) -> void:
 func portrait(size: int = CharacterSheet.THUMBNAIL_SIZE) -> Image:
 	if DisplayServer.get_name() == "headless":
 		return null  # nothing is drawn
+	var aim := Vector3(0.0, BODY_AIM, 0.0)
+	var head: int = _skeleton.find_bone("Head") if _skeleton != null else -1
+	if head != -1:
+		aim = _skeleton.global_transform * _skeleton.get_bone_global_pose(head).origin + Vector3(0.0, FACE_AIM_ABOVE_HEAD, 0.0)
+	return await _shot(size, func(camera: Camera3D) -> void:
+		camera.fov = PORTRAIT_FOV
+		camera.look_at_from_position(aim + Vector3(0.0, FACE_RISE, 1.0).normalized() * FACE_DISTANCE, aim))
+
+
+## The figure as a photo looks at its person ([param from]: PhotoMirror.stand()'s), its face at rest, a square [param size] px a side. Null
+## when nothing is drawn (headless).
+func seen(from: Dictionary, size: int) -> Image:
+	var head: int = _skeleton.find_bone("Head") if _skeleton != null else -1
+	if DisplayServer.get_name() == "headless" or head == -1:
+		return null
+	var breathes: bool = _breath < 0.0
+	_stand(true)
+	var face := _puppet.get_node_or_null(^"FaceLife") as FaceLife
+	if face != null:
+		face.still = true
+	var image: Image = await _shot(size, func(camera: Camera3D) -> void:
+		# The body at rest is what the photo was laid on: the head has moved since, level (LevelHead) but not still.
+		var moved: Vector3 = _skeleton.get_bone_global_pose(head).origin - _skeleton.get_bone_global_rest(head).origin
+		var aim: Vector3 = _skeleton.global_transform * ((from["aim"] as Vector3) + moved)
+		var way: Basis = _skeleton.global_basis.orthonormalized()
+		var distance: float = from.get("distance", FACE_DISTANCE)
+		camera.fov = rad_to_deg(2.0 * atan(float(from["half"]) / distance))
+		camera.look_at_from_position(aim + way * (from["towards"] as Vector3) * distance, aim, way * (from["up"] as Vector3)))
+	if face != null:
+		face.still = false
+	if breathes:
+		_stand(false)
+	return image
+
+
+## The figure holds its breath ([param still]), at the first moment of its idle clip, or goes on from where it was. For the pictures a
+## camera is placed for: placed by where the last frame left the head, it was up to a millimetre off, and four on a busy machine. And always
+## at the same moment, from the first look tried() to the next one put on: the character of a photo is put right by them (PhotoMirror), and
+## a photo made twice over has to give the same one.
+func _stand(still: bool) -> void:
+	if not _motion.is_playing() or still == (_breath >= 0.0):
+		return
+	if still:
+		_breath = _motion.current_animation_position
+	_motion.speed_scale = 0.0 if still else 1.0
+	_motion.seek(0.0 if still else _breath, true)
+	if not still:
+		_breath = -1.0
+
+
+## [param look] put on the figure and seen as seen() does, once all of it is there (its hair grows hair by hair, for a second):
+## what PhotoMirror reads. Null when another look was put on meanwhile (the player gave up).
+func tried(look: CharacterAppearance, from: Dictionary, size: int) -> Image:
+	if DisplayServer.get_name() == "headless":
+		return null
+	_worn += 1
+	_posing = true
+	_stir()
+	_stand(true)
+	_looks.set_appearance(look)
+	var mine: int = _worn
+	var until: int = Time.get_ticks_msec() + int(SETTLING_MOST * 1000.0)
+	while mine == _worn and not _looks.is_settled() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	var image: Image = await seen(from, size) if mine == _worn else null
+	return image if mine == _worn else null
+
+
+## A picture of the figure, [param size] px a side, by a camera of its own that [param place] sets (called before each frame drawn).
+func _shot(size: int, place: Callable) -> Image:
 	var shot := SubViewport.new()
 	shot.world_3d = _viewport.world_3d
 	shot.size = Vector2i(size, size)
 	shot.msaa_3d = Viewport.MSAA_4X
 	shot.mesh_lod_threshold = _viewport.mesh_lod_threshold
-	shot.render_target_update_mode = SubViewport.UPDATE_ONCE
+	shot.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var camera := Camera3D.new()
-	camera.fov = PORTRAIT_FOV
 	camera.near = _camera.near
 	shot.add_child(camera)
 	_viewport.add_child(shot)  # not this container's: it stretches its own viewports to its size
-	var aim := Vector3(0.0, BODY_AIM, 0.0)
-	var head: int = _skeleton.find_bone("Head") if _skeleton != null else -1
-	if head != -1:
-		aim = _skeleton.global_transform * _skeleton.get_bone_global_pose(head).origin + Vector3(0.0, FACE_AIM_ABOVE_HEAD, 0.0)
-	camera.look_at_from_position(aim + Vector3(0.0, FACE_RISE, 1.0).normalized() * FACE_DISTANCE, aim)
+	place.call(camera)
 	camera.make_current()
-	for i in 2:
+	for i in SHOT_FRAMES:
 		await get_tree().process_frame
+		place.call(camera)
+	await RenderingServer.frame_post_draw
 	var image: Image = shot.get_texture().get_image()
 	shot.queue_free()
 	return image

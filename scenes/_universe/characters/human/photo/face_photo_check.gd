@@ -8,7 +8,7 @@ extends RefCounted
 
 enum Role { FRONT, SIDE, PROFILE }
 enum Problem { NO_FACE, SEVERAL_FACES, TOO_SMALL, NOT_FRONT, NOT_TURNED, TOO_DARK, TOO_BRIGHT, BLURRY, NOT_NEUTRAL, TOO_TURNED,
-	NO_PROFILE }
+	NO_PROFILE, GLASSES }
 
 ## Each problem's text (tools/localization/localisation.csv).
 const TEXT: Dictionary = {
@@ -23,13 +23,14 @@ const TEXT: Dictionary = {
 	Problem.NOT_NEUTRAL: "%%PHOTO_CHECK_NOT_NEUTRAL",
 	Problem.TOO_TURNED: "%%PHOTO_CHECK_TOO_TURNED",
 	Problem.NO_PROFILE: "%%PHOTO_CHECK_NO_PROFILE",
+	Problem.GLASSES: "%%PHOTO_CHECK_GLASSES",
 }
 ## The face's height (forehead's top to chin, pixels) under which MediaPipe's landmarks get loose (a 100 px face
 ## gave a poor fit, 200 px good ones).
 const MIN_FACE_HEIGHT: float = 150.0
-## A front photo's largest FaceFit.turn() (about 13 degrees of yaw; the regression learnt fronts up to 18).
+## A front photo's largest FaceFit.turn() (about 13 degrees of yaw): turned more, it hides a side of the face.
 const MAX_FRONT_TURN: float = 0.2
-## The face skin's mean luminance (0..1, sRGB) bounds, and the share of clipped pixels allowed.
+## The face skin's mean luminance (0..1, sRGB) bounds, and the share of burnt pixels, or of black ones, allowed.
 const MIN_BRIGHTNESS: float = 0.18
 const MAX_BRIGHTNESS: float = 0.85
 const MAX_CLIPPED: float = 0.08
@@ -38,11 +39,10 @@ const MAX_CLIPPED: float = 0.08
 ## clearly blurred are refused.
 const MIN_SHARPNESS: float = 0.1
 const SHARP_SIZE: int = 160
-## A side photo's smallest FaceFit.turn() (about 25 degrees of yaw): less turned, it tells little the front does not,
-## and the learnt shape takes it for a 40-degree view.
+## A side photo's smallest FaceFit.turn() (about 25 degrees of yaw): less turned, it tells little the front does not.
 const MIN_SIDE_TURN: float = 0.35
-## A side photo's largest FaceFit.turn() (about 65 degrees): the reader learnt sides of 0.55 to 1.1 (Ava-256's 45
-## degree cameras) and the hair library's are 45 degrees, so a true profile (1.5 and more) is read by nothing.
+## A side photo's largest FaceFit.turn() (about 65 degrees): past it MediaPipe's landmarks are loose (MIN_PROFILE_TURN), and a
+## true profile (1.5 and more) is the profile photo's.
 const MAX_SIDE_TURN: float = 1.1
 ## A profile photo's smallest FaceFit.turn(): MediaPipe's landmarks are loose on a true profile, their turn too
 ## (Ava-256's cameras: 98 % of the 75-degree views reach it, 71-88 % of the 90-degree ones, 8-22 % of the 45-degree).
@@ -59,17 +59,17 @@ const SMILE_MEAN: Array[float] = [0.087, 0.4231, 0.0817, 0.0986, 0.164]
 const SMILE_STD: Array[float] = [0.0756, 0.0607, 0.0547, 0.025, 0.0347]
 const SMILE_WEIGHTS: Array[float] = [0.083, 2.5929, 0.8901, -0.3807, -0.5598]
 const SMILE_BIAS: float = 2.3851
-## Expression weights (FaceFit's FACS keys) past which the photo is not neutral: the fit takes an expression for
-## the face's shape only so far.
+## Expression weights (FaceFit's keys) past which the photo is not neutral: the fit tells an expression from the face's shape only so
+## far. (A smile: of FFHQ's people, by their labels, 2 in 100 weigh more than this at rest, and 94 of those who smile.)
 const MAX_EXPRESSION: Dictionary = {
-	"FACS_Happy": 0.35, "FACS_Smile_Lips_Closed": 0.4, "FACS_Mouth_Large_Opened": 0.3, "FACS_Jaw_Lower": 0.35,
+	"Smile_Shut": 0.4, "Smile_Teeth": 0.4, "FACS_Mouth_Large_Opened": 0.3, "FACS_Jaw_Lower": 0.35,
 	"FACS_aa_02": 0.35, "FACS_Eyes_Closed_Left": 0.5, "FACS_Eyes_Closed_Right": 0.5, "FACS_Kiss": 0.4,
 }
 
 
 ## What the checks look at, from [param image] and FaceDetectNative.Detect's [param detection]: { "found",
 ## "faces", "height" (px), "box_height" (the face detector's, px: a profile's landmarks are loose), "turn", "smile"
-## (smile_chance()), "lips_gap", "brightness", "clipped", "sharpness" }.
+## (smile_chance()), "lips_gap", "eyes_shut", "brightness", "clipped", "sharpness" }.
 static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	var out: Dictionary = {"found": bool(detection.get("found", false)), "faces": int(detection.get("faces", 0))}
 	if not out["found"]:
@@ -80,6 +80,7 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	out["turn"] = FaceFit.turn(points)
 	out["smile"] = smile_chance(points)
 	out["lips_gap"] = _mouth(points)[0]
+	out["eyes_shut"] = PhotoGaze.shut(points)
 	var bounds := Rect2(points[0].x, points[0].y, 0.0, 0.0)
 	for p in points:
 		bounds = bounds.expand(Vector2(p.x, p.y))
@@ -98,17 +99,19 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 		luma[i] = (0.2126 * data[i * 3] + 0.7152 * data[i * 3 + 1] + 0.0722 * data[i * 3 + 2]) / 255.0
 	# Brightness and clipping over the face's middle (the landmarks' box holds some background on a side photo).
 	var total := 0.0
-	var clipped := 0
+	var burnt := 0
+	var black := 0
 	var count := 0
 	for y in range(h / 4, h * 3 / 4):
 		for x in range(w / 4, w * 3 / 4):
 			var v: float = luma[y * w + x]
 			total += v
 			count += 1
-			if v > 0.98 or v < 0.02:
-				clipped += 1
+			burnt += 1 if v > 0.98 else 0
+			black += 1 if v < 0.02 else 0
 	out["brightness"] = total / maxi(count, 1)
-	out["clipped"] = float(clipped) / maxi(count, 1)
+	out["burnt"] = float(burnt) / maxi(count, 1)
+	out["black"] = float(black) / maxi(count, 1)
 	# Sharpness: the Laplacian's deviation over the luminance's (blur lowers the first, not the second).
 	var lap_sum := 0.0
 	var lap_sq := 0.0
@@ -163,8 +166,8 @@ static func _mouth(points: PackedVector3Array) -> PackedFloat32Array:
 	])
 
 
-## The problems of a photo for [param role] from its [param measures] (measure()) and, once fitted, the photo's
-## [param expressions] (FaceFit.fit "weights": the FACS keys').
+## The problems of a photo for [param role] from its [param measures] (measure()'s; and "glasses", PhotoLines', where its lines were read)
+## and, once fitted, the photo's [param expressions] (FaceFit.fit "weights": the FACS keys').
 static func problems(measures: Dictionary, role: Role, expressions: Dictionary = {}) -> Array[Problem]:
 	var out: Array[Problem] = []
 	if not measures.get("found", false):
@@ -186,16 +189,22 @@ static func problems(measures: Dictionary, role: Role, expressions: Dictionary =
 		out.append(Problem.TOO_TURNED)
 	if measures.has("brightness"):
 		var b: float = measures["brightness"]
-		if b < MIN_BRIGHTNESS:
+		if b < MIN_BRIGHTNESS or float(measures["black"]) > MAX_CLIPPED:
 			out.append(Problem.TOO_DARK)
-		elif b > MAX_BRIGHTNESS or float(measures["clipped"]) > MAX_CLIPPED:
+		elif b > MAX_BRIGHTNESS or float(measures["burnt"]) > MAX_CLIPPED:
 			out.append(Problem.TOO_BRIGHT)
 		if float(measures["sharpness"]) < MIN_SHARPNESS:
 			out.append(Problem.BLURRY)
+	if role == Role.FRONT and PhotoLines.wears_glasses(measures):
+		out.append(Problem.GLASSES)
 	if role == Role.FRONT and (float(measures.get("smile", 0.0)) >= MAX_SMILE or float(measures.get("lips_gap", 0.0)) >= MAX_LIPS_GAP):
 		out.append(Problem.NOT_NEUTRAL)
 		return out
 	if role == Role.FRONT:
+		# (Shut eyes are told of a photo taken: whoever looks at themselves in the webcam's window blinks.)
+		if bool(measures.get("eyes_shut", false)) and not expressions.is_empty():
+			out.append(Problem.NOT_NEUTRAL)
+			return out
 		for key: String in MAX_EXPRESSION:
 			if float(expressions.get(key, 0.0)) > float(MAX_EXPRESSION[key]):
 				out.append(Problem.NOT_NEUTRAL)

@@ -39,10 +39,13 @@ const SUBTABS: Dictionary = {
 			&"mouth": "%%CHAR_SUB_MOUTH", &"jaw": "%%CHAR_SUB_JAW", &"ears": "%%CHAR_SUB_EARS"},
 }
 ## Where the preview camera goes for each category.
-## The label of each skin detail's slider (CharacterAppearance.SKIN_DETAILS).
+## The label of each skin detail's slider (CharacterAppearance.SKIN_DETAILS and SKIN_FLAWS).
 const SKIN_DETAIL_LABELS: Dictionary = {&"freckles": "%%CHAR_SKIN_FRECKLES", &"moles": "%%CHAR_SKIN_MOLES",
 	&"wrinkles": "%%CHAR_SKIN_WRINKLES", &"redness": "%%CHAR_SKIN_REDNESS", &"eye_bags": "%%CHAR_SKIN_EYE_BAGS",
-	&"unevenness": "%%CHAR_SKIN_UNEVENNESS"}
+	&"unevenness": "%%CHAR_SKIN_UNEVENNESS", &"blemishes": "%%CHAR_SKIN_BLEMISHES", &"vessels": "%%CHAR_SKIN_VESSELS",
+	&"scars": "%%CHAR_SKIN_SCARS", &"pores": "%%CHAR_SKIN_PORES"}
+## Layouts of a skin's marks the creator offers: what its shader tells apart.
+const SKIN_LAYOUTS: int = HumanAppearance.MARK_LAYOUTS
 ## The head of hair's settings shown as sliders, 0..1 (HairCut fields), after its length.
 const HAIR_SLIDERS: Array = [["sides", "%%CHAR_HAIR_SIDES"], ["volume", "%%CHAR_HAIR_VOLUME"], ["curl", "%%CHAR_HAIR_CURL"],
 	["density", "%%CHAR_HAIR_DENSITY"], ["fringe", "%%CHAR_HAIR_FRINGE"], ["recession", "%%CHAR_HAIR_RECESSION"],
@@ -75,11 +78,12 @@ const BEARD_LABELS: Dictionary = {"none": "%%CHAR_NONE", "full": "%%CHAR_BEARD_F
 const FRAMING: Dictionary = {&"face": &"face", &"skin": &"face", &"hair": &"hair", &"eyes": &"face"}
 ## The swatch shown for each eye colour (human_catalogue.json eye_colours), and its name.
 const EYE_SWATCHES: Dictionary = {
-	"brown": [Color(0.33, 0.2, 0.1), "%%CHAR_EYE_BROWN"], "brownlight": [Color(0.55, 0.38, 0.2), "%%CHAR_EYE_HAZEL"],
+	"brown": [Color(0.33, 0.2, 0.1), "%%CHAR_EYE_BROWN"], "brownlight": [Color(0.55, 0.38, 0.2), "%%CHAR_EYE_LIGHTBROWN"],
 	"green": [Color(0.35, 0.5, 0.25), "%%CHAR_EYE_GREEN"], "bluegreen": [Color(0.3, 0.5, 0.5), "%%CHAR_EYE_BLUEGREEN"],
 	"blue": [Color(0.3, 0.45, 0.7), "%%CHAR_EYE_BLUE"], "lightblue": [Color(0.5, 0.65, 0.85), "%%CHAR_EYE_LIGHTBLUE"],
 	"deepblue": [Color(0.15, 0.25, 0.55), "%%CHAR_EYE_DEEPBLUE"], "grey": [Color(0.55, 0.58, 0.6), "%%CHAR_EYE_GREY"],
-	"ice": [Color(0.75, 0.85, 0.92), "%%CHAR_EYE_ICE"],
+	"ice": [Color(0.75, 0.85, 0.92), "%%CHAR_EYE_ICE"], "browndark": [Color(0.16, 0.09, 0.05), "%%CHAR_EYE_DARKBROWN"],
+	"amber": [Color(0.7, 0.42, 0.12), "%%CHAR_EYE_AMBER"], "hazel": [Color(0.5, 0.45, 0.24), "%%CHAR_EYE_HAZEL"],
 }
 ## The swatch of bare lips, among the colours they may wear (CharacterAppearance.LIP_TINTS).
 const LIPS_BARE_SWATCH := Color(0.78, 0.6, 0.56)
@@ -88,6 +92,15 @@ const LIPS_BARE_SWATCH := Color(0.78, 0.6, 0.56)
 const LIP_LABELS: Array[String] = ["%%CHAR_LIPS_ROSEWOOD", "%%CHAR_LIPS_NUDE", "%%CHAR_LIPS_PEACH", "%%CHAR_LIPS_CORAL",
 	"%%CHAR_LIPS_PINK", "%%CHAR_LIPS_ROSE", "%%CHAR_LIPS_MAUVE", "%%CHAR_LIPS_RED", "%%CHAR_LIPS_DEEP_RED", "%%CHAR_LIPS_WINE",
 	"%%CHAR_LIPS_PLUM", "%%CHAR_LIPS_BROWN", "%%CHAR_LIPS_FUCHSIA", "%%CHAR_LIPS_ORANGE_RED", "%%CHAR_LIPS_DARK"]
+## The same of the eye shadows' colours (CharacterAppearance.SHADOW_TINTS), and of the lines along the lashes (LINER_NAMES).
+const SHADOW_LABELS: Array[String] = ["%%CHAR_SHADOW_TAUPE", "%%CHAR_SHADOW_BROWN", "%%CHAR_SHADOW_CHARCOAL", "%%CHAR_SHADOW_PLUM",
+	"%%CHAR_SHADOW_COPPER", "%%CHAR_SHADOW_ROSE", "%%CHAR_SHADOW_BLUE", "%%CHAR_SHADOW_GREEN"]
+const LINER_LABELS: Array[String] = ["%%CHAR_NONE", "%%CHAR_LINER_THIN", "%%CHAR_LINER_FULL", "%%CHAR_LINER_WINGED"]
+const UNDER_LABELS: Array[String] = ["%%CHAR_NONE", "%%CHAR_LINER_THIN", "%%CHAR_LINER_FULL"]
+## The catalogue's eyelashes, in its order.
+const LASH_LABELS: Array[String] = ["%%CHAR_LASHES_BARE", "%%CHAR_LASHES_MASCARA"]
+## How much shadow a click on its colour puts on bare lids, of CharacterAppearance.EYE_SHADOW_MOST.
+const USUAL_SHADOW: int = 3
 ## The outfit tab: one group per GDD zone (the first zone of a garment's code), in this order.
 const GARMENT_ZONES: Array = [["1", "%%CHAR_GARMENT_HEAD"], ["3", "%%CHAR_GARMENT_TORSO"], ["4", "%%CHAR_GARMENT_ARMS"],
 	["5", "%%CHAR_GARMENT_HANDS"], ["8", "%%CHAR_GARMENT_LEGS"], ["9", "%%CHAR_GARMENT_FEET"], ["0", "%%CHAR_GARMENT_BODY"]]
@@ -335,24 +348,33 @@ func _build_rows(keep_place: bool = false) -> void:
 		MenuFocus.take.call_deferred(_rows)
 
 
+## The sex, the age and the origins carry the face with them: what sets it apart stays, the mean it is set around moves
+## (FacePopulation; nothing for a face that is not one of its own).
 func _shape_rows() -> void:
+	var apart: PackedFloat32Array = FacePopulation.own(look)
+	var with_face := func(change: Callable) -> Callable:
+		return func(v: float) -> void:
+			change.call(v)
+			FacePopulation.wear(look, apart)
 	_rows.add_child(_factory.header("%%CHAR_SUB_SHAPE"))
-	_macro_row("%%CHAR_GENDER", "gender")
+	_macro_row("%%CHAR_GENDER", "gender", with_face)
 	_slider_row("%%CHAR_AGE", HumanMacros.MIN_YEARS, HumanMacros.MAX_YEARS, 1.0, roundf(look.years()),
 			func(v: float) -> String: return "%d" % int(v),
-			func(v: float) -> void: look.macros["age"] = HumanMacros.age_of(v), "macro:age")
+			with_face.call(func(v: float) -> void: look.macros["age"] = HumanMacros.age_of(v)), "macro:age")
 	_macro_row("%%CHAR_HEIGHT", "height")
 	_modifier_rows(&"shape")
 	_rows.add_child(_factory.header("%%CHAR_ORIGIN"))
 	var origins: Array = CharacterAppearance.catalogue().get("origin_labels", [])
 	for i in mini(origins.size(), CharacterAppearance.ORIGINS):
 		_slider_row(String(origins[i]), 0.0, 1.0, 1.0 / 255.0, look.origins[i], _percent,
-				func(v: float) -> void: look.origins[i] = v, "origin:%d" % i)
+				with_face.call(func(v: float) -> void: look.origins[i] = v), "origin:%d" % i)
 
 
-func _macro_row(label_key: String, macro: String) -> void:
+## [param wrap] makes of a slider's change what else it brings (none: the change alone).
+func _macro_row(label_key: String, macro: String, wrap := Callable()) -> void:
+	var change := func(v: float) -> void: look.macros[macro] = v
 	_slider_row(label_key, 0.0, 1.0, 1.0 / 255.0, look.macros[macro], _percent,
-			func(v: float) -> void: look.macros[macro] = v, "macro:" + macro)
+			wrap.call(change) if wrap.is_valid() else change, "macro:" + macro)
 
 
 ## The face or body sliders of one catalogue tab (head, nose, torso...), in catalogue order. A face slider stops where
@@ -378,12 +400,21 @@ func _modifier_rows(tab: StringName) -> void:
 ## The overall shape (FaceAxes): each slider moves several detailed ones; its position is read from them.
 func _axis_rows() -> void:
 	for axis: Array in FaceAxes.axes():
-		var shares: Dictionary = axis[2]
-		var at: Array = [FaceAxes.value_of(look, shares)]  # where the slider was, so a move is a difference
+		var at: Array = [FaceAxes.value_of(look, axis)]  # where the slider was, so a move is a difference
 		_slider_row(axis[1], -1.0, 1.0, 1.0 / 127.0, at[0], _percent,
 				func(v: float) -> void:
-					FaceAxes.move(look, shares, v - at[0])
+					FaceAxes.move(look, axis, v - at[0])
 					at[0] = v, "axis:%s" % axis[0])
+
+
+## [param of] (a look's skin_seed) with its marks laid out the [param layout]th way, a man's shaven beard as thick as it was;
+## with the layout it had, itself again (a temper and an uneven smile come from the whole number).
+static func _laid_out(of: int, layout: int) -> int:
+	var both: int = SKIN_LAYOUTS * HumanAppearance.BEARD_THICKNESSES  # they share no divisor: one number under it has each pair
+	var out: int = of - of % both + layout
+	while out % HumanAppearance.BEARD_THICKNESSES != of % HumanAppearance.BEARD_THICKNESSES:
+		out += SKIN_LAYOUTS
+	return out if out <= 0xFFFFFFFF else out - both
 
 
 func _skin_rows() -> void:
@@ -392,12 +423,27 @@ func _skin_rows() -> void:
 			func(v: float) -> void: look.skin_tone = v, "prop:skin_tone")
 	_slider_row("%%CHAR_SKIN_WARMTH", 0.0, 1.0, 1.0 / 255.0, look.skin_warmth, _centred,
 			func(v: float) -> void: look.skin_warmth = v, "prop:skin_warmth")
+	_slider_row("%%CHAR_SKIN_ROSE", 0.0, 1.0, 1.0 / 255.0, look.skin_rose, _centred,
+			func(v: float) -> void: look.skin_rose = v, "prop:skin_rose")
 	_rows.add_child(_factory.header("%%CHAR_SKIN_DETAILS"))
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS:
 		_slider_row(SKIN_DETAIL_LABELS[detail], 0.0, 1.0, 1.0 / 255.0, look.get(detail), _percent,
 				func(v: float) -> void: look.set(detail, v), "prop:" + String(detail))
 	_slider_row("%%CHAR_SKIN_DIMPLES", 0.0, 1.0, 1.0 / 255.0, look.dimples, _percent,
 			func(v: float) -> void: look.dimples = v, "prop:dimples")
+	_rows.add_child(_factory.header("%%CHAR_SKIN_FLAWS"))
+	for flaw: StringName in CharacterAppearance.SKIN_FLAWS:
+		_slider_row(SKIN_DETAIL_LABELS[flaw], 0.0, 1.0, 1.0 / 255.0, look.get(flaw), _percent,
+				func(v: float) -> void: look.set(flaw, v), "prop:" + String(flaw))
+	# Where they are, and the moles, the freckles and the lines with them.
+	_slider_row("%%CHAR_SKIN_LAYOUT", 0.0, SKIN_LAYOUTS - 1.0, 1.0, float(look.skin_seed % SKIN_LAYOUTS),
+			func(v: float) -> String: return "%d" % (int(v) + 1),
+			func(v: float) -> void: look.skin_seed = _laid_out(look.skin_seed, int(v)), "prop:skin_seed")
+	_rows.add_child(_factory.header("%%CHAR_FACE_MAKEUP"))
+	_slider_row("%%CHAR_FOUNDATION", 0.0, 1.0, 1.0 / 255.0, look.foundation, _percent,
+			func(v: float) -> void: look.foundation = v, "prop:foundation")
+	_slider_row("%%CHAR_BLUSH", 0.0, 1.0, 1.0 / 255.0, look.blush, _percent,
+			func(v: float) -> void: look.blush = v, "prop:blush")
 	_rows.add_child(_factory.header("%%CHAR_LIPS"))
 	var lips_line: HBoxContainer = _factory.row("%%CHAR_LIPS_COLOUR")
 	_row_tools(lips_line, "prop:lip_colour")
@@ -427,7 +473,11 @@ func _hair_rows() -> void:
 	_slider_row("%%CHAR_HAIR_RED", 0.0, 1.0, 1.0 / 255.0, look.hair_pheomelanin, _percent,
 			func(v: float) -> void: look.hair_pheomelanin = v, "prop:hair_pheomelanin")
 	_slider_row("%%CHAR_HAIR_GREY", 0.0, 1.0, 1.0 / 255.0, look.hair_grey, _percent,
-			func(v: float) -> void: look.hair_grey = v, "prop:hair_grey")
+			func(v: float) -> void:
+				look.hair_grey = v
+				if look.beard == 0:  # (a shaven beard's shade shows too, and has no slider)
+					look.beard_grey = v,
+			"prop:hair_grey")
 	_beard_row()
 	if look.beard > 0:  # the beard's settings (BeardCut), through look.beard_cut each time
 		_slider_row("%%CHAR_BEARD_LENGTH", 0.0, 1.0, 1.0 / 255.0, look.beard_cut.length,
@@ -438,6 +488,8 @@ func _hair_rows() -> void:
 					func(v: float) -> void: look.beard_cut.set(row[0], v), "beard_cut:" + String(row[0]))
 		_pick_row("%%CHAR_BEARD_SHAPE", BEARD_SHAPES, look.beard_cut.shape,
 				func(i: int) -> void: look.beard_cut.shape = i, "beard_cut:shape")
+		_slider_row("%%CHAR_BEARD_GREY", 0.0, 1.0, 1.0 / 255.0, look.beard_grey, _percent,
+				func(v: float) -> void: look.beard_grey = v, "prop:beard_grey")
 	if CharacterAppearance.choice_count("eyebrows") > 0:
 		_rows.add_child(_factory.header("%%CHAR_EYEBROWS"))
 		_choice_row("%%CHAR_EYEBROWS", "eyebrows", look.eyebrows, func(i: int) -> void: look.eyebrows = i, "prop:eyebrows")
@@ -445,9 +497,12 @@ func _hair_rows() -> void:
 		_slider_row("%%CHAR_EYEBROW_SHADE", 0.0, float(CharacterAppearance.BROW_SHADES), 1.0, float(look.brow_shade),
 				func(v: float) -> String: return tr("%%CHAR_EYEBROW_AS_HAIR") if roundi(v) == 0 else "%d" % roundi(v),
 				func(v: float) -> void: look.brow_shade = roundi(v), "prop:brow_shade")
-	if CharacterAppearance.choice_count("eyelashes") > 0:
-		_choice_row("%%CHAR_EYELASHES", "eyelashes", look.eyelashes, func(i: int) -> void: look.eyelashes = i,
-				"prop:eyelashes")
+		_slider_row("%%CHAR_EYEBROW_GREY", 0.0, 1.0, 1.0 / CharacterAppearance.BROW_GREYS, look.brow_grey, _percent,
+				func(v: float) -> void: look.brow_grey = v, "prop:brow_grey")
+		_slider_row("%%CHAR_EYEBROW_DENSITY", 0.0, 1.0, 1.0 / 255.0, look.brow_density, _percent,
+				func(v: float) -> void: look.brow_density = v, "prop:brow_density")
+		_slider_row("%%CHAR_EYEBROW_THICKNESS", 0.0, 1.0, 1.0 / 255.0, look.brow_thickness, _centred,
+				func(v: float) -> void: look.brow_thickness = v, "prop:brow_thickness")
 
 
 ## The style a head of hair starts from (HairCut.PRESETS, by catalogue id, then HairCut.MORE_PRESETS), or none:
@@ -529,6 +584,27 @@ func _eye_rows() -> void:
 	for colour: Variant in CharacterAppearance.catalogue()["eye_colours"]:
 		swatches.append(EYE_SWATCHES.get(colour, [Color.GRAY, "%%CHAR_EYE_COLOUR"]))
 	_swatch_grid(swatches, look.eye_colour, func(i: int) -> void: look.eye_colour = i, 5)
+	_rows.add_child(_factory.header("%%CHAR_EYE_MAKEUP"))
+	_slider_row("%%CHAR_EYE_SHADOW", 0.0, float(CharacterAppearance.EYE_SHADOW_MOST), 1.0, float(look.eye_shadow),
+			func(v: float) -> String: return tr("%%CHAR_NONE") if roundi(v) == 0 else "%d" % roundi(v),
+			func(v: float) -> void: look.eye_shadow = roundi(v), "prop:eye_shadow")
+	var shadow_line: HBoxContainer = _factory.row("%%CHAR_SHADOW_COLOUR")
+	_row_tools(shadow_line, "prop:shadow_colour")
+	_rows.add_child(shadow_line)
+	var shadows: Array = []
+	for i in CharacterAppearance.SHADOW_TINTS.size():
+		shadows.append([CharacterAppearance.SHADOW_TINTS[i], SHADOW_LABELS[i]])
+	_swatch_grid(shadows, look.shadow_colour, _wear_shadow, 8)
+	_pick_row("%%CHAR_EYE_LINER", LINER_LABELS, look.eye_liner, func(i: int) -> void: look.eye_liner = i, "prop:eye_liner")
+	_pick_row("%%CHAR_EYE_LINER_UNDER", UNDER_LABELS, look.eye_under, func(i: int) -> void: look.eye_under = i, "prop:eye_under")
+	_pick_row("%%CHAR_EYELASHES", LASH_LABELS, look.eyelashes, func(i: int) -> void: look.eyelashes = i, "prop:eyelashes")
+
+
+## The eye shadow of colour [param colour]: a usual amount of it on lids that wear none.
+func _wear_shadow(colour: int) -> void:
+	look.shadow_colour = colour
+	if look.eye_shadow == 0:
+		look.eye_shadow = USUAL_SHADOW
 
 
 ## A grid of round colour buttons, [param columns] a line: [param swatches] are [Color, tooltip] each, [param current]
@@ -608,7 +684,7 @@ func _garment_row(label_key: String, choices: Array[int], key: String) -> void:
 	_rows.add_child(line)
 
 
-## A line choosing one asset of [param kind] (eyebrows, eyelashes...): "None", then "Style 1", "Style 2"...
+## A line choosing one asset of [param kind] (eyebrows...): "None", then "Style 1", "Style 2"...
 func _choice_row(label_key: String, kind: String, current: int, apply: Callable, key: String = "") -> void:
 	var line: HBoxContainer = _factory.row(label_key)
 	var picker: OptionButton = _factory.option_button()
@@ -847,12 +923,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 
-## The look made from the player's photos (PhotoDialog), over the body chosen so far: undoable like any change.
+## A character made from the player's photos (PhotoDialog), of nothing else: it takes the place of the look being edited,
+## undoable like any change.
 func _from_photos() -> void:
 	_commit_pending()
 	var dialog := PhotoDialog.new()
-	dialog.base = look.duplicate_appearance()
-	dialog.made.connect(func(made_look: CharacterAppearance) -> void: _show(made_look))
+	dialog.preview = _preview
+	dialog.made.connect(func(made_look: CharacterAppearance, expression: StringName) -> void:
+		_show(made_look)
+		# It is about to be set against the photo: at rest, who smiles on it looks like someone else, and older. The button is lit.
+		_preview.set_expression(expression))
+	dialog.given_up.connect(func() -> void: _preview.set_appearance(look))
+	# The arrows do not reach the creator's own lines behind it: one moved would change the figure while the photo is compared to it.
+	var behind: Control = $Root
+	behind.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	dialog.tree_exiting.connect(func() -> void: behind.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED)
 	add_child(dialog)
 
 

@@ -10,8 +10,9 @@ enum Shape { ROUNDED, SQUARE, POINTED }
 const BYTES: int = 8
 ## Zones of the face a beard covers, in HairHead.beard_zones order.
 const ZONES: Array[StringName] = [&"moustache", &"chin", &"cheeks", &"neck"]
-## Under this hair length (m) a beard is a stubble: the shell alone.
-const SHELL_ONLY_BELOW: float = 0.004
+## Under this hair length (m) a beard is a stubble: no hairs in the head's mesh, the skin's shade and, from close by, the
+## hairs of a HairPortrait.
+const STUBBLE_BELOW: float = 0.004
 
 ## 0..1: how much of each zone it covers.
 var moustache: float = 1.0
@@ -26,6 +27,9 @@ var density: float = 0.6
 var connect: float = 1.0
 ## Shape: the bottom of a long beard.
 var shape: int = Shape.ROUNDED
+## 0..1: how much its hairs curl. Not a setting of the beard's, nor stored with it: the head's hair gives it
+## (CharacterAppearance.beard_grown).
+var curl: float = 0.0
 
 const PRESETS: Dictionary = {
 	"full": {"length": 0.33},
@@ -47,8 +51,13 @@ func hair_length() -> float:
 	return 0.0015 + 0.12 * pow(length, 1.6)
 
 
-func shell_only() -> bool:
-	return hair_length() < SHELL_ONLY_BELOW
+## The length its hairs are measured by along them (m): none is longer. (The strands shader's COLOR.r is a share of it.)
+func reach() -> float:
+	return hair_length() * 1.15
+
+
+func is_stubble() -> bool:
+	return hair_length() < STUBBLE_BELOW
 
 
 ## How much of zone [param z] (ZONES order) it covers.
@@ -82,4 +91,4 @@ static func from_bytes(data: PackedByteArray) -> BeardCut:
 
 
 func key() -> String:
-	return to_bytes().hex_encode()
+	return "%s_%d" % [to_bytes().hex_encode(), roundi(curl * 255.0)]

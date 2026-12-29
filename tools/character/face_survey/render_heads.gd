@@ -94,6 +94,7 @@ static func training_look(rng: RandomNumberGenerator) -> CharacterAppearance:
 		a.modifiers[id] = absf(v) if sliders[id]["unipolar"] else v
 	a.skin_tone = rng.randf()
 	a.skin_warmth = rng.randf_range(0.3, 0.7)
+	a.skin_rose = rng.randf_range(0.3, 0.7)
 	a.eye_colour = rng.randi() % 9
 	a.eyebrows = rng.randi() % maxi(CharacterAppearance.choice_count("eyebrows"), 1)
 	a.hair_eumelanin = rng.randf()
@@ -114,6 +115,7 @@ static func flame_look(rng: RandomNumberGenerator) -> CharacterAppearance:
 			a.modifiers[id] = clampf(rng.randfn(0.0, 1.0) / CharacterAppearance.FLAME_RANGE, -1.0, 1.0)
 	a.skin_tone = rng.randf()
 	a.skin_warmth = rng.randf_range(0.3, 0.7)
+	a.skin_rose = rng.randf_range(0.3, 0.7)
 	a.eye_colour = rng.randi() % 9
 	a.eyebrows = rng.randi() % maxi(CharacterAppearance.choice_count("eyebrows"), 1)
 	a.hair_eumelanin = rng.randf()
@@ -135,14 +137,15 @@ func _render(look: CharacterAppearance, yaw: float, stem: String, size: int, pit
 	head.mesh = baked.head_mesh
 	for s in baked.head_mesh.get_surface_count():
 		head.set_surface_override_material(s, CharacterMaterials.human_material(baked.head_surface_assets[s], look, true))
-	head.set_instance_shader_parameter(&"skin_look", Vector4(look.skin_tone, look.skin_warmth, 0.0, 0.5))
+	head.set_instance_shader_parameter(&"skin_look", Vector4(look.skin_tone, 0.0, 0.0, 0.5))
+	head.set_instance_shader_parameter(&"skin_hue", look.skin_hue())
 	var hair: Color = look.hair_colour().srgb_to_linear()
 	head.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
-	var brow: Color = look.brow_colour().srgb_to_linear()
-	head.set_instance_shader_parameter(&"brow_colour", Vector4(brow.r, brow.g, brow.b, 1.0 if look.brow_shade > 0 else 0.0))
+	head.set_instance_shader_parameter(&"brow_colour", HumanAppearance.brow_paint(look))
 	var lips: Color = look.lip_tint()
 	var lips_linear: Color = lips.srgb_to_linear()
 	head.set_instance_shader_parameter(&"lip_paint", Vector4(lips_linear.r, lips_linear.g, lips_linear.b, lips.a))
+	head.set_instance_shader_parameter(&"face_motion", Vector4(0.0, HumanAppearance.stubble_of(look), 0.0, look.eye_paint()))
 	var eye: Color = look.eye_tint().srgb_to_linear()
 	head.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
 	_holder.add_child(head)

@@ -90,6 +90,8 @@ class Job extends RefCounted:
 	var local_cache := {}
 
 
+## In [method build]'s "fine", a refined cell whose points are not where the grid says: no object stands on them.
+const FINE_LEFT_OUT := 255
 ## The sub-grid of a chunk refined for the pack canyons' walls alone (GradeSettings.REFINE_K elsewhere).
 static var pack_refine_k := 4
 ## Such a chunk's patch is built by the frame's C# half (TileFrameNative.RefinePackPrepare / Finish) when its
@@ -129,7 +131,10 @@ static var pack_break_diagonal := true
 ##     quad_of: PackedInt32Array (cell of each sub-vertex),
 ##     frac: PackedVector2Array (a/k, b/k of each sub-vertex in its cell),
 ##     tris: PackedInt32Array — indices < (res+1)² are coarse vertices,
-##           (res+1)² + i is sub-vertex i }.
+##           (res+1)² + i is sub-vertex i,
+##     fine: what an object standing on the refined cells needs of them (NovaScatter.Ground.fine, whose form it has), []
+##           for none. A cell refined for a pack canyon alone is not in it (CanyonBlocks.ground_of adds it, its quads
+##           having their own diagonals); one slid onto a crack's rim is marked FINE_LEFT_OUT }.
 static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_ctx: Dictionary,
 		sampler: Callable, outward: bool, laps: Dictionary = {}, native: Dictionary = {},
 		pk_samples: PackedFloat64Array = PackedFloat64Array()) -> Dictionary:
@@ -334,6 +339,14 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 	var normals := PackedVector3Array()
 	var quad_of := PackedInt32Array()
 	var frac := PackedVector2Array()
+	var fine_h := PackedFloat32Array()
+	var fine_from := PackedInt32Array()
+	fine_from.resize(res * res)
+	var fine_levels := PackedByteArray()
+	fine_levels.resize(res * res)
+	var fine_level := 0  # k is 2 to this
+	while 1 << fine_level < k:
+		fine_level += 1
 	# Shared edge sub-vertices: key → global index.
 	var edge_cache := {}
 	var job := Job.new()
@@ -497,6 +510,15 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 			# are joined, not a floor corner to one high on the cliff). Inside the sub-quad only: the edges, shared
 			# with the neighbours, do not change.
 			var shortest := pk_cell[yi * res + xi] == 1
+			# Not a cell a crack's rim slid: its nodes stand up to 35 m beside their place on the grid, where an object is
+			# laid, and it would stand on the plateau's height over the crack's floor.
+			if slid:
+				fine_levels[qi] = FINE_LEFT_OUT
+			elif not shortest and 1 << fine_level == k:
+				fine_levels[qi] = fine_level
+				fine_from[qi] = fine_h.size()
+				for p: Vector3 in cell_pos:
+					fine_h.append(p.length() - radius)
 			# The bore test's lines for this cell: none when no tunnel can reach it, else the segments
 			# that can be the nearest to one of its vertices.
 			var cell_pieces: Array = []
@@ -527,8 +549,13 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 		# The rest of the cell loop: edges, normals, triangles (the samples counted apart).
 		var spent := int(laps.get("r_sample", 0)) + int(laps.get("r_bed", 0)) - spent0
 		_lap(laps, "r_tris", t_lap + spent)
+	var fine: Array = []
+	if fine_levels.count(0) < fine_levels.size():
+		var across := PackedByteArray()  # its quads are all cut as the grid's
+		across.resize(fine_h.size())
+		fine = [fine_levels, fine_from, fine_h, across, radius]
 	return {"quads": quads, "pos": pos, "dirs": dirs, "normals": normals,
-			"quad_of": quad_of, "frac": frac, "tris": job.tris}
+			"quad_of": quad_of, "frac": frac, "tris": job.tris, "fine": fine}
 
 
 ## Does the corner described by [param q] (GradeGeom.nearest_on_pieces) sit

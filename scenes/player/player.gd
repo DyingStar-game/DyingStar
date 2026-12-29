@@ -392,6 +392,12 @@ var tap_serial: int = 0
 ## Until when (Time.get_ticks_msec) the finger stays on the screen at tap_point: the button is held down
 ## (ScreenPoke). 0: not held. Pushed forward on the owner while it presses, on the others by each "hold:".
 var tap_hold_until_ms: int = 0
+## The last thing this body's hand worked with E, a door's handle or a button (BodyHands): its point in this body's frame, and
+## a counter that changes with each one -- an EVENT, which BodyRigs plays once. Set on every client by the server's word of it.
+var reach_point: Vector3 = Vector3.ZERO
+var reach_serial: int = 0
+## Whether a remote VR player's own hands move this avatar's arms (VrArms): nothing else may.
+var vr_hands_live: bool = false
 
 var spawn_position: Vector3 = Vector3.ZERO
 var spawn_up: Vector3 = Vector3.UP
@@ -630,9 +636,9 @@ var vr_rig: VrRig = null
 var torch_uv: bool = false
 var _torch_white := Color.WHITE
 var _torch_white_energy := -1.0
-## Where the torch sits relative to the HEAD BONE, which PlayerClient mounts it on. The bone sits at the
-## base of the skull, so the lamp has to come forward (-Z) and up to clear the face instead of shining
-## from inside it. Tune live in the Inspector.
+## Where the torch shines from, in metres from the EYES (the camera pivot), in the view's axes: up (+Y)
+## and forward (-Z) to clear the face instead of shining from inside it (CharacterAnimator.aim_torch).
+## Tune live in the Inspector.
 @export var torch_head_offset: Vector3 = Vector3(0, 0.08, -0.2)
 @export_group("Torch UV")
 ## Visible colour of the torch in UV mode: the faint violet glow of a UV lamp (the UV itself is the beam).

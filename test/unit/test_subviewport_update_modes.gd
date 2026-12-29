@@ -31,13 +31,16 @@ const ALLOWED : Dictionary = {
 	"res://scenes/benchmark/benchmark_facts.gd": "names the mode in the report, never sets it",
 	# Live only while a repair is on the screen and it is seen; otherwise drawn once (UPDATE_ONCE).
 	"res://ui/screens/wall_screen.gd": "live only during a repair, while the screen is seen",
+	# The creator's portraits and what a photo is compared to: made for a picture of a few frames, freed with it.
+	"res://ui/character_creator/creator_preview.gd": "drawn for the few frames of one picture, then freed",
 	# Authoring benches run by hand, never in the game: each renders its own preview every frame.
 	"res://tools/character/face_survey/random_faces.gd": "offline bench: renders faces to files",
 	"res://tools/character/face_survey/render_heads.gd": "offline bench: renders heads to files",
 	"res://tools/character/face_survey/creator_survey.gd": "offline bench: renders the creator survey to files",
 	"res://tools/character/face_survey/passenger_candidates.gd": "offline bench: renders the intro's candidates to files",
-	"res://tools/character/face_survey/render_types.gd": "offline bench: renders face types to files",
 	"res://tools/character/face_survey/photo_pairs.gd": "offline bench: renders photo look-alikes to files",
+	"res://tools/character/face_survey/look_views.gd": "offline bench: renders what the photo's network learns from",
+	"res://tools/character/face_survey/light_stage.gd": "offline bench: renders heads under one lamp after another to files",
 	"res://tools/character/hair_groom/hair_bench.gd": "offline bench: hair preview",
 	"res://tools/character/hair_groom/hair_motion_bench.gd": "offline bench: hair motion preview",
 	"res://tools/stargrot/cave_workbench.gd": "offline workbench, only while its preview is visible",

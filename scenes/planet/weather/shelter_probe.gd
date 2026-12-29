@@ -28,6 +28,8 @@ const LEE_WIND_CUT: float = 0.8
 ## Under this wind (m/s) there is nothing to hide from: the upwind ray is not cast.
 const CALM_MS: float = 0.5
 
+static var _ray := ReusableRay.new()  # the up-to-six rays of a probe, each read before the next
+
 
 ## The numbers from the hits: {"enclosed": 0..1 (the share of the five rays around that hit),
 ## "lee": 0..1 (an obstacle upwind, the closer the more), "shelter": 0..1 (what the ears and the eyes
@@ -90,11 +92,6 @@ static func probe(body: Node3D, eye: Vector3, up: Vector3, wind: Vector3, mask: 
 ## Distance (m) to the first obstacle along [param dir] from [param from] within [param reach], -1 for none.
 static func _distance(space: PhysicsDirectSpaceState3D, from: Vector3, dir: Vector3, reach: float, mask: int,
 		exclude: Array[RID]) -> float:
-	var params := PhysicsRayQueryParameters3D.create(from, from + dir * reach)
-	params.collision_mask = mask
-	params.exclude = exclude
-	# NOT `:=` — an untyped Dictionary from the physics server breaks inference.
-	var hit = space.intersect_ray(params)
-	if hit.is_empty():
+	if not _ray.cast(space, from, from + dir * reach, mask, exclude):
 		return -1.0
-	return from.distance_to(hit["position"])
+	return from.distance_to(_ray.hit.position)

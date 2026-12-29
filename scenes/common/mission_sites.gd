@@ -25,6 +25,8 @@ const HEIGHT_M := 1.0
 const MAX_VIEW_M := 100000.0
 ## Missions read at once: a player holds a handful.
 const LIST_LIMIT := 50
+## The categories of the missions read in full: an inspection's zone ("exploration"), a repair ("divers").
+const DETAILED_CATEGORIES: Array[String] = ["exploration", "divers"]
 
 ## The zones of the player's active missions: [{"name", "scene", "poi", "position": Vector3, "radius":
 ## float}], "poi" the id of the zone's point of interest ("" when it has none).
@@ -104,19 +106,24 @@ static func refresh() -> void:
 	if not bool(listed.get("ok", false)):
 		return
 	var sites: Array = []
+	var repairs: Array[String] = []
 	var held: Dictionary = {}
 	for row: Dictionary in ServiceTypes.mission_rows(listed.get("data")):
 		var mission: Variant = row.get("mission")
 		if mission is Dictionary:
 			held[str(mission.get("id", ""))] = true
-		# Only the missions that send somewhere are asked for in full (the list has no objectives).
-		if not (mission is Dictionary) or str(mission.get("category", "")) != "exploration":
+		# Only the missions that send somewhere are asked for in full (the list has no objectives): an
+		# inspection's zone, a repair's machine or damaged vehicle (RepairTarget).
+		var category := str(mission.get("category", "")) if mission is Dictionary else ""
+		if category not in DETAILED_CATEGORIES:
 			continue
 		var detail: Dictionary = await PlayerServices.mission_get(str(mission.get("id", "")))
 		var data: Variant = detail.get("data")
 		if bool(detail.get("ok", false)) and data is Dictionary:
 			sites.append_array(sites_of(data.get("objectives")))
+			repairs.append_array(RepairTarget.ids_of(data, data.get("objectives")))
 	_sites = sites
+	RepairTarget.set_held(repairs)
 	# The DataPad's "Locate" previews a held mission's zone; done, its zone stayed on every chart, the
 	# vehicle's included (playtest 2026-11-28).
 	if preview_outlived(_previewed_mission, _held_ids, held):

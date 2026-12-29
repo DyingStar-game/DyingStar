@@ -404,7 +404,7 @@ public partial class HairMotionNative : RefCounted
     private sealed class Tracked
     {
         public Skeleton3D Skeleton;
-        public MeshInstance3D Hair, Head, Double;
+        public MeshInstance3D Hair, Head, Double, Portrait, Beard;
         public Node3D Frame;
         public int HeadBone = -1;
         public int[] CapBone = Array.Empty<int>();
@@ -417,10 +417,11 @@ public partial class HairMotionNative : RefCounted
         public double Amount;
         public bool Reset = true, StillSet, HasLast, Sheltered;
         public Vector3 Swing, SwingSpeed, Last, Speed, Accel, Wind, Air;
-        public Vector4 HairValue = new(-1, 0, 0, 0), HeadValue = new(-1, 0, 0, 0);
+        public Vector4 HairValue = Untold, HeadValue = Untold, BeardValue = Untold;
         public bool Moves => SimFree.Length > 0 && GodotObject.IsInstanceValid(Hair);
     }
 
+    private static readonly Vector4 Untold = new(-1, 0, 0, 0);
     private readonly Dictionary<int, Tracked> _tracked = new();
     private readonly List<int> _freeRows = new();
     private Image _image;
@@ -489,9 +490,11 @@ public partial class HairMotionNative : RefCounted
     /// <summary>
     /// What HairMotion chose for avatar [id] (four times a second): the tier it wants, its frame (its planet, or null),
     /// the wind there (m/s, frame space), whether the air around it goes where it goes ([sheltered]: in a seat, or
-    /// on no planet -- the wind is then the air's own speed past it) and its mirror double's hair (or null).
+    /// on no planet -- the wind is then the air's own speed past it), its mirror double's hair, and its own hair and
+    /// beard drawn hair by hair (HairPortrait): each null without one.
     /// </summary>
-    public void Steer(int id, int want, Node3D frame, Vector3 wind, bool sheltered, MeshInstance3D doubleHair)
+    public void SteerAll(int id, int want, Node3D frame, Vector3 wind, bool sheltered, MeshInstance3D doubleHair,
+        MeshInstance3D portrait, MeshInstance3D beard)
     {
         if (!_tracked.TryGetValue(id, out Tracked t))
             return;
@@ -499,7 +502,12 @@ public partial class HairMotionNative : RefCounted
         t.Frame = frame;
         t.Wind = wind;
         t.Sheltered = sheltered;
-        t.Double = doubleHair;
+        if (t.Double == doubleHair && t.Portrait == portrait && t.Beard == beard)
+            return;
+        (t.Double, t.Portrait, t.Beard) = (doubleHair, portrait, beard);
+        // The new one has been told nothing: all are told again, a settled avatar's too.
+        t.HairValue = t.HeadValue = t.BeardValue = Untold;
+        t.StillSet = false;
     }
 
     /// <summary>The texture row avatar [id]'s strands are written to, or -1.</summary>
@@ -520,7 +528,7 @@ public partial class HairMotionNative : RefCounted
             {
                 if (!t.StillSet)
                 {
-                    SetHead(t, Vector4.Zero);
+                    SetBeard(t, Vector3.Zero, 0.0);
                     SetHair(t, Vector4.Zero);
                     t.StillSet = true;
                 }
@@ -589,11 +597,7 @@ public partial class HairMotionNative : RefCounted
             }
             Vector3 shown = t.Swing * (t.Tier != Still ? t.Amount : 0.0);
             Basis frameBasis = frame != null ? frame.GlobalBasis : Basis.Identity;
-            if (GodotObject.IsInstanceValid(t.Head) && t.BeardLength > 0.0)
-            {
-                Vector3 beard = t.Head.GlobalBasis.Inverse() * (frameBasis * shown);
-                SetHead(t, new Vector4((float)beard.X, (float)beard.Y, (float)beard.Z, (float)t.BeardLength));
-            }
+            SetBeard(t, frameBasis * shown, t.BeardLength);
             if (!t.Moves)
             {
                 t.Reset = false;
@@ -650,16 +654,34 @@ public partial class HairMotionNative : RefCounted
             return;
         t.HairValue = value;
         t.Hair.SetInstanceShaderParameter(HairMotionName, value);
+        if (GodotObject.IsInstanceValid(t.Portrait))
+            t.Portrait.SetInstanceShaderParameter(HairMotionName, value);
         if (GodotObject.IsInstanceValid(t.Double))
             t.Double.SetInstanceShaderParameter(HairMotionName, value);
     }
 
-    private static void SetHead(Tracked t, Vector4 value)
+    /// <summary>
+    /// The avatar's beard, if it is long enough to, swings by [shown] (m at 10 cm past its fixed length, world axes), [length]
+    /// (m) long: the head's mesh, and the hairs drawn in its place, each in its own axes. Its double copies them.
+    /// </summary>
+    private static void SetBeard(Tracked t, Vector3 shown, double length)
     {
-        if (!GodotObject.IsInstanceValid(t.Head) || t.BeardLength <= 0.0 || value == t.HeadValue)
+        if (t.BeardLength <= 0.0)
             return;
-        t.HeadValue = value;
-        t.Head.SetInstanceShaderParameter(HairMotionName, value);
+        SwingBeard(t.Head, shown, length, ref t.HeadValue);
+        SwingBeard(t.Beard, shown, length, ref t.BeardValue);
+    }
+
+    private static void SwingBeard(MeshInstance3D mesh, Vector3 shown, double length, ref Vector4 told)
+    {
+        if (!GodotObject.IsInstanceValid(mesh))
+            return;
+        Vector3 own = mesh.GlobalBasis.Inverse() * shown;
+        var value = new Vector4((float)own.X, (float)own.Y, (float)own.Z, (float)length);
+        if (value == told)
+            return;
+        told = value;
+        mesh.SetInstanceShaderParameter(HairMotionName, value);
     }
 
     private void Release(Tracked t)

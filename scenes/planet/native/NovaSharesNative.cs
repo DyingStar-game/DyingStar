@@ -223,6 +223,21 @@ public partial class NovaSharesNative : RefCounted
         return -1;
     }
 
+    /// <summary>CLIP_EDGE_TOL_DEG alone, for who only asks TryVariant.</summary>
+    public void SetTolerance(double clipTol) => _clipTol = clipTol;
+
+    /// <summary>The variant at dir among the zones of its tile of that level (PlanetChunk.nova_variant_in); false, and the tile it
+    /// lacks, when it was not given them (AddTile).</summary>
+    internal bool TryVariant(Vector3 dir, long level, out int id, out long missing)
+    {
+        missing = HealpixNative.Vec2PixNest(level, dir.X, dir.Y, dir.Z);
+        id = 1;
+        if (!_tiles.TryGetValue(missing, out Tile tile))
+            return false;
+        id = VariantAt(tile, dir);
+        return true;
+    }
+
     /// <summary>PlanetChunk.nova_variant_at.</summary>
     private int VariantAt(Tile t, Vector3 dir)
     {

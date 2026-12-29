@@ -236,6 +236,39 @@ func test_the_scatter_stands_on_the_cut_wall() -> void:
 			"a tunnel's mouth")
 
 
+## The cells a road's cutting refined first (GradeRefine.build's "fine") stay as it gave them, or left out, on a canyon's chunk:
+## the server asks for the canyon's on every chunk, the client on those of a canyon alone.
+func test_a_roads_cells_stay_as_the_road_left_them() -> void:
+	if CanyonBlocks.native_script() == null:
+		pending("no C# assembly")
+		return
+	var centre := Vector3(0.0, 1000.0, 0.0)
+	var skip := PackedByteArray([1, 1, 1, 0])
+	var verts := PackedVector3Array()
+	var tris := PackedInt32Array()
+	tris.resize(6 * skip.size())
+	for q in 3:
+		for b in 2:
+			for a in 2:
+				var v := verts.size()
+				for k in 4:
+					verts.append(Vector3(0.0, 10.0 * q + k, 0.0))
+				tris.append_array([v, v + 1, v + 2, v + 1, v + 3, v + 2])
+	var road := PackedFloat32Array()
+	road.resize(9)
+	road.fill(42.0)
+	var across := PackedByteArray()
+	across.resize(9)
+	var levels := PackedByteArray([1, GradeRefine.FINE_LEFT_OUT, 0, 0])
+	var fine: Array = CanyonBlocks.native_script().new().Ground(verts, tris, skip, centre, 900.0,
+			[levels, PackedInt32Array([0, 0, 0, 0]), road, across, 900.0], PackedVector3Array())
+	var ground := NovaScatter.Ground.new(2, PackedVector3Array(), PackedInt32Array(), centre, fine)
+	assert_eq(ground.fine_at(0, 0, 0.3, 0.3)[0], 942.0, "the road's own")
+	assert_true(ground.fine_at(1, 0, 0.3, 0.3).is_empty(), "left to the grid")
+	assert_almost_eq(ground.fine_at(0, 1, 0.0, 0.0)[0], 1020.0, 1e-3, "the canyon's, read at its own triangles")
+	assert_true(ground.fine_at(1, 1, 0.3, 0.3).is_empty(), "not cut finer")
+
+
 ## On the cells left whole too, each on its two triangles, whichever way they part.
 func test_the_scatter_stands_on_the_whole_cells() -> void:
 	if CanyonBlocks.native_script() == null:
@@ -277,6 +310,7 @@ func test_the_scatter_stands_on_the_whole_cells() -> void:
 			if turned[q]:
 				h = a + u * (b - a) + v * (d - b) if u > v else a + v * (c - a) + u * (d - c)
 			worst = maxf(worst, absf(ground.fine_at(q % RES, yi, u, v)[0] - 1000.0 - h))
+			worst = maxf(worst, absf(ground.fine_at(q % RES, yi, u, v)[3] - 1000.0 - minf(minf(a, b), minf(c, d))))
 	assert_lt(worst, 0.001)
 
 

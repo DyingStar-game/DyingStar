@@ -154,7 +154,8 @@ public partial class CanyonBlocksNative : RefCounted
 
     /// <summary>
     /// What is scattered on the ground of the quads replaced by finer triangles stands on (NovaScatter.Ground.fine), added to
-    /// what another change of the ground cut finer (fine; empty: none). grid: the chunk's grid's points, whose other quads are
+    /// what another change of the ground cut finer (fine; empty: none), whose
+    /// cells stay as it gave them or left them out. grid: the chunk's grid's points, whose other quads are
     /// then given too, as their two triangles (each its own diagonal here: read as the even surface between its corners, a cell
     /// of 25 m held stones a metre in the air); empty: they are left out. The other arguments: Layout's.
     /// </summary>
@@ -182,6 +183,11 @@ public partial class CanyonBlocksNative : RefCounted
         {
             if (skip[q] != 1)
                 continue;
+            if (levels[q] != 0)
+            {
+                t += 6 * m * m;
+                continue;
+            }
             for (int b = 0; b < m; b++)
             {
                 for (int a = 0; a < m; a++, t += 6)

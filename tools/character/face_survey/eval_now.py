@@ -1,25 +1,31 @@
 #!/usr/bin/env python3
-"""The photo-to-character's faces against the NoW benchmark's scans (eval_now.tscn's model and fits), following
+"""The photo-to-character's faces against the NoW benchmark's scans (eval_now.tscn's model and heads), following
 its evaluation (github.com/soubhiksanyal/now_evaluation) without its MPI libraries: the scan cropped about the face's
 centre from its 7 landmarks, our face aligned on them, then rigidly onto the scan (ICP), and every scan vertex's
 distance to our surface. "metrical": rotation and translation only, so the face's size counts (ours is the body's
 true size); "nonmetrical": a scale too (the benchmark's first protocol).
 
-Also the sliders' own limit ("oracle"): the creator's shape sliders fitted straight to each scan -- what no photo
+Also the sliders' own limit ("sliders"): the creator's shape sliders fitted straight to each scan -- what no photo
 reading can beat; if it is far from 0, the sliders lack what real faces have.
 
-    python3 eval_now.py --now ~/datasets/now --fits <dir>   (dir: eval_now.tscn's model_*.json/.f32 and fits.json)
+    python3 eval_now.py --now ~/datasets/now --heads <dir>   (dir: what eval_now.tscn's --model and --heads write)
 """
 import argparse
+import glob
 import json
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from scipy.optimize import lsq_linear
 from scipy.spatial import cKDTree
 
 BASES = ("default_male", "default_female")
+KINDS = ("mean", "front", "sides")
+# nearest_face(): how far a scan's points are from the skin (mm), how many of them say something of their own, how much each says of where
+# along the skin it is, and a landmark placed by hand (1/mm).
+NOISE, SAYS, ALONG, BY_LANDMARKS = 0.35, 400.0, 0.12, 0.6
 
 
 def load_model(stem):
@@ -47,6 +53,14 @@ def load_obj(path):
         elif line.startswith("f "):
             fs.append([int(x.split("/")[0]) - 1 for x in line.split()[1:4]])
     return np.array(vs), np.array(fs)
+
+
+def normals_of(v, tri):
+    """The way the skin faces at each vertex."""
+    out, area = np.zeros_like(v), np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
+    for corner in range(3):
+        np.add.at(out, tri[:, corner], area)
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
 
 
 def load_pp(path):
@@ -132,18 +146,20 @@ def _closest_on_triangles(p, a, b, c):
     return q, bary
 
 
+def by_landmarks(ours, theirs, scale):
+    """Our 7 landmarks moved onto a scan's, whose two sides may be the other way round: their order, and similarity()'s."""
+    found = []
+    for order in ([0, 1, 2, 3, 4, 5, 6], [3, 2, 1, 0, 4, 6, 5]):
+        r, s, t = similarity(ours[order], theirs, scale)
+        found.append((np.linalg.norm((s * (r @ ours[order].T)).T + t - theirs, axis=1).mean(), order, r, s, t))
+    return min(found, key=lambda one: one[0])[1:]
+
+
 def align(scan, scan_lmk, v, model, scale, iterations=15):
     """Our mesh's vertices v moved onto the scan: by the 7 landmarks (either side order), then rigid ICP (on a third
     of the scan's points: as good, three times quicker)."""
     scan = scan[::3]
-    ours = landmarks_of(model, v)
-    best = None
-    for order in ([0, 1, 2, 3, 4, 5, 6], [3, 2, 1, 0, 4, 6, 5]):
-        r, s, t = similarity(ours[order], scan_lmk, scale)
-        err = np.linalg.norm((s * (r @ ours[order].T)).T + t - scan_lmk, axis=1).mean()
-        if best is None or err < best[0]:
-            best = (err, r, s, t)
-    _, r, s, t = best
+    _, r, s, t = by_landmarks(landmarks_of(model, v), scan_lmk, scale)
     v = (s * (r @ v.T)).T + t
     for _ in range(iterations):
         q, _, _, _ = closest_on_mesh(scan, v, model["tri"])
@@ -156,8 +172,51 @@ def scan_error(scan, v, model):
     return closest_on_mesh(scan, v, model["tri"])[3]
 
 
+def nearest_face(scan, facing, scan_lmk, model, rounds=25):
+    """The head nearest to a scan that the sliders can make, pose and sliders looked for together: laid on it, and the sliders' values.
+
+    A scan's point tells how far it is from our skin, hardly where along it. Told from point to point (oracle()), each round kept most of
+    the face it started from, and the sliders seemed to hold less of real faces than they do.
+    """
+    scan, facing, k = scan[::3], facing[::3], len(model["keys"])
+    order, turn, _, shift = by_landmarks(landmarks_of(model, model["base"]), scan_lmk, False)
+    w, corners = np.zeros(k), [model["lmk"][i] for i in order]
+    marked = np.array([sum(model["deltas"][:, i] * b for i, b in corner) for corner in corners])  # (7, k, 3)
+    for lap in range(rounds):
+        v = (model["base"] + np.tensordot(w, model["deltas"], 1)) @ turn.T + shift
+        q, tri, bary, far = closest_on_mesh(scan, v, model["tri"])
+        idx = model["tri"][tri]
+        ours = (normals_of(v, model["tri"])[idx] * bary[..., None]).sum(1)
+        ours /= np.maximum(np.linalg.norm(ours, axis=1, keepdims=True), 1e-9)
+        count = np.clip(((ours * facing).sum(1) - 0.3) / 0.4, 0, 1) / (1 + (far / 2) ** 2)  # (eyes, nostrils, hair)
+        count = np.sqrt(count * SAYS / len(scan)) / NOISE
+        moves = np.einsum("nj,knjc->nkc", bary, model["deltas"][:, idx]) @ turn.T
+        square, right = np.zeros((k + 6, k + 6)), np.zeros(k + 6)
+
+        def ask(at, move, way, off, weight):
+            rows = np.c_[np.einsum("nkc,nc->nk", move, way), np.cross(at - shift, way), way] * weight[:, None]
+            return rows.T @ rows, rows.T @ ((off * way).sum(1) * weight)
+        aside = np.cross(facing, [0, 1, 0])
+        aside /= np.maximum(np.linalg.norm(aside, axis=1, keepdims=True), 1e-6)
+        on = np.array([sum(v[i] * b for i, b in corner) for corner in corners])
+        for told in ([ask(q, moves, facing, scan - q, count)]
+                     + [ask(q, moves, way, scan - q, count * ALONG) for way in (aside, np.cross(facing, aside))]
+                     + [ask(on, marked @ turn.T, np.tile(axis, (7, 1)), scan_lmk - on, np.full(7, BY_LANDMARKS)) for axis in np.eye(3)]):
+            square, right = square + told[0], right + told[1]
+        square[np.diag_indices(k)] += 1.0  # (a slider's usual reach, 1)
+        right[:k] -= w
+        x = np.linalg.solve(square + 1e-9 * np.eye(k + 6), right) * (0.8 if lap < rounds - 3 else 1.0)
+        w = np.clip(w + x[:k], -model["ranges"], model["ranges"])
+        angle = np.linalg.norm(x[k:k + 3])
+        a, b, c = x[k:k + 3] / max(angle, 1e-12)
+        cross = np.array([[0, -c, b], [c, 0, -a], [-b, a, 0]])
+        turn = (np.eye(3) + np.sin(angle) * cross + (1 - np.cos(angle)) * cross @ cross) @ turn
+        shift = shift + x[k + 3:]
+    return (model["base"] + np.tensordot(w, model["deltas"], 1)) @ turn.T + shift, dict(zip(model["keys"], w))
+
+
 def oracle(scan, scan_lmk, model, scale, rounds=8, ridge=1e-3):
-    """The shape sliders fitted straight to the scan (bounded by their ranges), alternating with the alignment."""
+    """The shape sliders fitted to a tracked mesh, point to point (bounded by their ranges), and the alignment in turn (ava_targets.py)."""
     weights = {}
     lo, hi = -model["ranges"], model["ranges"]
     full = scan
@@ -188,65 +247,51 @@ def summary(name, distances):
     return f"{name:34s} median {np.median(d):.3f} mean {np.mean(d):.3f} std {np.std(d):.3f} mm"
 
 
+def scan_of(now, person):
+    """A person's scan, cropped, the way it faces at each point (over a millimetre or so), and its 7 landmarks."""
+    folder = os.path.join(now, "scans", person)
+    obj = [f for f in os.listdir(folder) if f.endswith(".obj")][0]
+    marks = load_pp(os.path.join(now, "scans_lmks_onlypp", person, obj.replace(".obj", "_picked_points.pp")))
+    v, tri = load_obj(os.path.join(folder, obj))
+    scan, normals = crop(v, marks), normals_of(v, tri)
+    facing = np.array([normals[near].sum(0) for near in cKDTree(v).query_ball_point(scan, 1.2)])
+    return scan, facing / np.maximum(np.linalg.norm(facing, axis=1, keepdims=True), 1e-9), marks
+
+
+def errors_of(job):
+    """One person's distances to their scan: per head made of their photos, and the sliders' own limit."""
+    person, female, args = job
+    model = load_model(os.path.join(args.heads, "model_" + BASES[int(female)]))
+    scale = args.protocol == "nonmetrical"
+    scan, facing, marks = scan_of(args.now, person)
+    out = {"sliders": scan_error(scan, nearest_face(scan, facing, marks, model)[0], model)}
+    for kind in KINDS:
+        path = os.path.join(args.heads, f"{person}_{kind}.f32")
+        if os.path.exists(path):
+            face = model["base"].copy()  # (the model holds a few vertices more: its landmarks' beside the face)
+            made = np.fromfile(path, dtype=np.float32).reshape(-1, 3)
+            face[:len(made)] = made
+            out[kind] = scan_error(scan, align(scan, marks, face, model, scale), model)
+    return person, out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--now", default=os.path.expanduser("~/datasets/now"))
-    ap.add_argument("--fits", required=True)
+    ap.add_argument("--heads", required=True)
     ap.add_argument("--protocol", default="metrical", choices=("metrical", "nonmetrical"))
-    ap.add_argument("--single", action="store_true", help="also every validation photo alone (the official protocol)")
     args = ap.parse_args()
-    scale = args.protocol == "nonmetrical"
-    models = {b: load_model(os.path.join(args.fits, "model_" + b)) for b in BASES}
-    fits = json.load(open(os.path.join(args.fits, "fits.json")))
-    people = sorted(next(iter(fits["sets"].values())).keys())
-    results = {}
-    chosen = {}
-    for person in people:
-        scan_dir = os.path.join(args.now, "scans", person)
-        obj = [f for f in os.listdir(scan_dir) if f.endswith(".obj")][0]
-        scan_v, _ = load_obj(os.path.join(scan_dir, obj))
-        lmk = load_pp(os.path.join(args.now, "scans_lmks_onlypp", person, obj.replace(".obj", "_picked_points.pp")))
-        scan = crop(scan_v, lmk)
-        line = [person[-8:]]
-        per_base = {}
-        for base in BASES:
-            m = models[base]
-            ov, _ = oracle(scan, lmk, m, scale)
-            per_base[base] = {"oracle": scan_error(scan, ov, m)}
-            per_base[base]["base face"] = scan_error(scan, align(scan, lmk, m["base"], m, scale), m)
-            for cond in ("front_only", "front_left", "front_right", "front_both"):
-                w = fits["sets"][base][person].get(cond)
-                if w is not None:
-                    per_base[base][cond] = scan_error(scan, align(scan, lmk, mesh_of(m, w), m, scale), m)
-        # The player tells their sex: the base whose sliders fit the scan best.
-        base = min(BASES, key=lambda b: np.mean(per_base[b]["oracle"]))
-        chosen[person] = base
-        for cond, d in per_base[base].items():
-            results.setdefault(cond, []).append(d)
-            line.append(f"{cond} {np.mean(d):.2f}")
-        print(" | ".join(line) + f" ({base[8:]})", flush=True)
-    print(f"\n{args.protocol}, {len(people)} people, each on the base of their sex (by the sliders' best fit):")
-    for cond in ("oracle", "base face", "front_only", "front_left", "front_right", "front_both"):
-        if cond in results:
-            print(summary(f"{cond} ({len(results[cond])})", results[cond]))
-    if args.single:
-        by_kind = {}
-        for path, w in fits["single"][BASES[0]].items():
-            person = path.split("/")[0]
-            base = chosen.get(person, BASES[0])
-            w = fits["single"][base][path]
-            m = models[base]
-            scan_dir = os.path.join(args.now, "scans", person)
-            obj = [f for f in os.listdir(scan_dir) if f.endswith(".obj")][0]
-            scan_v, _ = load_obj(os.path.join(scan_dir, obj))
-            lmk = load_pp(os.path.join(args.now, "scans_lmks_onlypp", person, obj.replace(".obj", "_picked_points.pp")))
-            scan = crop(scan_v, lmk)
-            d = scan_error(scan, align(scan, lmk, mesh_of(m, w), m, scale), m)
-            by_kind.setdefault(path.split("/")[1], []).append(d)
-            by_kind.setdefault("all", []).append(d)
-        print("\nOne photo, one face (the benchmark's protocol), by kind of photo:")
-        for kind, ds in sorted(by_kind.items()):
-            print(summary(f"{kind} ({len(ds)})", ds))
+    people = {}
+    for path in sorted(glob.glob(os.path.join(args.heads, "heads_*.json"))):
+        people.update(json.load(open(path)))
+    with ProcessPoolExecutor(max(os.cpu_count() // 2, 1)) as pool:
+        done = list(pool.map(errors_of, [(person, read["female"], args) for person, read in sorted(people.items())]))
+    for person, found in done:
+        print(person[-8:], " | ".join(f"{kind} {np.mean(d):.2f}" for kind, d in found.items()))
+    print(f"\n{args.protocol}, {len(people)} people:")
+    for kind in ("sliders", *KINDS):
+        errors = [found[kind] for _, found in done if kind in found]
+        print(summary(f"{kind} ({len(errors)})", errors), f"a person's mean {np.mean([d.mean() for d in errors]):.3f}")
 
 
 if __name__ == "__main__":

@@ -66,16 +66,16 @@ extends Resource
 @export var strand_params: Dictionary
 ## Its own levels of detail, as pairs (error in m, share of `index` kept): a level draws the first share
 ## of the triangles, and shows once its error is under a pixel. For meshes the engine's simplifier cannot
-## reduce (loose ribbons of hair, shell layers); empty = the engine makes them.
+## reduce (loose ribbons of hair); empty = the engine makes them.
 @export var lods: PackedFloat32Array
-## How the asset is drawn when its kind does not say: "cards" (ribbons of hair) or "shell" (hair seen
-## end-on, in layers over the skin); empty for the others.
+## How the asset is drawn when its kind does not say: "scalp" (the skin seen through a head of hair) or "hairs" (strips, the
+## first of them the shade under the others); empty for the others.
 @export var style: StringName
-## For a shell: the share of the skin its lowest layer hides where the hair is dense, 0..1 (human_hair_shell.gdshader
-## cap_share): lower = more skin between the short hairs. 0 = not said, its kind's (CharacterMaterials).
-@export var shell_cover: float = 0.0
 ## Compact body vertices hidden under this asset (their triangles are dropped from the body).
 @export var delete: PackedInt32Array
+## Body triangles (their number in the bank's body_index) drawn although `delete` has one of their corners: those one can look
+## at under the edge of a garment. `delete` is in ascending order then.
+@export var shown: PackedInt32Array
 ## Colour texture (alpha = coverage for hair, brows and lashes).
 @export var albedo: Texture2D
 ## Tangent-space normal map, or null.
@@ -104,3 +104,9 @@ extends Resource
 ## Garments only: the body it was bound to (garment_bind.body_signature); the importer refuses a garment
 ## whose signature is not the bank's.
 @export var body_signature: String
+
+## What the game made of it, kept as long as it is worn: a head of hair's mesh (HairStrands alone reads and sets it, under its
+## lock), and the materials that are this one's alone, its hairs' and their shadow's (CharacterMaterials, main thread).
+var made_mesh: ArrayMesh = null
+var made_material: Material = null
+var made_shadow: Material = null

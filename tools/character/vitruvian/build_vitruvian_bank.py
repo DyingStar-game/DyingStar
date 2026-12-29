@@ -76,7 +76,8 @@ ORIGINS = ("Race_African", "Race_EastAsian", "Race_White", "Race_Hispanic", "Rac
            "Race_Punjabi", "Race_Marathi", "Race_Telegu", "Race_Sinhalese", "Race_Kannada")
 SHAPE_KEYS = ("BodyType_Fat", "BodyType_Emaciated", "BodyType_Muscular", "BodyType_Lean", "BodyType_LongProportions")
 NOT_SLIDERS = ("Gender_", "Race_", "Age_", "Fantasy_", "FACS_", "Mouth_NoTeeth")
-EYE_COLOURS = ("brown", "brownlight", "green", "bluegreen", "blue", "lightblue", "deepblue", "grey", "ice")
+EYE_COLOURS = ("brown", "brownlight", "green", "bluegreen", "blue", "lightblue", "deepblue", "grey", "ice", "browndark",
+               "amber", "hazel")
 TABS = (("BodyType_", "shape"), ("Generic_", "head"), ("Head_", "head"), ("Neck_", "head"), ("Face_", "head"),
         ("Eyes_", "eyes"), ("Eye_", "eyes"), ("Nose_", "nose"), ("Mouth_", "mouth"), ("Chin_", "jaw"), ("Jaw_", "jaw"),
         ("Cheeks_", "jaw"), ("Ear_", "ears"), ("Ears_", "ears"), ("Shoulders_", "torso"), ("Torso_", "torso"),
@@ -251,9 +252,14 @@ def main():
         global_index[zone_index_ptr[z]:zone_index_ptr[z + 1]] += zone_vertex_ptr[z]
     weld_tris = src[global_index]
     normals = vertex_normals(verts, weld_tris.astype(np.int32))[src]
+    body_tangent = tangents(verts[src], normals, uvs, global_index)
+    # tangents() tells the side v goes, down the maps; Godot's binormal goes up them, as the green of a normal map does. (Told as it was,
+    # until 2026-12-28, every wrinkle, pore and lid was lit upside down. A garment's normals are taken on triangles wound as Godot draws
+    # them, into the body: its side comes out right.)
+    body_tangent[:, 3] *= -1.0
     arrays.update({
         "body_vertex": src.astype(np.int32), "body_uv": uvs, "body_index": index,
-        "body_tangent": tangents(verts[src], normals, uvs, global_index),
+        "body_tangent": body_tangent,
         "zone_names": np.array(used), "zone_vertex_ptr": np.array(zone_vertex_ptr, dtype=np.int32),
         "zone_index_ptr": np.array(zone_index_ptr, dtype=np.int32),
     })

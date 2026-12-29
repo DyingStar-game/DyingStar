@@ -23,7 +23,7 @@ func _grown(preset: String) -> HumanAssetData:
 
 
 func test_a_loose_cut_moves_past_its_fixed_length_and_its_fringe_near_the_root() -> void:
-	var asset: HumanAssetData = _grown("bob")
+	var asset: HumanAssetData = _grown("long_fringe")  # (a bob's is swept from its parting, and moves with its hair)
 	assert_not_null(asset)
 	assert_eq(asset.strand_free.size(), asset.color.size(), "one code per guide")
 	var fringe: int = 0
@@ -31,17 +31,26 @@ func test_a_loose_cut_moves_past_its_fixed_length_and_its_fringe_near_the_root()
 		assert_true(_is(code, HairMotionBinding.GLOBAL_FIXED) or _is(code, HairMotionBinding.FRINGE_FIXED),
 				"a loose cut's guide moves past the fixed length, or is its fringe (%f)" % code)
 		fringe += 1 if _is(code, HairMotionBinding.FRINGE_FIXED) else 0
-	assert_gt(fringe, 0, "a bob's fringe moves near its root")
+	assert_gt(fringe, 0, "a fringe that hangs moves near its root")
 
 
 func test_a_ponytail_moves_its_tail_and_keeps_the_scalp() -> void:
 	var asset: HumanAssetData = _grown("ponytail")
 	var tail: int = 0
+	var wrap: int = 0
 	var rigid: int = 0
 	for code in asset.strand_free:
 		tail += 1 if _is(code, HairMotionBinding.TAIL_FIXED) else 0
+		wrap += 1 if _is(code, HairMotionBinding.WRAP_FIXED) else 0
 		rigid += 1 if code >= HairMotionBinding.RIGID else 0
-	assert_eq(tail, 420, "every hair of the tail swings from the tie")
+	assert_eq(tail, HairGroom.TAIL_HAIRS - HairGroom.TAIL_WRAP, "every hair of the tail swings from the tie")
+	assert_eq(wrap, HairGroom.TAIL_WRAP, "but for those wound round its base")
+	for k in asset.strand_free.size():
+		if _is(asset.strand_free[k], HairMotionBinding.WRAP_FIXED):
+			var length: float = 0.0
+			for i in range(1, asset.strand_size):
+				length += asset.strand_points[k * asset.strand_size + i].distance_to(asset.strand_points[k * asset.strand_size + i - 1])
+			assert_lt(length, HairMotionBinding.WRAP_FIXED * 0.2, "which are shorter than what stays put of them")
 	assert_gt(rigid, 0, "the scalp's hairs, gathered to the tie, stay put")
 	var bun: HumanAssetData = _grown("bun")
 	assert_true(Array(bun.strand_free).any(func(c: float) -> bool: return _is(c, HairMotionBinding.BUN_FIXED)),

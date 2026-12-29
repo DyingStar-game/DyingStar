@@ -57,6 +57,7 @@ func _ready() -> void:
 	_preview._viewport.size = IMAGE_SIZE
 	_preview._viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	await get_tree().process_frame
+	_preview._looks.hair_portrait = false  # the shared mesh's motion parameters are what is tried here
 	_motion = HairMotion.of(_preview)
 	await get_tree().process_frame
 	_motion.set_process(false)  # stepped here, at a fixed rate

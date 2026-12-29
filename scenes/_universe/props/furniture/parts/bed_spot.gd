@@ -85,6 +85,10 @@ static func spots_around(spot: Transform3D, stand: Transform3D, foot_m: float) -
 	return [spot * stand, spot * mirrored, spot * foot]
 
 
+func worked_by_hand() -> bool:
+	return false
+
+
 ## Offered to the occupant of its home, hands empty, while nobody else lies here.
 func usable_by(player: Node) -> bool:
 	return super(player) and not ("lying_on" in player and is_instance_valid(player.lying_on))

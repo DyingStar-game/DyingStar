@@ -29,6 +29,7 @@ const ROCK_SHADER := preload("res://scenes/planet/nova/nova_rock.gdshader")
 const COLLISION_DEBUG := preload("res://scenes/planet/nova/nova_scatter_collision_debug.gd")
 ## The landforms that cross the biomes, and their zones a layer can be kept to (a layer's "site").
 const NovaSites := preload("res://scenes/planet/nova/nova_sites.gd")
+const NovaLay := preload("res://scenes/planet/nova/nova_lay.gd")
 const NovaWind := preload("res://scenes/planet/nova/nova_wind.gd")
 ## A layer of a canyon (sites "canyon…"): its rubble is the rock of its walls (canyon_rock.gdshaderinc), in the tone of the
 ## ground they are cut in.
@@ -118,6 +119,10 @@ const FOOTPRINT_RING_SAMPLES := [8, 4]
 ## share of its reach (the rolling of an open ground) plus FOOTPRINT_GAP_M, on top of the depth it is sunk by.
 const FOOTPRINT_GAP_SHARE := 0.035
 const FOOTPRINT_GAP_M := 1.0
+## Beside the cutting of a road or a railway, an object's footprint is looked at from this reach (m): the ground falls
+## away 2 to 10 m there, and half a boulder hung over the road. The gap allowed is at most this share of its reach.
+const CUT_FOOTPRINT_MIN_REACH_M := 2.0
+const CUT_FOOTPRINT_GAP_SHARE := 0.1
 
 
 ## How far a model of bounds [param aabb], scaled by [param scale] and sunk by [param sink] of its height
@@ -604,8 +609,11 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 				candidates[1] = true
 	var out := {"variant_at": variant_at, "candidates": candidates}
 	# The ground under a wide object's footprint (footprint_fit): the body's relief at full detail, the same answer
-	# at every level of detail and on the server. One sampler per chunk laying (its tile frames are its own).
-	out["ground_at"] = data.relief_sampler()
+	# at every level of detail and on the server. One sampler per chunk laying (its tile frames are its own). The
+	# cuttings of the roads and railways are in it (GradeBed.CutGround, kept here: a Callable does not hold it).
+	var cut := GradeBed.CutGround.new(data, nside, ipix, data.relief_sampler())
+	out["cut"] = cut
+	out["ground_at"] = cut.height
 	out["ground_radius"] = data.radius
 	var clearance := NovaClearance.for_chunk(data, nside, ipix)
 	if clearance != null:
@@ -622,6 +630,9 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 	if not sites.is_empty():
 		out["sites"] = sites
 		out["radius"] = data.radius
+	var said: Variant = NovaLay.said_of(data, nova, en, candidates, nside >= en)
+	if said != null:
+		out["lay"] = said
 	return out
 
 
@@ -644,6 +655,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 			var meshes: Array = []
 			var heights := PackedFloat32Array()
 			var reaches := PackedFloat32Array()  # how far each model reaches from its middle, along the ground
+			var spans := PackedFloat32Array()  # how far from its cell's point: off-centre models, pieces moved up a slope
+			var up_slope := MASSIF_INTO_SLOPE if NovaSites.id_of(int(of.call("site"))).begins_with("massif") else 0.0
 			var solid_scales := PackedFloat32Array()  # from which scale each model collides (solid_scale)
 			var shadows := PackedByteArray()  # whether each model casts a shadow (SHADOW_MIN_PROUD_M)
 			var view := 0.0
@@ -676,6 +689,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				meshes.append(m)
 				heights.append(maxf(m.get_aabb().size.y, 0.01))
 				reaches.append(maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5)
+				spans.append(span_of(m.get_aabb()) + reaches[-1] * up_slope)
 				solid_scales.append(solid_scale(m.get_aabb(), float(of.call("sink"))))
 				shadows.append(int(proud_height(m.get_aabb(), float(of.call("scale_max")), float(of.call("sink")))
 						>= SHADOW_MIN_PROUD_M))
@@ -718,6 +732,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				"meshes": meshes,
 				"heights": heights,
 				"reaches": reaches,
+				"spans": spans,
 				"solid_scales": solid_scales,
 				"shadows": shadows,
 				# The landform zone the layer is kept to (NovaSites.SITES' index; 0 = everywhere).
@@ -736,6 +751,12 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 ## The one rule for laying a layer, culling its nodes and fading its rocks in.
 static func view_of(mesh: Mesh, limit: float) -> float:
 	return limit if limit > 0.0 else mesh.get_aabb().get_longest_axis_size() * VIEW_PER_SIZE
+
+
+## How far (m) a model of box [param box] reaches from its origin along the ground, turned any way: its farthest corner.
+## Half its longest side fell short by up to 1.41 (a whaleback fills its box), and a corner still lay on the road.
+static func span_of(box: AABB) -> float:
+	return Vector2(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.z), absf(box.end.z))).length()
 
 
 ## A Mesh from a .tres/.res/.mesh, or the merged meshes of a scene (.glb, .tscn). Null when unusable. In the
@@ -865,7 +886,7 @@ static func _same_format(a: Array, b: Array) -> bool:
 
 
 ## The ground of one chunk the layers are laid on (lay_chunk): what its mesh carries in the metas nova_res,
-## nova_grid and nova_vid, and where it stands.
+## nova_grid, nova_vid and nova_fine, and where it stands.
 class Ground extends RefCounted:
 	## The chunk's grid resolution: (res+1)² vertices.
 	var res: int
@@ -875,8 +896,10 @@ class Ground extends RefCounted:
 	var vid: PackedInt32Array
 	## The chunk's centre, planet-local.
 	var center: Vector3
-	## Of the cells cut finer (the metas nova_fine: a canyon's walls, CanyonBlocks.ground_of): [times
-	## halved per cell, where its points start, their heights (m), the quads' diagonals, the body's radius]. Empty: none.
+	## The cells drawn finer than the grid, a road's cutting or a building's pad (GradeRefine.build), a canyon's walls
+	## (CanyonBlocks.ground_of): [times halved per cell (0: not cut finer, GradeRefine.FINE_LEFT_OUT: cut finer, but the
+	## grid answers for it), where its points start, their heights over the body's radius (m), the quads' diagonals, that
+	## radius]. Empty: none.
 	var fine: Array
 
 	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3, p_fine: Array = []) -> void:
@@ -887,13 +910,14 @@ class Ground extends RefCounted:
 		fine = p_fine
 
 	## The ground of cell ([param xi], [param yi]) at ([param tx], [param ty]) of it when it is cut finer: [distance to the
-	## body's centre (m), slope along the cell's x, along its y (m a cell)]. Empty when it is not.
+	## body's centre (m), slope along the cell's x, along its y (m a cell), the lowest corner drawn there (m from the
+	## centre)]. Empty when it is not.
 	func fine_at(xi: int, yi: int, tx: float, ty: float) -> PackedFloat64Array:
 		if fine.is_empty():
 			return PackedFloat64Array()
 		var q := yi * res + xi
 		var level: int = (fine[0] as PackedByteArray)[q]
-		if level == 0:
+		if level == 0 or level == GradeRefine.FINE_LEFT_OUT:
 			return PackedFloat64Array()
 		var m := 1 << level
 		var a := clampi(int(tx * m), 0, m - 1)
@@ -922,7 +946,11 @@ class Ground extends RefCounted:
 			du = h11 - h01
 			dv = h11 - h10
 			h = h11 - (1.0 - u) * du - (1.0 - v) * dv
-		return PackedFloat64Array([float(fine[4]) + h, du * m, dv * m])
+		var low := minf(minf(h00, h10), minf(h01, h11))
+		if level == 1:
+			# A cell of the grid itself, its two triangles cut in four (CanyonBlocks.ground_of): its own corners.
+			low = minf(minf(heights[start], heights[start + 2]), minf(heights[start + 6], heights[start + 8]))
+		return PackedFloat64Array([float(fine[4]) + h, du * m, dv * m, float(fine[4]) + low])
 
 
 ## Lays every layer on one chunk. Pure, thread-safe: returns {[mesh, block of the chunk, the layer's view
@@ -958,7 +986,9 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 	# The ground round a wide object (zone_context's "ground_at"; absent in the tests' bare layings).
 	var ground_at: Callable = zones.get("ground_at", Callable())
 	var ground_radius := float(zones.get("ground_radius", 0.0))
+	var cut: GradeBed.CutGround = zones.get("cut")
 	var shore: RefCounted = zones.get("shore")
+	var fast := NovaLay.begin(zones, fxy, ground)
 	for layer in descs.size():
 		var d: Dictionary = descs[layer]
 		var mask: int = masks[layer] if layer < masks.size() else ALL_BLOCKS
@@ -972,6 +1002,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 		var y0: int = cells.y0
 		var blocks := layer_blocks(d, nside, ipix)
 		var slot := float(d.get("slot", 0))
+		var spans: PackedFloat32Array = d.get("spans", d.get("reaches", PackedFloat32Array()))
 		var solid_from: PackedFloat32Array = d.get("solid_scales", PackedFloat32Array())
 		var model_count := (d.get("meshes", []) as Array).size()
 		if solid_from.size() != model_count:
@@ -981,8 +1012,16 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			return {}
 		# The cells that hold an object at all (the layer's density, then its clumps: the open ground between
 		# two clumps is empty), in C# when it is there — the hash of every cell was most of the laying.
-		var cell_rows := _survivors(d.seed, d.density, face, x0, y0, r, int(d.clump_cells), float(d.clump_share),
-				blocks, mask)
+		# NovaLay lays an ordinary layer whole, and leaves here the cells it cannot answer for.
+		var cell_rows := PackedFloat64Array()
+		if fast != null:
+			var left: Variant = fast.layer(d, layer, cells, blocks, mask, solid_only, out)
+			if left == null:
+				continue
+			cell_rows = left
+		else:
+			cell_rows = _survivors(d.seed, d.density, face, x0, y0, r, int(d.clump_cells), float(d.clump_share),
+					blocks, mask)
 		var last_cy := -1
 		for at in range(0, cell_rows.size(), CELL_ROW):
 			var cx := int(cell_rows[at])
@@ -1035,10 +1074,10 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var ex := grid[i10] - grid[i00] + grid[i11] - grid[i01]
 			var ey := grid[i01] - grid[i00] + grid[i11] - grid[i10]
 			# A cell cut finer: the slope and the height of the triangle under the object.
-			var cut := ground.fine_at(xi, yi, tx, ty)
-			if not cut.is_empty():
-				ex += up * (2.0 * cut[1] - ex.dot(up))
-				ey += up * (2.0 * cut[2] - ey.dot(up))
+			var finer := ground.fine_at(xi, yi, tx, ty)
+			if not finer.is_empty():
+				ex += up * (2.0 * finer[1] - ex.dot(up))
+				ey += up * (2.0 * finer[2] - ey.dot(up))
 			var n := ex.cross(ey).normalized()
 			if n.dot(up) < 0.0:
 				n = -n
@@ -1054,7 +1093,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			# A wide object: the ground under its whole footprint decides (asked last: a dozen samples).
 			var wide := not on_floor and ground_at.is_valid() and float(d.reaches[mi]) * sc >= FOOTPRINT_MIN_REACH_M
 			# Nothing on a road, under a building or in a village, and fewer and fewer objects toward them.
-			if clearance != null and u_keep >= clearance.share_for(up, float(d.reaches[mi]) * sc, u_keep):
+			if clearance != null and u_keep >= clearance.share_for(up, spans[mi] * sc, u_keep):
 				continue
 			if bool(d.get("body_wide", false)):
 				pass  # A landform's layer of the body's own file: on every ground the landform crosses.
@@ -1083,10 +1122,12 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var r11 := _radial(center, grid[i11])
 			var rad: float = r00 + tx * (r10 - r00) + ty * (r01 - r00) if tx + ty <= 1.0 \
 					else r11 + (1.0 - tx) * (r01 - r11) + (1.0 - ty) * (r10 - r11)
-			if not cut.is_empty():
-				rad = cut[0]
+			# On the grid's two triangles the rocks stood up to 3 m in the air at the foot of a road cutting's wall.
+			if not finer.is_empty():
+				rad = finer[0]
 			if on_floor:
-				rad = minf(minf(r00, r10), minf(r01, r11))
+				rad = finer[3] if not finer.is_empty() \
+						else minf(minf(r00, r10), minf(r01, r11))
 			var site := int(d.get("site", 0))
 			var uphill := Vector3.ZERO  # on a massif's rock: the way up its slope (the piece's +X turns to it)
 			var on_rock := false  # on a massif's rock: a block of its own (MASSIF_AT_META)
@@ -1126,11 +1167,14 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					if uphill.length_squared() > 1e-10:
 						uphill = uphill.normalized()
 					on_rock = true
+			var reach := float(d.reaches[mi]) * sc
+			if not wide and not on_rock and not on_floor and cut != null and reach >= CUT_FOOTPRINT_MIN_REACH_M:
+				wide = cut.near(up, reach)
 			if wide:
 				var sunk := float(d.sink) * float(d.heights[mi]) * sc
-				var fit := footprint_fit(ground_at, up, ground_radius, float(d.reaches[mi]) * sc)
+				var fit := footprint_fit(ground_at, up, ground_radius, reach)
 				if fit.is_empty() or (fit.normal as Vector3).dot(up) < d.cos_slope or float(fit.gap) > sunk \
-						+ FOOTPRINT_GAP_SHARE * float(d.reaches[mi]) * sc + FOOTPRINT_GAP_M:
+						+ FOOTPRINT_GAP_SHARE * reach + minf(FOOTPRINT_GAP_M, CUT_FOOTPRINT_GAP_SHARE * reach):
 					continue
 				n = fit.normal
 				# On a hump the middle stands over the footprint's mean ground: the object goes down with it

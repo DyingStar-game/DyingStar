@@ -98,6 +98,9 @@ static func notification_text(envelope: Dictionary, names: Dictionary = {}) -> S
 					int(float(data.get("ratioBp", 0)) / 100.0), int(float(data.get("amount", 0)))]
 		"mission.invited":
 			return TranslationServer.translate("%%NOTIF_MISSION_INVITED") % [who, str(data.get("title", ""))]
+		"mission.accepted":
+			# Told to the player who created the mission: who took it on.
+			return TranslationServer.translate("%%NOTIF_MISSION_ACCEPTED") % [who, str(data.get("title", ""))]
 		"mission.completed":
 			return TranslationServer.translate("%%NOTIF_MISSION_COMPLETED")
 		"warehouse.sale":

@@ -100,13 +100,16 @@ func _exit_tree() -> void:
 
 
 func _process(_delta: float) -> void:
+	var view := _camera.global_transform if is_instance_valid(_camera) else Transform3D()
+	var walls: Array[Node3D] = _nearest_walls(view) if is_instance_valid(_camera) else []
+	# The effects drawn after the walls fade behind them (WallVeil), whether or not this pass draws them.
+	if is_instance_valid(_camera):
+		WallVeil.feed(view.origin, walls)
 	if not on or not is_instance_valid(_camera):
 		if _quad.visible:
 			_quad.visible = false
 			_give_back({})
 		return
-	var view := _camera.global_transform
-	var walls := _nearest_walls(view)
 	var plume := _nearest_plume()
 	if not _overlapping(walls, plume):
 		if _quad.visible:

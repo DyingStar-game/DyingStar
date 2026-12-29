@@ -53,6 +53,7 @@ func _pack(path: String) -> int:
 		head.beard_shell_uv.append(Vector2(buv[k * 2], buv[k * 2 + 1]))
 	head.beard_shell_index = _ints("beard_shell_index")
 	head.beard_shell_tangent = _floats("beard_shell_tangent")
+	head.beard_map = _bytes("beard_map")
 	var err: int = ResourceSaver.save(head, HairHead.PATH, ResourceSaver.FLAG_COMPRESS)
 	print("PACK hair head: %d scalp vertices, %d triangles, sdf %s -> %s (%s)" % [head.scalp_vertex.size(),
 			head.scalp_triangles.size() / 3, head.sdf_size, HairHead.PATH, error_string(err)])
@@ -79,6 +80,13 @@ func _ints(name: String) -> PackedInt32Array:
 	if p[0] != "<i4":
 		push_error("%s: expected int32, got %s" % [name, p[0]])
 	return (p[1] as PackedByteArray).to_int32_array()
+
+
+func _bytes(name: String) -> PackedByteArray:
+	var p: Array = _payload(name)
+	if p[0] != "|u1":
+		push_error("%s: expected uint8, got %s" % [name, p[0]])
+	return p[1]
 
 
 func _vec3(flat: PackedFloat32Array) -> PackedVector3Array:

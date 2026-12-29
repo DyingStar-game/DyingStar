@@ -34,12 +34,12 @@ const LOD_MIN_SEGMENTS: int = 6
 const PACKED_FORMAT: int = (Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
 		| (Mesh.ARRAY_CUSTOM_RGBA8_SNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
 
-static var _meshes: Dictionary = {}  # asset instance id -> ArrayMesh
 static var _building: Dictionary = {}  # asset instance id -> true while a thread makes its mesh
-static var _lock := Mutex.new()
+static var _lock := Mutex.new()  # over HumanAssetData.made_mesh too
 
 
-## The mesh of a style's hairs, made on first use (some 0.3 s; any thread). Made outside the lock: held while a
+## The mesh of a style's hairs, made on first use (some 0.3 s; any thread) and kept by [param asset]: someone may wear a cut
+## that HairGroom's cache has long let go. Made outside the lock: held while a
 ## mesh was made, it stalled every other style's bake and the main thread, which asks what is made (volume_of,
 ## lod_of, motion_of) for each avatar's materials -- up to a second when a crowd arrived. A thread that wants a
 ## style another is making waits for it.
@@ -50,7 +50,7 @@ static func mesh_of(asset: HumanAssetData) -> ArrayMesh:
 		_lock.unlock()
 		OS.delay_msec(2)
 		_lock.lock()
-	var mesh: ArrayMesh = _meshes.get(id)
+	var mesh: ArrayMesh = asset.made_mesh
 	if mesh == null:
 		_building[id] = true
 	_lock.unlock()
@@ -58,8 +58,16 @@ static func mesh_of(asset: HumanAssetData) -> ArrayMesh:
 		return mesh
 	mesh = build(asset)
 	_lock.lock()
-	_meshes[id] = mesh
+	asset.made_mesh = mesh
 	_building.erase(id)
+	_lock.unlock()
+	return mesh
+
+
+## The mesh made for [param asset]; null while it is not (never builds it).
+static func _made(asset: HumanAssetData) -> ArrayMesh:
+	_lock.lock()
+	var mesh: ArrayMesh = asset.made_mesh
 	_lock.unlock()
 	return mesh
 
@@ -67,9 +75,7 @@ static func mesh_of(asset: HumanAssetData) -> ArrayMesh:
 ## How much light the style's hairs stop, cell by cell (HairVolume), made with its mesh; null for a style
 ## whose mesh is not made yet (never builds it: a material asks, on the main thread) or has no hairs.
 static func volume_of(asset: HumanAssetData) -> HairVolume:
-	_lock.lock()
-	var mesh: ArrayMesh = _meshes.get(asset.get_instance_id())
-	_lock.unlock()
+	var mesh: ArrayMesh = _made(asset)
 	if mesh == null or not mesh.has_meta(&"hair_volume"):
 		return null
 	return mesh.get_meta(&"hair_volume") as HairVolume
@@ -80,9 +86,7 @@ static func volume_of(asset: HumanAssetData) -> HairVolume:
 ## hairs' box, before the room the shader gives them), longest (m, the style's longest strand)}; empty while the
 ## mesh is not made (never builds it).
 static func lod_of(asset: HumanAssetData) -> Dictionary:
-	_lock.lock()
-	var mesh: ArrayMesh = _meshes.get(asset.get_instance_id())
-	_lock.unlock()
+	var mesh: ArrayMesh = _made(asset)
 	if mesh == null or not mesh.has_meta(&"hair_lod"):
 		return {}
 	return mesh.get_meta(&"hair_lod")
@@ -91,27 +95,10 @@ static func lod_of(asset: HumanAssetData) -> Dictionary:
 ## How the style's hairs move (HairMotionBinding), made with its mesh; null for a style whose mesh is not made
 ## yet (never builds it) or none of whose hairs move.
 static func motion_of(asset: HumanAssetData) -> HairMotionBinding:
-	_lock.lock()
-	var mesh: ArrayMesh = _meshes.get(asset.get_instance_id())
-	_lock.unlock()
+	var mesh: ArrayMesh = _made(asset)
 	if mesh == null or not mesh.has_meta(&"hair_motion"):
 		return null
 	return mesh.get_meta(&"hair_motion") as HairMotionBinding
-
-
-## Forget the mesh made for [param asset] (a grown cut no longer used: HairGroom's cache let it go).
-static func forget(asset: HumanAssetData) -> void:
-	_lock.lock()
-	_meshes.erase(asset.get_instance_id())
-	_lock.unlock()
-	CharacterMaterials.forget_style(asset)
-
-
-## Forget the meshes made (tests).
-static func clear() -> void:
-	_lock.lock()
-	_meshes.clear()
-	_lock.unlock()
 
 
 ## Number of guide strands of a style.

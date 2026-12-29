@@ -153,14 +153,9 @@ static func attach(skeleton: Skeleton3D) -> HandsOnWheel:
 		return null
 	var arms: Array[Arm] = []
 	for side: String in ["Left", "Right"]:
-		var arm := Arm.new()
-		arm.upper = skeleton.find_bone(side + "UpperArm")
-		arm.lower = skeleton.find_bone(side + "LowerArm")
-		arm.hand = skeleton.find_bone(side + "Hand")
-		if arm.upper == -1 or arm.lower == -1 or arm.hand == -1:
+		var arm: Arm = arm_of(skeleton, side)
+		if arm == null:
 			return null
-		arm.fingers = HumanoidHand.finger_chains(skeleton, side)
-		_measure_arm(skeleton, arm, side == "Left")
 		arms.append(arm)
 	var rig := HandsOnWheel.new()
 	rig.name = "HandsOnWheelGrip"
@@ -189,6 +184,20 @@ static func attach(skeleton: Skeleton3D) -> HandsOnWheel:
 		ik.set_pole_node(i, ik.get_path_to(arm.pole))
 	rig.drive(0.0, [], Vector3.ZERO)
 	return rig
+
+
+## The arm on [param side] ("Left", "Right") of [param skeleton], by the humanoid profile's bone names, measured on its rests.
+## Null when it lacks its upper arm, forearm or hand.
+static func arm_of(skeleton: Skeleton3D, side: String) -> Arm:
+	var arm := Arm.new()
+	arm.upper = skeleton.find_bone(side + "UpperArm")
+	arm.lower = skeleton.find_bone(side + "LowerArm")
+	arm.hand = skeleton.find_bone(side + "Hand")
+	if arm.upper == -1 or arm.lower == -1 or arm.hand == -1:
+		return null
+	arm.fingers = HumanoidHand.finger_chains(skeleton, side)
+	_measure_arm(skeleton, arm, side == "Left")
+	return arm
 
 
 ## Measure the arms again from the skeleton's rests: a new body (HumanAppearance) moved the joints.
