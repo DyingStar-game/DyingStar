@@ -481,11 +481,11 @@ static func smooths(view: Viewport) -> bool:
 			or view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
 
 
-## A node that draws these hairs, in the frame of the style's shared mesh, casting no shadow (that mesh does). Main
-## thread.
-func instance(style: ShaderMaterial, moves: bool) -> MeshInstance3D:
+## A node that draws these hairs with [param drawn] (CharacterMaterials.portrait_material, beard_portrait_material: the very one
+## the air is sent to, never a copy), in the frame of the style's shared mesh, casting no shadow (that mesh does). Main thread.
+func instance(drawn: ShaderMaterial, moves: bool) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	node.material_override = material(style)
+	node.material_override = drawn
 	node.mesh = mesh
 	node.custom_aabb = bounds.grow(ROOM.x if moves else ROOM.y)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

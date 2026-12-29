@@ -202,6 +202,21 @@ func test_see_through_hair_fades_in_the_dust_sea() -> void:
 		assert_string_contains(code, "sea_fog_near_eye(length(VERTEX))", "%s fades its alpha" % shader_path.get_file())
 
 
+## One file draws the hairs of a head from afar, its eyebrows and lashes, and those of the nearest heads and beards
+## (HAIR_PORTRAIT): the fade is all of theirs, under none of its #ifdef.
+func test_the_sea_fades_every_kind_of_hair() -> void:
+	var under: int = 0
+	var fades: Array[int] = []
+	for line: String in FileAccess.get_file_as_string(SEA_FADED_HAIR[1]).split("\n"):
+		if line.begins_with("#if"):
+			under += 1
+		elif line.begins_with("#endif"):
+			under -= 1
+		elif line.contains("sea_fog_near_eye(length(VERTEX))"):
+			fades.append(under)
+	assert_eq(fades, [0] as Array[int], "once, and whatever is drawn")
+
+
 ## The eye's altitude is the one value the sea's fog of an effect needs that the aerial pass has no uniform of.
 func test_the_eye_altitude_reaches_the_effects_but_not_the_pass() -> void:
 	var current: AtmosphereRenderer = AtmosphereRenderer._current

@@ -411,6 +411,12 @@ func _look_with(cut: HairCut) -> CharacterAppearance:
 	return look
 
 
+## Is [param of]'s material one that AtmosphereRenderer sends the air, the wind's dust and the dust sea to?
+func _in_the_air(of: MeshInstance3D) -> bool:
+	return (AtmosphereRenderer._air_users + AtmosphereRenderer._air_new).any(
+			func(ref: WeakRef) -> bool: return ref.get_ref() == of.material_override)
+
+
 func test_a_head_seen_close_shows_its_hairs_and_the_shared_mesh_its_shadow() -> void:
 	var looks: HumanAppearance = _puppet(_look_with(_cut("side_part")))
 	var shared: MeshInstance3D = looks.hair_mesh()
@@ -422,6 +428,8 @@ func test_a_head_seen_close_shows_its_hairs_and_the_shared_mesh_its_shadow() -> 
 	if portrait == null:
 		return
 	assert_true(portrait.visible)
+	# Was (2026-12-29): a copy of the material that the air is sent to was drawn, and the nearest heads stayed crisp in a storm.
+	assert_true(_in_the_air(portrait), "the storm and the dust sea lie over it")
 	assert_eq(portrait.transform, shared.transform, "where the shared mesh sits")
 	var colour := func(of: MeshInstance3D) -> Vector4: return of.get_instance_shader_parameter(&"hair_colour")
 	assert_eq(shared.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "still in sight at first")
@@ -586,6 +594,7 @@ func test_a_beard_seen_close_shows_its_hairs_and_the_heads_its_shadow() -> void:
 	var colour: Vector4 = looks.head_mesh().get_instance_shader_parameter(&"hair_colour")
 	colour.w = 1.0
 	assert_eq(beard.get_instance_shader_parameter(&"hair_colour"), colour, "in their colour")
+	assert_true(_in_the_air(beard), "the storm and the dust sea lie over them")
 	assert_not_null((beard.material_override as ShaderMaterial).get_shader_parameter(&"portrait_skin"), "on the skin of the head")
 	looks.set_hair_portrait(false)
 	await _wait_for_turns(looks)
