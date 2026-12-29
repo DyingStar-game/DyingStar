@@ -1,0 +1,44 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/_universe/characters/humanoids/man_ddurieux.glb" id="1_pq4wg"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/idle.res" id="2_5hg22"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/idle_2.res" id="3_vvdvx"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/idle_3.res" id="4_ddkdg"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/idle_4.res" id="5_nlvqp"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/idle_5.res" id="6_4wks2"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/lift_box_floor.res" id="7_hyoch"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/place_box_floor.res" id="8_dh2qk"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/walk.res" id="9_2v5r5"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/walk_now_we_are_free.res" id="10_1spl3"]
+[ext_resource type="Animation" path="res://test/animation/mocap_takes/walk_with_box.res" id="11_qopaq"]
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_bdrqi"]
+_data = {
+&"idle": ExtResource("2_5hg22"),
+&"idle_2": ExtResource("3_vvdvx"),
+&"idle_3": ExtResource("4_ddkdg"),
+&"idle_4": ExtResource("5_nlvqp"),
+&"idle_5": ExtResource("6_4wks2"),
+&"lift_box_floor": ExtResource("7_hyoch"),
+&"place_box_floor": ExtResource("8_dh2qk"),
+&"walk": ExtResource("9_2v5r5"),
+&"walk_now_we_are_free": ExtResource("10_1spl3"),
+&"walk_with_box": ExtResource("11_qopaq")
+}
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kot8c"]
+albedo_color = Color(0.55, 0.55, 0.5, 1)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_tb3th"]
+material = SubResource("StandardMaterial3D_kot8c")
+size = Vector2(8, 8)
+
+[node name="MocapEdit" type="Node3D" unique_id=1813300072]
+
+[node name="Body" type="Node3D" parent="." unique_id=580082435 instance=ExtResource("1_pq4wg")]
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=184801528]
+libraries/mocap = SubResource("AnimationLibrary_bdrqi")
+
+[node name="Floor" type="MeshInstance3D" parent="." unique_id=1693530094]
+mesh = SubResource("PlaneMesh_tb3th")
