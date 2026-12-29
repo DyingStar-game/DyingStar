@@ -34,8 +34,15 @@ public partial class BodyFeetNative : RefCounted
     /// gives: walking it slides along, standing it takes a small step.
     /// </summary>
     private const double HoldReachM = 0.14, HoldTurn = 35.0 * Deg;
-    /// <summary>That small step: its length (s) and how high (m) the foot is lifted.</summary>
-    private const double StepS = 0.28, StepLiftM = 0.035;
+    /// <summary>
+    /// That small step: how long it takes (s), a body that turns faster making it quicker down to the second, and how high (m) the
+    /// foot is lifted.
+    /// </summary>
+    private const double StepS = 0.28, StepLeastS = 0.12, StepLiftM = 0.035;
+    /// <summary>
+    /// How far (radians) a standing body may turn over a foot that waits for the other one to be down: past it the foot turns along.
+    /// </summary>
+    private const double WaitTurn = 55.0 * Deg;
     /// <summary>
     /// A body that is this far (m) from where it was the frame before, and further than it goes in this long (s), has been put
     /// there: a teleport, or it walked on while nobody saw it. Its feet are not where they were held.
@@ -501,7 +508,8 @@ public partial class BodyFeetNative : RefCounted
 
     /// <summary>
     /// Does this leg carry the body now? What touches the ground, the lowest of its heel and its ball, is still over it when
-    /// what the clip, the walk and the turn of the body each give it cancel out.
+    /// what the clip, the walk and the turn of the body each give it cancel out. A body that turns on the spot over feet its clip
+    /// leaves alone stands on them all the same: they step after it (Give).
     /// </summary>
     private void Carry(Leg leg, Transform3D foot, double speed, double delta)
     {
@@ -509,11 +517,16 @@ public partial class BodyFeetNative : RefCounted
         Vector3 ball = foot * leg.Sole[Ball];
         int lower = ball.Y < heel.Y ? Ball : Heel;
         Vector3 low = lower == Ball ? ball : heel;
-        Vector3 overGround = (low - leg.Was[lower]) / delta + _velocity + new Vector3(_yawRate * low.Z, 0.0, -_yawRate * low.X);
+        Vector3 inClip = (low - leg.Was[lower]) / delta;
+        double slides = SpeedOf(inClip + _velocity + new Vector3(_yawRate * low.Z, 0.0, -_yawRate * low.X));
+        if (speed < WalkingMps)
+        {
+            slides = Math.Min(slides, SpeedOf(inClip));
+        }
         leg.Was[Heel] = heel;
         leg.Was[Ball] = ball;
         double still = (CarryMps + CarryShare * speed) * (leg.Carries ? CarryKeep : 1.0);
-        bool carries = SpeedOf(overGround) < still && _grounded * (low.Y - OwnTip(leg, foot) - _float) < (leg.Carries ? LeftM : DownM);
+        bool carries = slides < still && _grounded * (low.Y - OwnTip(leg, foot) - _float) < (leg.Carries ? LeftM : DownM);
         leg.Left = leg.Left && carries;
         carries = carries && !leg.Left && leg.Stepping < 0.0;
         if (carries && !leg.Carries)
@@ -557,7 +570,7 @@ public partial class BodyFeetNative : RefCounted
     {
         if (leg.Stepping >= 0.0)
         {
-            leg.Stepping += delta / StepS;
+            leg.Stepping += delta / Math.Clamp(HoldTurn / Math.Max(Math.Abs(_yawRate), 1e-3), StepLeastS, StepS);
             leg.Shift = leg.StepShift * (1.0 - Mathf.SmoothStep(0.0, 1.0, leg.Stepping));
             if (leg.Stepping >= 1.0)
             {
@@ -608,26 +621,32 @@ public partial class BodyFeetNative : RefCounted
 
     /// <summary>
     /// The body has gone too far from a foot held in place, or turned too far over it: walking, the foot slides along at that
-    /// distance; standing, it takes a small step back under the body, once the other foot stands.
+    /// distance; standing, it takes a small step back under the body, once the other foot stands. While it waits for that, it turns
+    /// with the body past WaitTurn.
     /// </summary>
     private void Give(Leg leg, Transform3D foot, double speed)
     {
+        double most = HoldTurn;
         if (speed < WalkingMps)
         {
             Leg other = leg == _legs[0] ? _legs[1] : _legs[0];
-            if (other.Stepping >= 0.0 || !other.Carries)
+            if (other.Stepping < 0.0 && other.Carries)
+            {
+                leg.Stepping = 0.0;
+                leg.StepShift = leg.Shift;
+                leg.StepTurn = leg.Turn;
+                leg.Carries = false;
+                return;
+            }
+            most = WaitTurn;
+            if (Math.Abs(leg.Turn) <= most)
             {
                 return;
             }
-            leg.Stepping = 0.0;
-            leg.StepShift = leg.Shift;
-            leg.StepTurn = leg.Turn;
-            leg.Carries = false;
-            return;
         }
         leg.Shift = leg.Shift.LimitLength(HoldReachM);
         leg.HeldAt = _toParent * (foot.Origin + leg.Shift + leg.Turned * leg.Sole[leg.Touches]);
-        leg.HeldAhead = _toParent.Basis * (new Basis(Vector3.Up, Math.Clamp(leg.Turn, -HoldTurn, HoldTurn) - leg.Turn) * leg.ShownAhead);
+        leg.HeldAhead = _toParent.Basis * (new Basis(Vector3.Up, Math.Clamp(leg.Turn, -most, most) - leg.Turn) * leg.ShownAhead);
     }
 
     /// <summary>

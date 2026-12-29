@@ -64,9 +64,9 @@ const HOLDING_M := 0.45
 const BELT_SPEED := 0.15
 ## What a written animation says of the ground under its feet (m/s): how fast a character that plays it has to go for them not to
 ## slide. The game reads it (CharacterAnimator).
-const GROUND_SPEED := &"ground_speed"
+const GROUND_SPEED := CharacterAnimationSet.GROUND_SPEED
 ## And of the feet: they are exactly where a flat ground is, on it or above it. The game then leaves them there (BodyIK.grounded).
-const GROUNDED := &"grounded"
+const GROUNDED := CharacterAnimationSet.GROUNDED
 
 
 ## The character's bones, once.

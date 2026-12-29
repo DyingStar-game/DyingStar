@@ -38,26 +38,31 @@ const MOVE_EPSILON: float = 0.3
 const TEMPLATE_EYE_IN_HEAD := Vector3(0.0, 0.038, 0.09)
 ## Normalized direction component above which a strafe/diagonal direction is taken (else forward/back).
 const DIR_DEADZONE: float = 0.38
+## ... and the share of its speed a body goes ahead with when it goes straight (_feet_are_exact).
+const AHEAD: float = 0.95
 ## Tiny (not zero, to avoid degenerate skinning) scale that hides our OWN head in first person.
 const HEAD_HIDE_SCALE: Vector3 = Vector3(0.001, 0.001, 0.001)
 ## The hidden head took its shadow with it: our own body's shadow had no head (2026-10-12). A stand-in
 ## casts it instead (see add_head_shadow): a capsule this wide and tall (m), drawn in shadows only.
 const HEAD_SHADOW_RADIUS_M: float = 0.13
 const HEAD_SHADOW_HEIGHT_M: float = 0.34
-## The Walk clip looks clean (feet match the ground) at this ground speed, so its playback is scaled by
-## planar_speed / this (clamped) to kill foot-sliding at other walk speeds. Calibrated in-game.
+## The ground speed (m/s) a gait's feet match when it plays at its own pace, unless the clip says another (its metadata,
+## CharacterAnimationSet.GROUND_SPEED) or CLIP_SPEED does. Its playback is scaled by planar_speed / that (clamped), or the feet slide.
 const WALK_REF_SPEED: float = 1.0
-## The gaits that go another pace: how fast (m/s) the carrying foot of each clip goes back under the body, measured on
-## the clips (test_body_ik.gd checks them). Played like Walk, or at their own pace whatever the body's, they slid by 20 to
-## 30 cm at every step.
+## The bought gaits that go another pace: how fast (m/s) the carrying foot of each clip goes back under the body, measured on
+## the clips (test_body_ik.gd checks them). Played as if at WALK_REF_SPEED, or at their own pace whatever the body's, they slid by
+## 20 to 30 cm at every step.
 const CLIP_SPEED: Dictionary = {
-	&"Walk_L": 0.66, &"Walk_R": 0.68, &"Walk_Carry": 0.70,
+	&"Walk_L": 0.66, &"Walk_R": 0.68,
 	&"Crouch_Fwd": 0.74, &"Crouch_Bwd": 0.73, &"Crouch_Left": 0.48, &"Crouch_Right": 0.43,
 	&"Crawl_Fwd": 0.61, &"Crawl_Bwd": 0.45, &"Crawl_Left": 0.29, &"Crawl_Right": 0.31,
 }
 ## With its hips lower than this (m) over its feet, a body is not standing on them: sitting on the ground, lying.
 const STANDING_HIPS_M: float = 0.35
 const WARP_MIN: float = 0.4
+## A walk made for several speeds (CharacterAnimationSet.walk_fwd_paces) keeps the clip it plays until the body's speed is this many
+## times past the middle between two, so that a speed near it does not go back and forth.
+const PACE_KEEP: float = 1.06
 ## Absolute ceiling on the walk warp. The real cap is derived per player in setup() -- the top of the
 ## mouse wheel -- and this only guards against an absurd walk_speed_max in a scene.
 const WARP_MAX: float = 4.0
@@ -71,11 +76,9 @@ const TIER_HYSTERESIS: float = 0.35
 ## near a boundary (an NPC, or a player parked on wheel tier 2.5) sits on it permanently instead of
 ## just crossing it. The first change is still instant: only a second one within this window waits.
 const TIER_MIN_HOLD: float = 0.25
-## Standing-idle life: play a random idle variation roughly every IDLE_GAP_MIN..MAX seconds, holding it
-## IDLE_VARIATION_DURATION seconds, then back to the base idle.
+## Standing-idle life: how long (s, drawn between the two) the base idle plays before a random idle variation, played once.
 const IDLE_GAP_MIN: float = 8.0
 const IDLE_GAP_MAX: float = 18.0
-const IDLE_VARIATION_DURATION: float = 6.0
 ## The raised-wrist rig. Preloaded rather than named by its class, so a client started before the editor
 ## registered the class still compiles the puppet (same as PlayerClient's PROMPT_SHADE).
 const WRIST_RAISE := preload("res://scenes/_universe/characters/humanoids/wrist_raise.gd")
@@ -102,8 +105,8 @@ const DATAPAD_REACH_M: float = 0.45
 ## How far (m) the hips of our OWN body may come down for both feet to reach the ground: the first-person camera stays where
 ## the clip has the eyes, and a body sunk far under it would show its collar. Higher = both feet reach on steeper ground.
 @export_range(0.0, 0.25, 0.01) var own_hips_drop_max: float = 0.09
-## How far apart a body that stands still keeps its feet, as a share of the idle clip's stance, which has them wide apart, as if
-## ready to leap. Lower = closer together, under the body, as people stand; 1 = the clip's.
+## How far apart a body keeps its feet while a turn clip of the set plays, as a share of that clip's stance: the bought ones have
+## them wide apart, as if ready to leap. Lower = closer together, under the body, as it stands; 1 = the clip's. No turn clip: unused.
 @export_range(0.2, 1.0, 0.05) var stance_width: float = 0.55
 ## People turn their eyes, then their head, then their chest to who speaks or comes near (BodyGaze), on the few bodies nearest
 ## to the camera. Off: they look straight ahead, eyes alone alive.
@@ -230,8 +233,8 @@ const LYING_EYE := Vector3(0.0, 0.12, 0.08)
 @export_range(0.0, 0.15, 0.005) var datapad_wrist_back: float = 0.07
 
 @export_group("Turn in place")
-## Turn rate (rad/s) above which a STANDING, still player plays the in-place turn clip (Turn90_L/R) instead
-## of idle. Higher = only fast pivots trigger it; 0 disables. Flip turn_left/turn_right if the sides swap.
+## Turn rate (rad/s) above which a STANDING, still player plays the in-place turn clip of the set (turn_left / turn_right, if it
+## has them) instead of idle. Higher = only fast pivots trigger it; 0 disables. Flip turn_left/turn_right if the sides swap.
 @export var turn_rate_threshold: float = 1.2
 
 var _player  # the Player facade this body belongs to (untyped: typing Player would cycle, see PlayerClient)
@@ -250,6 +253,8 @@ var _neck_bone: int = -1
 var _head_animated: Quaternion = Quaternion.IDENTITY
 var _head_written: Quaternion = Quaternion(Vector3.UP, 1.0e-3)  # never a pose at first
 var _current: StringName = &""
+var _current_at: float = 0.0  # how far into it (s) it was the frame before: a loop that starts over goes back
+var _paces: Dictionary = {}  # the slowest clip of a walk made for several speeds -> [its clips, the speed (m/s) of each], slowest first
 var _idle: StringName = &""  # resolved idle clip (the set's idle, or the first clip if names don't match)
 var _jump_phase: JumpPhase = JumpPhase.GROUND
 var _target_speed_scale: float = 1.0  # AnimationPlayer speed_scale for the current clip (walk speed-warp)
@@ -260,8 +265,7 @@ var _stance_transition: StringName = &""  # transition one-shot playing (&"" = n
 var _stance_transition_target: int = 0  # stance we END in when the current transition finishes
 var _idle_timer: float = 0.0          # seconds spent standing idle (drives the idle variations)
 var _idle_variation: StringName = &""  # variation currently playing (&"" = the base idle)
-var _idle_variation_end: float = 0.0
-var _next_idle_gap: float = 12.0
+var _next_idle_gap: float = randf_range(IDLE_GAP_MIN, IDLE_GAP_MAX)
 var _emote_phase: EmotePhase = EmotePhase.NONE
 var _emote_enter: StringName = &""  # resolved emote clips (from the animation set) for the active emote
 var _emote_idle: StringName = &""
@@ -365,8 +369,8 @@ func setup(player_body, is_local: bool) -> void:
 	_eye_query.shape = _eye_sphere
 	_eye_query.collision_mask = Globals.MASK_OBSTACLE
 	# Speed tiers from the player's actual stats (GDD: walk is mouse-wheel-variable 0.5-3, sprint 5).
-	# The Walk clip covers the WHOLE wheel range, sped up with the wheel; only sprint changes gait.
-	# Carrying (x0.5), crouch and walking backward are all slow -> the same Walk, played slower.
+	# The walk covers the WHOLE wheel range, sped up with the wheel; only sprint changes gait.
+	# Carrying (x0.5), crouch and walking backward are all slow -> the same walk, slower.
 	var wmax: float = _player.walk_speed_max
 	var ss: float = _player.sprint_speed
 	# The fastest playback the wheel can ask for, rather than a hand-tuned constant: the warp exists to
@@ -405,6 +409,11 @@ func setup(player_body, is_local: bool) -> void:
 		_anim.animation_finished.connect(_on_anim_finished)
 		_idle = _resolve_idle()
 		_play(_idle)  # start on idle at once — never a bare T-pose, even before the state logic runs
+		if _current != &"":  # somewhere in it: people who come together do not breathe together
+			_anim.seek(randf() * _anim.current_animation_length)
+		if anim_set != null:
+			_learn_paces(anim_set.walk_fwd, anim_set.walk_fwd_paces)
+			_learn_paces(anim_set.carry_move, anim_set.carry_move_paces)
 	set_process(_anim != null and anim_set != null)
 	# Local only: sample the vault probe in the physics frame (its space state is null in _process) so the
 	# debug HUD can show whether a ledge is climbable right now.
@@ -713,7 +722,8 @@ func _process(delta: float) -> void:
 			_rigs.looks_at_people = looks_at_people
 			_rigs.hands_on_things = hands_on_things
 			_rigs.hips_drop_max = own_hips_drop_max if _is_local else BodyIK.MOST_DROP_M
-			_rigs.stance = _stance_now()
+		_rigs.stance = _stance_now()
+		_rigs.exact_feet = _feet_are_exact()
 		_rigs.gesturing = _emote_phase != EmotePhase.NONE
 		_rigs.drive(delta, _on_its_feet())
 	_drive_hands(delta)  # after the puppet moved: the grips are taken in the skeleton's space as it is now
@@ -778,9 +788,9 @@ func _place_camera(delta: float) -> void:
 		_head_cam.advance(delta)
 		# Getting up from a bed is one too: woken there, the body has never stood, and the view rises with it.
 		var one_shot: bool = _stance_transition != &"" or _vault_clip != &"" or _bed_exit or _head_cam.switching()
-		# Still = the posture's own pose: no gait, no one-shot, no emote, no turn on the spot (each moves
-		# the head, and the eye point taken now is kept for good).
-		var still: bool = not moving and not one_shot and _emote_phase == EmotePhase.NONE \
+		# Still = the posture's own pose: no gait, no one-shot, no emote, no idle variation, no turn on the spot
+		# (each moves the head, and the eye point taken now is kept for good).
+		var still: bool = not moving and not one_shot and _emote_phase == EmotePhase.NONE and _idle_variation == &"" \
 				and _current != anim_set.turn_left and _current != anim_set.turn_right
 		var target: Vector3 = _head_cam.target(eye_now, _shown_stance, one_shot, moving, still,
 				is_instance_valid(_player.screen_in_use), head_cam_forward)
@@ -922,13 +932,18 @@ static func _near_plane_reach(cam: Camera3D) -> float:
 	var th: float = tv * aspect
 	return cam.near * sqrt(1.0 + tv * tv + th * th)
 
-## How far apart this body keeps its feet now (BodyRigs.stance): as the clip has them but when it just stands. A driller stands as
-## wide as its clip.
+## How far apart this body keeps its feet now (BodyRigs.stance): as the clip has them, but turning on the spot.
 func _stance_now() -> float:
-	if _shown_stance != 0 or _emote_phase != EmotePhase.NONE or _stance_transition != &"" \
-			or (_player.mining_tool != null and _player.mining_tool.is_perforating):
-		return 1.0
-	return stance_width
+	return stance_width if _current == anim_set.turn_left or _current == anim_set.turn_right else 1.0
+
+
+## Whether the clip under way has its feet exactly where a flat ground is (CharacterAnimationSet.GROUNDED): a walk made for a speed,
+## as long as the body goes that way, ahead, or backwards when it is played backwards.
+func _feet_are_exact() -> bool:
+	if not _has(_current) or not _anim.get_animation(_current).has_meta(CharacterAnimationSet.GROUNDED):
+		return false
+	var s: Dictionary = _player.locomotion_sample
+	return float(s.get("forward", 0.0)) * signf(_target_speed_scale) > float(s.get("planar_speed", 0.0)) * AHEAD
 
 
 ## Does this body stand on its feet now: not seated, lying, floating, climbing or in the air, nor low on the ground?
@@ -1216,29 +1231,30 @@ func _select_clip(delta: float) -> StringName:
 		return _idle_clip(delta)
 	_reset_idle()
 	if carrying and _has(anim_set.carry_move):
-		return _paced(anim_set.carry_move, speed)
+		var carried: StringName = _paced(anim_set.carry_move, speed)
+		if float(s.get("forward", 0.0)) < -DIR_DEADZONE * speed:
+			_target_speed_scale = -_target_speed_scale  # backing up: the same steps, the other way round
+		return carried
 	return _locomotion_clip(speed, float(s.get("forward", 0.0)), float(s.get("right", 0.0)))
 
-## Standing idle: mostly the base idle, with an occasional variation (look around, fold arms…) for life.
+## Standing idle: mostly the base idle, with an occasional variation (a look aside, folded arms…) for life. A variation starts on the
+## pose the idle's loop starts on, and ends on it: it waits for the loop to start over, then plays to its own end.
 func _idle_clip(delta: float) -> StringName:
 	if _player.datapad_raised:
 		_reset_idle()  # reading the wrist: no folding the arms or looking around under it
 		return _idle
 	_idle_timer += delta
+	var at: float = _anim.current_animation_position if _anim.is_playing() else 0.0
+	var over: bool = at < _current_at  # it started over, or it was a one-shot and is done
+	_current_at = at
 	if _idle_variation != &"":
-		if _idle_timer < _idle_variation_end:
+		if not over:
 			return _idle_variation
-		_idle_variation = &""  # variation done -> back to base idle, schedule the next one
-		_idle_timer = 0.0
+		_reset_idle()
 		_next_idle_gap = randf_range(IDLE_GAP_MIN, IDLE_GAP_MAX)
-	elif _idle_timer >= _next_idle_gap:
-		var variation: StringName = _pick_idle_variation()
-		if variation != &"":
-			_idle_variation = variation
-			_idle_variation_end = _idle_timer + IDLE_VARIATION_DURATION
-			return variation
-		_idle_timer = 0.0  # nothing available yet (e.g. UAL2 not merged) — retry later
-	return _idle
+	elif over and _idle_timer >= _next_idle_gap:
+		_idle_variation = _pick_idle_variation()
+	return _idle_variation if _idle_variation != &"" else _idle
 
 func _reset_idle() -> void:
 	_idle_timer = 0.0
@@ -1418,16 +1434,53 @@ func _locomotion_clip(speed: float, forward: float, right: float) -> StringName:
 	var fs: int = (1 if nf > DIR_DEADZONE else (-1 if nf < -DIR_DEADZONE else 0))
 	var rs: int = (1 if nr > DIR_DEADZONE else (-1 if nr < -DIR_DEADZONE else 0))
 	# Walk tier, i.e. the entire mouse-wheel range: warp playback to the ground speed so the feet do
-	# not slide. This IS the fast-walk gait at the top of the wheel -- the same clip, played faster,
-	# rather than a different one. _warp_max reaches the top wheel notch, so the fastest walk still
+	# not slide. This IS the fast-walk gait at the top of the wheel -- the same walk, made faster (_paces)
+	# or played faster, rather than a run. _warp_max reaches the top wheel notch, so the fastest walk still
 	# plants its feet; the old 1.8 ceiling would have made them skate above 1.8 m/s.
 	return _paced(_clip_or(_walk_dir(fs, rs), _clip_or(anim_set.walk_fwd, _idle)), speed)
 
 
-## [param clip], played as fast as its own steps go over the ground at [param speed] (m/s).
+## [param clip], or the version of it made for a speed nearer to [param speed] (m/s), played as fast as its own steps go over the
+## ground at that speed.
 func _paced(clip: StringName, speed: float) -> StringName:
-	_target_speed_scale = clampf(speed / float(CLIP_SPEED.get(clip, WALK_REF_SPEED)), WARP_MIN, _warp_max)
+	if _paces.has(clip):
+		var clips: Array = _paces[clip][0]
+		clip = clips[pace_at(_paces[clip][1], speed, clips.find(_current))]
+	_target_speed_scale = clampf(speed / _made_for(clip), WARP_MIN, _warp_max)
 	return clip
+
+
+## How fast (m/s) the feet of [param clip] go over the ground when it plays at its own pace.
+func _made_for(clip: StringName) -> float:
+	var speed: float = CLIP_SPEED.get(clip, WALK_REF_SPEED)
+	return _anim.get_animation(clip).get_meta(CharacterAnimationSet.GROUND_SPEED, speed) if _has(clip) else speed
+
+
+## Which of the paces of a walk goes with [param speed] (m/s): [param speeds] are the ones they are made for, slowest first. The nearest,
+## as a ratio; [param now], the one that plays (-1: none), is kept a little past the middle between two (PACE_KEEP). Pure.
+static func pace_at(speeds: PackedFloat64Array, speed: float, now: int) -> int:
+	var pace: int = 0
+	for i in range(1, speeds.size()):
+		var middle: float = sqrt(speeds[i - 1] * speeds[i])
+		if now != -1:
+			middle = middle * PACE_KEEP if now < i else middle / PACE_KEEP
+		if speed > middle:
+			pace = i
+	return pace
+
+
+## Take note of the walk [param slowest] and of what there is of [param faster], its versions made for higher speeds.
+func _learn_paces(slowest: StringName, faster: Array[StringName]) -> void:
+	var clips: Array[StringName] = []
+	clips.assign(([slowest] + faster).filter(_has))
+	if clips.size() > 1 and clips[0] == slowest:
+		clips.sort_custom(func(a: StringName, b: StringName) -> bool: return _made_for(a) < _made_for(b))
+		_paces[slowest] = [clips, PackedFloat64Array(clips.map(_made_for))]
+
+
+## Is [param clip] a pace of one of the walks made for several speeds? They all have the same foot ahead at the same share of the clip.
+func _is_a_pace(clip: StringName) -> bool:
+	return _paces.values().any(func(walk: Array) -> bool: return walk[0].has(clip))
 
 ## Locomotion tier with hysteresis: once in a tier, the speed must cross the boundary by TIER_HYSTERESIS
 ## to switch, so a speed hovering on the boundary does not jitter between Walk and Sprint.
@@ -1527,8 +1580,14 @@ func _clip_or(clip: StringName, fallback: StringName) -> StringName:
 func _play(clip: StringName) -> void:
 	if clip == &"" or clip == _current or not _anim.has_animation(clip):
 		return
+	var stride: float = 0.0  # a share of the clip: from one pace to another, or as a crate is taken, the stride goes on where it is
+	if _anim.is_playing() and _is_a_pace(_current) and _is_a_pace(clip):
+		stride = _anim.current_animation_position / _anim.current_animation_length
 	_anim.play(clip, BLEND)
+	if stride > 0.0:
+		_anim.seek(stride * _anim.current_animation_length)
 	_current = clip
+	_current_at = 0.0
 
 ## The idle clip if the set names one that exists, else the puppet's FIRST animation — so a name
 ## mismatch shows some idle rather than a bare T-pose (the diagnosis print reveals the real names).

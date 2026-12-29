@@ -32,7 +32,8 @@ extends Node
 ## see clip_paces.gd):
 ##   {"walk": {"start": 4.0, "end": 11.1, "loop": "stride", "paces": [1.0, 1.5, 2.0]}}
 ##
-## Building again overwrites the Animation files: edits made in the editor are lost, keep a copy of those to keep.
+## Building again overwrites the Animation files: edits made in the editor are lost, keep a copy of those to keep. A clip that is
+## new or gone is put in the library the characters play, or taken out of it, by res://tools/ds_animations.tscn.
 
 const KeypointsMotion := preload("res://test/animation/keypoints_motion.gd")
 const ClipSeams := preload("res://test/animation/clip_seams.gd")

@@ -66,7 +66,7 @@ func before_each() -> void:
 	_body.add_child(_puppet)
 	var anim: AnimationPlayer = _puppet.get_node("AnimationPlayer")
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	anim.play("Idle")
+	anim.play("ds_idle")
 	anim.advance(0.5)
 	_skeleton = _puppet.find_children("*", "Skeleton3D", true, false)[0]
 	_camera = Camera3D.new()
@@ -98,6 +98,16 @@ func test_a_far_body_does_nothing() -> void:
 	assert_false(_rigs.at_work(DT))
 	for rig: SkeletonModifier3D in [_rigs._feet, _rigs._gaze, _rigs._hands]:
 		assert_false(rig.active, "%s sleeps" % rig.name)
+
+
+func test_feet_that_are_right_as_the_clip_has_them_are_left_there() -> void:
+	_live(0.5)
+	assert_eq(_rigs._feet.grounded, 0.0)
+	_rigs.exact_feet = true
+	_live(BodyRigs.FEET_IN_S * 0.5)
+	assert_between(_rigs._feet.grounded, 0.2, 0.8, "little by little, as the clip comes in")
+	_live(BodyRigs.FEET_IN_S)
+	assert_eq(_rigs._feet.grounded, 1.0)
 
 
 func test_a_near_body_has_its_feet_on_the_ground() -> void:

@@ -182,6 +182,15 @@ still to be made):
 godot --headless --path . res://test/animation/mocap_edit_build.tscn -- --takes=$WORK
 ```
 
+The characters play them out of one library. A file that changes needs nothing more; when one is new or gone, put them in it:
+
+```sh
+godot --headless --path . res://tools/ds_animations.tscn
+```
+
+It also takes out of the library the bought animations ours replace, and lists those the game still plays. Which animation
+plays when is written in `scenes/_universe/characters/humanoids/character_animation_set.gd`.
+
 To look at them and edit them in the editor's Animation panel (move or delete keys, trim a clip), open
 `test/animation/mocap_edit.tscn`: it plays the very files the game does. Building again overwrites them, edits included.
 

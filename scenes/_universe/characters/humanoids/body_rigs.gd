@@ -60,6 +60,8 @@ var hands_on_things: bool = true
 var hips_drop_max: float = BodyIK.MOST_DROP_M
 ## How far apart it keeps its feet when it stands still, as a share of the clip's stance.
 var stance: float = 1.0
+## Whether the clip under way has its feet exactly where a flat ground is (CharacterAnimator): they are left there (BodyIK.grounded).
+var exact_feet: bool = false
 ## Whether its arms are a gesture's now (an emote): no rail keeps them from it, and the tool is on the belt (CharacterAnimator).
 var gesturing: bool = false
 
@@ -216,6 +218,7 @@ func _drive_feet(delta: float, on: bool, s: Dictionary) -> void:
 		return
 	if _feet.stance != stance:
 		_feet.stance = move_toward(_feet.stance, stance, delta * STANCE_RATE)
+	_feet.grounded = _eased(_feet.grounded, exact_feet, FEET_IN_S, delta)
 	_feet.follow(_feet_weight, _player, _puppet, _in_puppet, _space, Vector3(s.get("right", 0.0), 0.0, -float(s.get("forward", 0.0))),
 			s.get("yaw_rate", 0.0), hips_drop_max, _radius, delta)
 	if _slope != null or (_asked and _still_for > SLOPE_AFTER_S and _feet.asks_slope()):

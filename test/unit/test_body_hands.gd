@@ -24,7 +24,7 @@ func before_each() -> void:
 	add_child_autofree(_puppet)
 	var anim: AnimationPlayer = _puppet.get_node("AnimationPlayer")
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	anim.play("Idle")
+	anim.play("ds_idle")
 	anim.advance(0.5)
 	_skeleton = _puppet.find_children("*", "Skeleton3D", true, false)[0]
 	_rig = BodyHands.attach(_skeleton)
@@ -221,6 +221,8 @@ func test_an_elbow_goes_where_its_arm_is_most_at_ease() -> void:
 		var turn: Basis = BodyHands._hand_of(h) * rest.to_bone
 		var shoulder: Vector3 = _rig.shoulder(side)
 		var wrist: Vector3 = BodyHands._wrist(rest, h, BodyHands._hand_of(h))
+		# (What the arm falls short of, the back brings the shoulder nearer to.)
+		shoulder = shoulder.move_toward(wrist, maxf(shoulder.distance_to(wrist) - arm.length * BodyHands.STRAIGHTEST, 0.0))
 		var easiest: float = BodyHands.easiest_elbow(arm, rest, shoulder, wrist, turn, out, NAN)
 		var before: float = easiest
 		for k in 8:  # looked for again beside where it is, ten times a second

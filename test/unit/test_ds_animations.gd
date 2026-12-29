@@ -27,6 +27,40 @@ func _read(animation: Animation) -> ClipSeams.Clip:
 	return ClipSeams.read(animation, 1.0 / animation.step, _rig)
 
 
+func test_the_library_plays_ours_instead_of_the_ones_they_replace() -> void:
+	var library: AnimationLibrary = load(DsAnimations.LIBRARY)
+	for path in _files:
+		var clip_name: String = path.get_file().get_basename()
+		assert_true(library.has_animation(clip_name), "%s is in the library: run tools/ds_animations.tscn" % clip_name)
+		if library.has_animation(clip_name):
+			assert_eq(library.get_animation(clip_name).resource_path, path, "%s is the file itself: an edit to it shows in the game" % clip_name)
+	for clip_name in DsAnimations.REPLACED:
+		assert_false(library.has_animation(clip_name), "%s is gone" % clip_name)
+	for clip_name in library.get_animation_list():
+		if String(clip_name).begins_with(DsAnimations.PREFIX):
+			assert_has(_files, DsAnimations.FOLDER.path_join(clip_name + ".res"), "%s has its file still" % clip_name)
+
+
+func test_nothing_plays_what_is_gone() -> void:
+	var library: AnimationLibrary = load(DsAnimations.LIBRARY)
+	var folders: Array[String] = ["res://tools/character", "res://test/character"]
+	var named: Dictionary = DsAnimations.named_in(DsAnimations.GAME_FOLDERS + folders)
+	assert_true(named.has(&"ds_idle"), "the names the game gives are found")
+	for clip_name in DsAnimations.REPLACED:
+		assert_false(named.has(clip_name), "%s is named in %s" % [clip_name, named.get(clip_name, "")])
+	for clip_name: StringName in named:
+		if String(clip_name).begins_with(DsAnimations.PREFIX):
+			assert_true(library.has_animation(clip_name), "%s, named in %s, is an animation of the library" % [clip_name, named[clip_name]])
+	var clips: Resource = load("res://scenes/_universe/characters/humanoids/ual_animation_set.tres")
+	for property in clips.get_property_list():
+		if not property["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			continue
+		for clip_name: StringName in ([clips.get(property["name"])] if property["type"] == TYPE_STRING_NAME else
+				clips.get(property["name"]) if property["type"] == TYPE_ARRAY else []):
+			if clip_name != &"":
+				assert_true(library.has_animation(clip_name), "%s, the character's %s, is an animation of the library" % [clip_name, property["name"]])
+
+
 func test_every_file_has_our_prefix() -> void:
 	assert_gt(_files.size(), 10, "our animations are found")
 	for path in _files:
@@ -35,17 +69,23 @@ func test_every_file_has_our_prefix() -> void:
 
 func test_the_whole_body_is_moved_or_held() -> void:
 	# A bone without a track keeps what the animation before it did there.
-	for path in _files:
-		var animation: Animation = load(path)
-		var missing: PackedStringArray = []
+	var library: AnimationLibrary = load(DsAnimations.LIBRARY)
+	for clip_name in library.get_animation_list():
+		var animation: Animation = library.get_animation(clip_name)
 		var bones: Dictionary = {}
+		var hips: bool = false
 		for track in animation.get_track_count():
+			var bone: StringName = animation.track_get_path(track).get_concatenated_subnames()
+			hips = hips or (bone == &"Hips" and animation.track_get_type(track) == Animation.TYPE_POSITION_3D)
 			if animation.track_get_type(track) == Animation.TYPE_ROTATION_3D:
-				bones[StringName(animation.track_get_path(track).get_concatenated_subnames())] = true
-		for bone in DsAnimations.BODY_BONES:
-			if not bones.has(bone):
-				missing.append(bone)
-		assert_eq(", ".join(missing), "", "%s leaves no bone out" % path.get_file())
+				bones[bone] = true
+		var missing: PackedStringArray = []
+		for bone in range(1, _rig.skeleton.get_bone_count()):  # (0: the root, which nothing moves)
+			if not bones.has(_rig.skeleton.get_bone_name(bone)):
+				missing.append(_rig.skeleton.get_bone_name(bone))
+		if not missing.is_empty() or not hips:
+			fail_test("%s says nothing of %s%s" % [clip_name, ", ".join(missing), "" if hips else ", nor of where the hips are"])
+	assert_gt(library.get_animation_list().size(), 200, "the library's animations were looked at")
 
 
 func test_loops_close() -> void:

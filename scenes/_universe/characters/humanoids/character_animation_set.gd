@@ -6,22 +6,31 @@ extends Resource
 ## Astronaut would get its own set, driven by the same CharacterAnimator (DRY). An empty slot means
 ## "not available on this model" -> the animator falls back to a sensible clip (see CharacterAnimator).
 ## NOTE: Godot's glTF importer STRIPS a trailing "_Loop" from clip names (and marks them looping), so
-## the names below are the source clip names WITHOUT "_Loop" (e.g. source "Idle_Loop" -> "Idle").
+## the names below are the source clip names WITHOUT "_Loop" (e.g. source "Crouch_Idle_Loop" -> "Crouch_Idle").
+## The ones that begin with "ds_" are our own, filmed (tools/ds_animations.gd): the others are still to be made by us.
+
+## What a clip of ours says of itself, as metadata: how fast (m/s) its feet go over the ground when it is played at its own pace;
+## and whether they are exactly where a flat ground is, which is then left alone (BodyIK.grounded).
+const GROUND_SPEED: StringName = &"ground_speed"
+const GROUNDED: StringName = &"grounded"
 
 @export_group("Idle")
 ## Base standing-idle loop, and the last-resort fallback of every other slot. Empty/missing -> the puppet's first
 ## non-T-pose clip (so a name mismatch still shows something).
-@export var idle: StringName = &"Idle"
-## Standing-idle variations, played occasionally for life (look around, fold arms, stretch…). Empty or
-## missing entries are skipped; the UAL2 ones (FoldArms) light up once UAL2 is merged.
-@export var idle_variations: Array[StringName] = [&"Idle_LookAround", &"Idle_Tired", &"Idle_FoldArms"]
+@export var idle: StringName = &"ds_idle"
+## Standing-idle variations (a look to the side, a hand behind the head, folded arms…), one of them played now and then for life,
+## once, from its start to its end. They are meant to start and end on the idle's first pose. Empty or missing entries are skipped.
+@export var idle_variations: Array[StringName] = [&"ds_idle_2", &"ds_idle_3", &"ds_idle_4", &"ds_idle_5"]
 
-# Slow gait (~walk_speed). Forward = UAL1 "Walk"; the directional strafes are UAL2, so they resolve once
-# UAL2 is merged (until then they fall back to the forward walk).
+# Slow gait (~walk_speed): the whole mouse-wheel range.
 @export_group("Walk")
-## Walk forward. The walk tier covers the whole mouse-wheel range and is speed-warped to the ground speed;
-## this is also the fallback of every missing walk direction. Empty/missing -> the idle.
-@export var walk_fwd: StringName = &"Walk"
+## Walk forward at its slowest (see walk_fwd_paces), played as fast as the body goes. This is also the fallback of every missing
+## walk direction. Empty/missing -> the idle.
+@export var walk_fwd: StringName = &"ds_walk"
+## The same walk made for higher speeds, longer steps and all, slowest first: the clip whose own speed (its metadata
+## "ground_speed", m/s) is the nearest to the body's plays instead of walk_fwd. Empty = walk_fwd at every speed, its short steps
+## hurried. Missing entries are skipped.
+@export var walk_fwd_paces: Array[StringName] = [&"ds_walk_100", &"ds_walk_150", &"ds_walk_200", &"ds_walk_250", &"ds_walk_300"]
 ## Walk backward. Empty/missing -> walk_fwd.
 @export var walk_bwd: StringName = &"Walk_Bwd"
 ## Strafe-walk left. Empty/missing -> walk_fwd.
@@ -112,13 +121,14 @@ extends Resource
 ## Direct prone -> crouch transition (counterpart of crouch_to_prone). Empty = plain crossfade.
 @export var prone_to_crouch: StringName = &""
 
-# In-place turn (needs yaw-rate detection, deferred).
+# In-place turn. The bought ones stoop, their knees bent, where our idle stands upright: the body swayed at every move of the mouse.
 @export_group("Turn")
-## In-place turn left, played when standing still and yawing left faster than the animator's
-## turn_rate_threshold. Empty/missing = no turn clip, the idle plays. Swap with turn_right if the sides feel inverted.
-@export var turn_left: StringName = &"Turn90_L"
-## In-place turn right (same rule as turn_left, yawing right). Empty/missing = no turn clip, the idle plays.
-@export var turn_right: StringName = &"Turn90_R"
+## In-place turn left, played when standing still and yawing left faster than the animator's turn_rate_threshold. It must hold the
+## body as the idle does. Empty/missing = the idle goes on, and the feet step after the body by themselves (BodyIK). Swap with
+## turn_right if the sides feel inverted.
+@export var turn_left: StringName = &""
+## In-place turn right (same rule as turn_left, yawing right).
+@export var turn_right: StringName = &""
 
 @export_group("Jump")
 ## One-shot take-off when leaving the ground, then jump_loop. Empty/missing -> jump_loop.
@@ -141,14 +151,15 @@ extends Resource
 ## Empty/missing -> jump_start.
 @export var climb_2m: StringName = &"ClimbUp_2m"
 
-# Carrying a crate: these clips live in UAL2, so they resolve only once UAL2 is merged into the puppet
-# (until then has_animation() fails and the animator falls back to normal locomotion).
+# Carrying a crate, its hands put on it by BodyHands.
 @export_group("Carry")
-## No good arms-full IDLE clip yet (LiftAir_Idle didn't read as carrying) -> empty = fall back to the
-## normal idle while carrying and standing still. Only the moving carry (Walk_Carry) is wired for now.
-@export var carry_idle: StringName = &""
-## Walking while carrying a crate, replaces the normal gait. Empty/missing -> normal locomotion.
-@export var carry_move: StringName = &"Walk_Carry"
+## Standing still with a crate in the arms. Empty/missing -> the idle.
+@export var carry_idle: StringName = &"ds_idle_with_box"
+## Walking with a crate in the arms at its slowest (see carry_move_paces), whatever the direction. Empty/missing -> the walk
+## without one.
+@export var carry_move: StringName = &"ds_walk_with_box"
+## The same walk made for higher speeds, slowest first (see walk_fwd_paces).
+@export var carry_move_paces: Array[StringName] = [&"ds_walk_with_box_075", &"ds_walk_with_box_100", &"ds_walk_with_box_150"]
 
 @export_group("Sit")
 ## Sitting-down transition. Not played yet: taking a seat switches straight to the seated pose.
