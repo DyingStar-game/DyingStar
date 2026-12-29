@@ -390,7 +390,7 @@ func _place_passenger(passenger: Player, body: Planet, spot: Vector3, height_mod
 	var radius: float = spot.length()
 	if height_mode == TeleportDestination.Height.GROUND and body.planet_data != null:
 		TeleportGround.ensure_tile(body.planet_data, dir)
-		radius = body.planet_data.crack_aware_surface_dist(dir) + PASSENGER_CLEARANCE_M
+		radius = TeleportGround.stand_dist(body.planet_data, dir) + PASSENGER_CLEARANCE_M
 	passenger.server_teleport_to(body, dir * radius)
 
 
@@ -403,7 +403,7 @@ func _place_vehicle(vehicle: Vehicle, body: Planet, spot: Vector3, lift: float,
 	if height_mode == TeleportDestination.Height.GROUND and body.planet_data != null:
 		# Its OWN ground, not the actor's: over ten metres of offset the terrain has already moved.
 		TeleportGround.ensure_tile(body.planet_data, dir)
-		radius = body.planet_data.crack_aware_surface_dist(dir) + maxf(lift, 0.0) + VEHICLE_CLEARANCE_M
+		radius = TeleportGround.stand_dist(body.planet_data, dir) + maxf(lift, 0.0) + VEHICLE_CLEARANCE_M
 	var local: Vector3 = dir * radius
 	# Nobody is seated in it by now: its occupants went ahead on foot and sit down again once it has
 	# landed (_take_out_of_seat). A vehicle moved with its occupant left that occupant's own client

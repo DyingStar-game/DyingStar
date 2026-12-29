@@ -168,6 +168,13 @@ func test_two_tile_services_live_side_by_side() -> void:
 	assert_string_contains(StreamChannel.fingerprint("beta"), "corps=2")
 
 
+func test_the_version_served_is_known_once_a_manifest_was_read() -> void:
+	assert_eq(StreamChannel.version_of("beta"), "", "nothing read, and nothing asked")
+	StreamChannel.resolve("http://h", _manifest({"alpha": {"data_version": "a"}, "beta": {"data_version": "b"}}), "alpha")
+	assert_eq(StreamChannel.version_of("beta"), "b", "one manifest tells every body's")
+	assert_eq(StreamChannel.version_of("gamma"), "", "not published on this channel")
+
+
 func test_an_override_is_looked_up_by_the_base_body_name() -> void:
 	var cfg := ConfigFile.new()
 	assert_eq(cfg.parse('[tarsis_4]\ntiles_url="http://127.0.0.1:8085"\nchannel="unstable"\n'
