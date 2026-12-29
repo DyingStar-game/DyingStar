@@ -193,6 +193,53 @@ var planet_json: String = str("assets/qgis/export/", planet_name, "/planet.json"
 @export var has_ocean: bool = false
 ## Water surface elevation relative to sea-level radius, in meters.
 @export var water_level: float = 0.0
+## Draw a LEVEL sea: on every chunk whose drawn ground goes below [method sea_level], a surface of the chunk's own
+## grid at that level (PlanetChunk.add_sea_surface), the shore drawn where the ground crosses it. For a body whose
+## heights carry their sea bed (coast at water_level, bed below). Independent of has_ocean (water sphere, liquid
+## zones carved and draped), which such a body leaves off. Visual only: no collision, no buoyancy, no lakes.
+@export var sea_surface: bool = false
+## Material of the level sea. Empty = [constant SEA_MATERIAL]. A Nova body's body/sea_material replaces it for the
+## session (docs/SEA.md, Optics).
+@export var sea_material: Material
+## Material of the level sea on chunks seen from afar (past PlanetTerrain's sea far distance, and the celestial
+## layer, where no Godot light reaches them): opaque and self-lit. Empty = [constant SEA_MATERIAL], the opaque
+## baseline: a near technique may be transparent and screen-reading, which cannot be drawn from afar.
+@export var sea_material_far: Material
+## How far above the sea (m) the sea surface still covers the ground's cells: geometry for a swash band drawn
+## by the sea's material (the baseline cuts at the waterline, from the per-vertex depth).
+@export var sea_shore_band_m: float = 1.0
+## A sandy shore computed in the game (ShoreProfile, docs/SEA.md, Computed beach): the exported ground within a
+## band of the still water's shoreline is corrected into a beach — a Dean profile seaward, a beach face, a berm and a
+## back-beach landward — wherever the exported coast is gentle. For a body with a level sea (sea_surface) whose tiles
+## are too coarse to hold a foreshore. Baked geometry (mesh, collision, every height query): in the chunk cache key of
+## the bodies that use it only. A Nova body's body/shore_* settings replace the values below for the session.
+@export var shore_profile: bool = false
+## Slope of the beach face between the waterline and the berm (tan: 0.05 = 5 %).
+@export var shore_face_slope: float = 0.05
+## Height of the berm's crest over the still water (m).
+@export var shore_berm_m: float = 1.8
+## Slope of the back-beach behind the berm, going down landward until it meets the exported ground (tan).
+@export var shore_back_slope: float = 0.005
+## Dean's A of the foreshore (m^(1/3)): 0.10 to 0.12 for a fine to medium sand (1 m deep 30 m out, 2.2 m at 100 m).
+@export var shore_dean_a: float = 0.11
+## Depth the Dean profile is held under (m): seaward of it the exported bed takes over where it is deeper.
+@export var shore_closure_m: float = 3.0
+## How far inland (m) the profile may reach, faded over its last 30 %.
+@export var shore_land_band_m: float = 400.0
+## How far out to sea (m) the profile may reach, faded over its last 30 %.
+@export var shore_sea_band_m: float = 3000.0
+## Exported slope (tan) over which the coast is left as exported (cliffs, rocky coasts), faded from 0.7x to 1.3x.
+@export var shore_steep_slope: float = 0.015
+## Coastal dunes behind the computed beach (ShoreProfile.dunes): about their tallest height (m); 0 = none.
+@export var shore_dune_m: float = 0.0
+## How far inland they reach (m).
+@export var shore_dune_band_m: float = 700.0
+## The shore's distance is the height over the exported slope, taken by a central difference this far each side
+## (m). 0 = one texel of the finest tiles.
+@export var shore_probe_m: float = 0.0
+## One more quadtree level (half the vertex spacing) on the visual chunks of the finest level that hold the shoreline,
+## and the collision of those chunks at twice the grid: a foreshore of tens of metres is a few vertices otherwise.
+@export var shore_fine_mesh: bool = true
 
 @export_group("Textures")
 ## Depth at which the chunk heightmaps were exported (matches export_depth
@@ -521,7 +568,12 @@ var _chunk_floats: Dictionary = {}
 ## Source HTTP optionnelle. Quand elle est posée, une tuile absente du pack local est
 ## cherchée dans son cache disque — jamais sur le réseau depuis le chemin chaud : c'est
 ## PlanetTerrain qui met en file et diffère le chunk (voir request_chunk_tiles).
-var remote_source: RemoteTileSource = null
+var remote_source: RemoteTileSource = null:
+	set(value):
+		remote_source = value
+		if value != null and chunk_data_version not in ["", value.version] \
+				and manifest_path(_chunk_base_path(), value.version).get_file() != MANIFEST_FILE:
+			apply_chunk_manifest()  # the map served is an older one, with a scale of its own
 ## Nova data of this body (its variants, settings and ground material), or null when the body has
 ## none or when this is the server (Nova paints the client's ground). Set by PlanetTerrain.initialize.
 var nova: NovaBody = null
@@ -581,10 +633,16 @@ var _modifier_tick: Dictionary = {}
 var _modifier_seq: int = 0
 var _modifier_bytes: int = 0
 var _modifier_mutex: Mutex = Mutex.new()
-## 256 MiB, not 64: on a body with canyon lines an n1 tile alone is 2 MB packed, 12 MiB counted, and the tiles a view
-## from orbit reads (6 n1, 24 n2, their n4...) come to ~200 MiB counted. Under 64 MiB the n1 tiles were evicted and
-## decoded again 387 times in 3 minutes of flight, 242 ms each: stalls of 0.3 to 1 s at every climb and descent.
+## 256 MiB, not 64 (2026-12-09): on tarsis_3's canyon map an n1 tile alone is 2 MB packed, 12 MiB counted, and the
+## tiles a view from orbit reads (6 n1, 24 n2, their n4...) come to ~200 MiB counted. Under 64 MiB the n1 tiles were
+## evicted and decoded again 387 times in 3 minutes of flight, 242 ms each, 30 s of it on the main thread (the
+## assembly's zones, the volcano nodes): stalls of 0.3 to 1 s at every climb, descent and fast flight.
 const MAX_MODIFIER_CACHE_BYTES: int = 256 * 1024 * 1024
+## Tiles of this level or coarser stay decoded once read, outside the budget above (at most 60: 12 n1, 48 n2).
+## The populate merge of a tile not seen yet reads its ancestors up to the coarsest ([method populate_zones_at]),
+## and a merge remembered does not read them again, so the LRU took them for unused: with the budget at 256 MiB an
+## n1 tile still came back 26 times on the main thread in 3 minutes of flight, 210 ms each (2026-12-09).
+const MODIFIER_PIN_NSIDE: int = 2
 ## Populate zones of a tile merged with its ancestors' FULL zones ([method populate_zones_at]),
 ## keyed "pz_nN_pP", under [member _modifier_mutex]. Arrays of references to zones the decoded tiles
 ## already hold, so cheap; wiped whole past [constant MAX_POPULATE_MERGED] rather than ranked.
@@ -1733,6 +1791,25 @@ func has_decoded_modifier_tile(nside: int, ipix: int) -> bool:
 	return hit
 
 
+## The pinned tiles ([constant MODIFIER_PIN_NSIDE]) of a pack on this machine that are not decoded yet, as
+## Vector2i(nside, ipix): what a terrain decodes on workers when it starts, so that the first chunk needing one
+## does not decode it on the main thread. Of a streamed pack, only the floor levels, which are downloaded whole
+## before the planet shows: asking for another tile would queue its download.
+func pinned_modifier_tiles_to_warm() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var pack = _ensure_modifier_pack()
+	if pack == null:
+		return out
+	var streamed_max: int = int(pack.source.floor_nside_max) if pack.is_streamed() and pack.source != null else -1
+	for level: int in pack.get_levels():
+		if level > MODIFIER_PIN_NSIDE or (pack.is_streamed() and level > streamed_max):
+			continue
+		for ip in 12 * level * level:
+			if pack.has_tile(level, ip) and not has_decoded_modifier_tile(level, ip):
+				out.append(Vector2i(level, ip))
+	return out
+
+
 func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	var pack = _ensure_modifier_pack()
 	if pack == null:
@@ -1741,7 +1818,7 @@ func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	_modifier_mutex.lock()
 	var hit: Variant = _modifier_tiles.get(key)
 	if hit != null:
-		if not _server_no_evict:
+		if not _server_no_evict and nside > MODIFIER_PIN_NSIDE:
 			_modifier_seq += 1
 			_modifier_tick.erase(key)  # to the end of the order: the most recently read
 			_modifier_tick[key] = _modifier_seq
@@ -1770,9 +1847,10 @@ func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 		_modifier_mutex.unlock()
 		return again
 	_modifier_tiles[key] = decoded
-	_modifier_seq += 1
-	_modifier_tick[key] = _modifier_seq
-	_modifier_bytes += int(decoded.get("_raw_bytes", 0)) * MODIFIER_DECODE_BLOAT
+	if nside > MODIFIER_PIN_NSIDE:  # a pinned tile is in no eviction order and in no budget
+		_modifier_seq += 1
+		_modifier_tick[key] = _modifier_seq
+		_modifier_bytes += int(decoded.get("_raw_bytes", 0)) * MODIFIER_DECODE_BLOAT
 	_modifier_mutex.unlock()
 	if not _server_no_evict:
 		_evict_modifier_lru()
@@ -1839,7 +1917,18 @@ func _read_r32_tile(ipix: int, nside: int = -1) -> Image:
 	return Image.create_from_data(res, res, false, Image.FORMAT_RF, bytes)
 
 
-## Load chunk_heightmaps_dir/manifest.json (written by export_elevation.py) and
+const MANIFEST_FILE := "manifest.json"
+
+
+## The manifest of map [param version] in [param dir]: its own, manifest_<data_version>.json, kept beside the newest for as
+## long as a channel serves a map of another scale; else manifest.json. Read with the wrong one, heights of 0 to 1 000 m
+## came out 17 km high.
+static func manifest_path(dir: String, version: String) -> String:
+	var own := "%s/manifest_%s.json" % [dir, version]
+	return own if version != "" and FileAccess.file_exists(own) else dir + "/" + MANIFEST_FILE
+
+
+## Load chunk_heightmaps_dir/manifest.json (written by export_elevation.py; [method manifest_path]) and
 ## apply radius, export N_side, tile resolution, and the height normalization
 ## range (height_offset / max_height) so they match the exporter exactly.
 ## Call once after chunk_heightmaps_dir is set (PlanetTerrain.initialize does).
@@ -1850,7 +1939,7 @@ func apply_chunk_manifest() -> bool:
 	# The manifest is the ONE local file still read: a small versioned descriptor (radius,
 	# nside, tile_res) needed before the tile service is even contacted. The tiles
 	# themselves only come from the service (see _read_r32_tile).
-	var path := _chunk_base_path() + "/manifest.json"
+	var path := manifest_path(_chunk_base_path(), remote_source.version if remote_source != null else "")
 	var data: Variant
 	if FileAccess.file_exists(path):
 		data = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -2554,7 +2643,8 @@ func _load_neighbor_recipe_craters(ipix: int) -> Array:
 ## by the records' rank. Without the flag (older packs) the tile's own list is the answer, as before.
 ## Thread-safe; the merge is remembered per tile.
 func populate_zones_at(nside: int, ipix: int) -> Array:
-	var own: Array = get_chunk_modifiers(nside, ipix).get("populate_zones", [])
+	var own_tile := get_chunk_modifiers(nside, ipix)
+	var own: Array = own_tile.get("populate_zones", [])
 	var pack = _ensure_modifier_pack()
 	if pack == null or not pack.populate_inherits():
 		return own
@@ -2569,19 +2659,29 @@ func populate_zones_at(nside: int, ipix: int) -> Array:
 	var ancestors: Array = []
 	# A streamed tile still on its way reads as empty: the merge is then provisional and is not
 	# remembered (TileResidency keeps the chunks that need it waiting meanwhile).
-	var complete: bool = pack.tile_state(nside, ipix) != ModifierPack.TILE_PENDING
+	var state: int = pack.tile_state(nside, ipix)
+	var complete := state != ModifierPack.TILE_PENDING
+	# A tile that is there and could not be read (locked, damaged) reads as empty too: its ground came out as bare
+	# ground, outside any zone, in every chunk of a 23 km tile, and was cached so for good (2026-12-23).
+	var unread := state == ModifierPack.TILE_READY and own_tile.is_empty()
 	@warning_ignore("integer_division")
 	var ns: int = nside / 2
 	var ip: int = ipix >> 2
 	while ns >= coarsest:
-		if pack.tile_state(ns, ip) == ModifierPack.TILE_PENDING:
+		state = pack.tile_state(ns, ip)
+		if state == ModifierPack.TILE_PENDING:
 			complete = false
-		ancestors.append(get_chunk_modifiers(ns, ip).get("populate_zones", []))
+		var tile := get_chunk_modifiers(ns, ip)
+		if state == ModifierPack.TILE_READY and tile.is_empty():
+			unread = true
+		ancestors.append(tile.get("populate_zones", []))
 		@warning_ignore("integer_division")
 		ns = ns / 2
 		ip = ip >> 2
 	var out: Array = ModifierPack.merge_inherited_zones(own, ancestors)
-	if not complete:
+	if unread:
+		climb_mark()  # the mesh built with it is shown, never cached
+	if unread or not complete:
 		return out
 	_modifier_mutex.lock()
 	if _populate_merged.size() >= MAX_POPULATE_MERGED:
@@ -6986,6 +7086,8 @@ func _neighbor_floats(nb_ipix: int, ns: int, frame: TileFrame) -> PackedFloat32A
 ## DIAGONAL tile when it is out on both axes: a corner kernel texel used to
 ## be read from the W/E tile's far row, i.e. one tile off, which left the
 ## sampled surface discontinuous within a texel of every tile corner.
+## Across a base-face border the neighbour (HEALPix.get_neighbors_nest, right since 2026-11-26) may have its axes
+## turned: the texel is turned into them (HEALPix.neighbor_axis_bits). Twin: TileFrameNative.Texel, bit for bit.
 func _get_pixel_healpix(floats: PackedFloat32Array, px: int, py: int,
 		w: int, h: int, ipix: int, _cached_neighbors = null, nside: int = -1,
 		frame: TileFrame = null) -> float:
@@ -7022,6 +7124,19 @@ func _get_pixel_healpix(floats: PackedFloat32Array, px: int, py: int,
 		if nb.size() == w * h:
 			nb_px = clampi(nb_px, 0, w - 1)
 			nb_py = clampi(nb_py, 0, h - 1)
+			# On another base face the neighbour's axes may be turned (two polar faces, a pole): its texel grid
+			# is read in ITS axes (2026-11-26; before, the texel was taken as if both tiles shared theirs).
+			@warning_ignore("integer_division")
+			var nb_face := nb_ipix / (ns * ns)
+			@warning_ignore("integer_division")
+			var my_face := ipix / (ns * ns)
+			if nb_face != my_face:
+				var bits := HEALPix.neighbor_axis_bits(ns, ipix, 1 if px >= w else (-1 if px < 0 else 0),
+						1 if py >= h else (-1 if py < 0 else 0))
+				if bits != 0:
+					var t := HEALPix.turn_texel(bits, nb_px, nb_py, w)
+					nb_px = t.x
+					nb_py = t.y
 			return nb[nb_py * w + nb_px]
 
 	return floats[clampi(py, 0, h - 1) * w + clampi(px, 0, w - 1)]
@@ -7695,6 +7810,23 @@ var normal_probe_m: float = 0.0
 ## Build each visual chunk with its LOD morph offsets (PlanetChunk.lod_morph_offsets_for), set by a client's
 ## PlanetTerrain: a finer chunk then appears on its parent's shape and eases into its own.
 var lod_morph: bool = false
+
+## The level sea's material when the body names none (sea_material): the baseline of the ocean R&D.
+const SEA_MATERIAL := "res://assets/_universe/environment/terrain/sea_surface.tres"
+## Nova's body/sea_level_m for this session, set by PlanetTerrain._nova_setup when the body's Nova file sets it;
+## NAN = none, the sea is water_level. Not saved with the planet.
+var sea_level_override: float = NAN
+## Nova's body/sea_material and body/sea_material_far for this session ("" = none). Not saved with the planet.
+var sea_material_path_override := ""
+var sea_material_far_path_override := ""
+var _sea_materials: Dictionary = {}  # path or "" → resolved Material, see sea_surface_material
+var _sea_materials_mutex := Mutex.new()
+
+
+## Altitude of the body's sea over its radius (m): water_level, or Nova's body/sea_level_m for the session.
+func sea_level() -> float:
+	return water_level if is_nan(sea_level_override) else sea_level_override
+
 
 
 ## Quads per side of a chunk at [param lod], whose HEALPix level is [param nside] (0 = unknown).
