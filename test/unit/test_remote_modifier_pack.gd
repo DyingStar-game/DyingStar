@@ -163,6 +163,41 @@ func test_an_unpublished_tile_is_absent_once_its_map_is_known() -> void:
 	assert_eq(pack.tile_state(32, 0), ModifierPack.TILE_ABSENT, "a level the pack has not")
 
 
+## Overwrites the cached file of a tile with bytes that are no tile.
+func _damage(pack: RemoteModifierPack, nside: int, ipix: int) -> void:
+	var f := FileAccess.open(pack.source.tile_cache_path(nside, ipix), FileAccess.WRITE)
+	f.store_string("not a tile, only something of its size")
+	f.close()
+
+
+func test_a_damaged_tile_comes_back_from_the_service() -> void:
+	_publish()
+	var pack := _open()
+	assert_true(pack.source.fetch_now(64, 100))
+	_damage(pack, 64, 100)
+	assert_true(pack.read_tile(64, 100).is_empty())
+	assert_eq(pack.tile_state(64, 100), ModifierPack.TILE_PENDING, "dropped, so asked for again")
+	assert_true(pack.source.fetch_now(64, 100))
+	assert_false(pack.read_tile(64, 100).is_empty())
+
+
+func test_a_floor_tile_that_could_not_be_read_is_not_remembered_as_bare_ground() -> void:
+	_publish()
+	var pack := _open()
+	var data := PlanetData.new()
+	data._modifier_pack = pack
+	data._modifier_pack_tried = true
+	var kept := FileAccess.get_file_as_bytes(pack.source.tile_cache_path(1, 3))
+	_damage(pack, 1, 3)
+	data.climb_reset()
+	assert_eq(data.populate_zones_at(16, 3 * 256).size(), 0, "nothing to read")
+	assert_gt(data.climb_count(), 0, "the mesh built with it is provisional: never cached")
+	AtomicFile.write_buffer(pack.source.tile_cache_path(1, 3), kept)
+	data.climb_reset()
+	assert_eq(data.populate_zones_at(16, 3 * 256).size(), 1, "the zone is back as soon as its tile is")
+	assert_eq(data.climb_count(), 0)
+
+
 func test_no_manifest_no_pack() -> void:
 	_publish("modifiers", false)
 	var src := _source()

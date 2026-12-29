@@ -568,18 +568,39 @@ var _seen_state := ""
 
 
 ## Tuile depuis le cache disque, ou tableau vide. Ne déclenche AUCUN réseau.
+##
+## Une lecture ratée (fichier tenu par un autre programme, lecture courte) est refaite une fois. Un fichier abîmé
+## s'en va : gardé, il ne serait jamais retéléchargé, et ses chunks resteraient sans biome ni relief à chaque partie.
 func take(nside: int, ipix: int) -> PackedByteArray:
 	var path := tile_cache_path(nside, ipix)
 	if not FileAccess.file_exists(path):
 		return PackedByteArray()
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return PackedByteArray()
-	var raw := f.get_buffer(f.get_length())
-	f.close()
-	if lru != null:
-		lru.touch(nside, path)
-	return decode_envelope(raw)
+	var damaged := false
+	for attempt in 2:
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			continue
+		var raw := f.get_buffer(f.get_length())
+		f.close()
+		var tile := decode_envelope(raw)
+		if not tile.is_empty():
+			if lru != null:
+				lru.touch(nside, path)
+			return tile
+		damaged = attempt == 1
+	if damaged:
+		_drop_damaged(nside, path)
+	return PackedByteArray()
+
+
+## Jette la tuile abîmée [param path] pour qu'elle revienne du service : par la file comme toute tuile absente, ou
+## avec le plancher (sans son témoin, fetch_floor réécrit les seules tuiles qui manquent).
+func _drop_damaged(nside: int, path: String) -> void:
+	push_warning("[RemoteTileSource] tuile abîmée jetée, à retélécharger : %s" % path)
+	DirAccess.remove_absolute(path)
+	if nside <= floor_nside_max:
+		DirAccess.remove_absolute(floor_marker_path())
+		_enqueue(0, 0, JOB_FLOOR)
 
 
 ## Récupère la tuile et la met en cache. Bloquant : réservé au préchargement hors du
