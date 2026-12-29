@@ -14,6 +14,7 @@ extends RefCounted
 
 ## The scripts the chunks' tasks use. Listed: an exported build cannot scan the folder.
 const CHUNK_SCRIPTS: PackedStringArray = [
+	"res://scenes/common/charpy/CharpyReelNative.cs",
 	"res://scenes/planet/cave/CaveNetworkMesher.cs",
 	"res://scenes/planet/lava/LavaStepNative.cs",
 	"res://scenes/planet/lava/LavaSummaryNative.cs",
