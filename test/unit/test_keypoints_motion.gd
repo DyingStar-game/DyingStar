@@ -6,6 +6,7 @@ extends GutTest
 const KeypointsMotion := preload("res://test/animation/keypoints_motion.gd")
 const MocapRig := preload("res://test/animation/mocap_rig.gd")
 const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddurieux.glb")
+const TOES_OUT_DEG := 25.0
 
 var _body: Node3D
 var _skeleton: Skeleton3D
@@ -318,6 +319,135 @@ func test_the_person_s_arms_put_the_hands_where_they_were_filmed() -> void:
 		var filmed: Vector3 = result.capture_to_rig * (capture.points[KeypointsMotion.L_WRIST + side] - filmed_hips) * result.height_scale
 		var off: float = ((origins[hand] as Vector3) - hips).distance_to(filmed)
 		assert_lt(off, 0.005, "the %s wrist is on the filmed one" % KeypointsMotion.SIDES[side])
+
+
+## A capture of someone with a person's legs (thighs shorter than the shins, the rig's are longer; wider hips) going from
+## standing to `depth` (0 standing, 1 squatting, the trunk bent over the thighs), knees apart above the toes, both feet
+## flat and still, TOES_OUT_DEG outwards. `tilt_deg` drops the left hip and leans the trunk to the other side.
+func _squatting(frames: int, depth: float, tilt_deg: float = 0.0) -> RefCounted:
+	var capture = _capture(_pose({}), frames)
+	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
+	var rest: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
+	for frame in frames:
+		var b: int = frame * KeypointsMotion.POINT_COUNT
+		var down: float = depth * float(frame) / float(maxi(1, frames - 1))
+		var middle: Vector3 = axes.y * (0.98 - 0.50 * down) - axes.z * 0.18 * down
+		var hip_line: Vector3 = axes.x.rotated(axes.z.normalized(), -deg_to_rad(tilt_deg))
+		var trunk: Vector3 = axes.y.rotated(axes.x.normalized(), deg_to_rad(65.0 * down)).rotated(axes.z.normalized(), deg_to_rad(tilt_deg))
+		for side in 2:
+			var outwards: float = 1.0 if side == 0 else -1.0
+			var ankle: Vector3 = axes.x * 0.14 * outwards + axes.y * 0.09
+			var hip: Vector3 = middle + hip_line * 0.115 * outwards
+			var way: Vector3 = ankle - hip
+			var along: float = (0.445 * 0.445 - 0.46 * 0.46 + way.length_squared()) / (2.0 * way.length())
+			var aside: Vector3 = (axes.z + axes.x * 0.6 * outwards).slide(way.normalized()).normalized()
+			var shoulder: Vector3 = middle + trunk * 0.52 + axes.x * 0.20 * outwards
+			var moved: Vector3 = shoulder - rest[KeypointsMotion.L_SHOULDER + side]
+			for k in [KeypointsMotion.L_SHOULDER + side, KeypointsMotion.L_ELBOW + side, KeypointsMotion.L_WRIST + side]:
+				capture.points[b + k] = rest[k] + moved
+			for k in 21:
+				capture.points[b + KeypointsMotion.HAND_BASE[side] + k] = rest[KeypointsMotion.HAND_BASE[side] + k] + moved
+			capture.points[b + KeypointsMotion.L_HIP + side] = hip
+			capture.points[b + KeypointsMotion.L_KNEE + side] = hip + way.normalized() * along \
+					+ aside * sqrt(maxf(0.0, 0.445 * 0.445 - along * along))
+			capture.points[b + KeypointsMotion.L_ANKLE + side] = ankle
+			for k in 3:
+				var point: int = KeypointsMotion.L_BIG_TOE + side * 3 + k
+				capture.points[b + point] = ankle + (rest[point] - rest[KeypointsMotion.L_ANKLE + side]).rotated(axes.y.normalized(),
+						deg_to_rad(TOES_OUT_DEG * outwards))
+	return capture
+
+
+## The converted take on the rig, to be sought frame by frame.
+func _played(capture: RefCounted) -> AnimationPlayer:
+	var result = KeypointsMotion.convert(capture, _skeleton, String(_body.get_path_to(_skeleton)), false)
+	assert_eq(result.error, "", "the conversion runs")
+	var player: AnimationPlayer = AnimationPlayer.new()
+	add_child_autofree(player)
+	player.root_node = player.get_path_to(_body)
+	var library: AnimationLibrary = AnimationLibrary.new()
+	library.add_animation(&"take", result.animation)
+	player.add_animation_library(&"test", library)
+	player.play(&"test/take")
+	player.pause()
+	return player
+
+
+## Knee bends (deg), the rig's and the filmed ones: [left, right, filmed left, filmed right].
+func _knee_bends(capture: RefCounted, frame: int) -> Array[float]:
+	var bends: Array[float] = []
+	for filmed in [false, true]:
+		for side in 2:
+			var joints: Array[Vector3] = []
+			for i in 3:
+				if filmed:
+					joints.append(capture.points[frame * KeypointsMotion.POINT_COUNT + KeypointsMotion.L_HIP + i * 2 + side])
+				else:
+					var bone_name: String = KeypointsMotion.SIDES[side] + KeypointsMotion.LEG_BONES[i]
+					joints.append(_skeleton.get_bone_global_pose(_skeleton.find_bone(bone_name)).origin)
+			bends.append(rad_to_deg((joints[1] - joints[0]).angle_to(joints[2] - joints[1])))
+	return bends
+
+
+func test_feet_that_stay_put_do_not_slide_in_a_squat() -> void:
+	# With the thighs' and shins' angles copied alone, the feet slid by 15 cm: the rig's legs are not a person's.
+	var capture = _squatting(16, 1.0)
+	var player: AnimationPlayer = _played(capture)
+	var start: Array[Vector3] = []
+	for frame in capture.frames:
+		player.seek(minf(frame / 30.0, player.current_animation_length - 1e-4), true)
+		_skeleton.force_update_all_bone_transforms()
+		var bends: Array[float] = _knee_bends(capture, frame)
+		for side in 2:
+			var foot: int = _skeleton.find_bone(StringName(KeypointsMotion.SIDES[side] + "Foot"))
+			var pose: Transform3D = _skeleton.get_bone_global_pose(foot)
+			if frame == 0:
+				start.append(pose.origin)
+			var name: String = "%s, frame %d" % [KeypointsMotion.SIDES[side], frame]
+			assert_lt(pose.origin.distance_to(start[side]), 0.003, "%s: the foot stays where it stands" % name)
+			var flat: Quaternion = Quaternion(Vector3.UP, deg_to_rad(TOES_OUT_DEG * (1.0 if side == 0 else -1.0)))
+			var turned: float = _angle_deg(pose.basis.get_rotation_quaternion(),
+					flat * _skeleton.get_bone_global_rest(foot).basis.get_rotation_quaternion())
+			assert_lt(turned, 1.0, "%s: the foot stays flat (off by %.1f deg)" % [name, turned])
+			assert_almost_eq(bends[side], bends[side + 2], 5.0, "%s: the knee bends as filmed" % name)
+	assert_gt(_knee_bends(capture, capture.frames - 1)[2], 100.0, "this capture ends in a deep squat")
+
+
+func test_hips_tilted_sideways_leave_the_standing_leg_straight() -> void:
+	# Weight on one leg, the other hip dropped, the trunk leaning the other way: hips square to the trunk bent the leg
+	# that carries.
+	var capture = _squatting(2, 0.0, 6.0)
+	var player: AnimationPlayer = _played(capture)
+	player.seek(0.0, true)
+	_skeleton.force_update_all_bone_transforms()
+	var bends: Array[float] = _knee_bends(capture, 0)
+	assert_gt(bends[2] - bends[3], 10.0, "one knee of this capture is bent, the other hardly")
+	for side in 2:
+		assert_almost_eq(bends[side], bends[side + 2], 5.0, "%s knee as filmed" % KeypointsMotion.SIDES[side])
+
+
+func test_the_neck_leans_to_where_the_head_is() -> void:
+	# Head carried forward and to the side, the gaze still level: the head's turn alone says nothing of it.
+	var forward: Quaternion = _local_axis_rotation(&"Neck", Vector3.RIGHT, 35.0) * _local_axis_rotation(&"Neck", Vector3.BACK, 20.0)
+	var globals: Dictionary = _pose({&"Neck": forward, &"Head": _local_axis_rotation(&"Head", Vector3.BACK, -20.0)
+			* _local_axis_rotation(&"Head", Vector3.RIGHT, -35.0)})
+	var capture = _capture(globals, 2)
+	var filmed: Vector3 = (capture.points[KeypointsMotion.L_EAR] + capture.points[KeypointsMotion.R_EAR]
+			- capture.points[KeypointsMotion.L_SHOULDER] - capture.points[KeypointsMotion.R_SHOULDER]) * 0.5
+	var result = _convert_capture(capture)
+	var animated: Dictionary = _animated_globals(result.animation)
+	var origins: Dictionary = _animated_origins(result)
+	var rest: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
+	var head: int = _skeleton.find_bone(&"Head")
+	var turn: Quaternion = (animated[head] as Quaternion) * _skeleton.get_bone_global_rest(head).basis.get_rotation_quaternion().inverse()
+	var ears: Vector3 = (origins[head] as Vector3) + turn * ((rest[KeypointsMotion.L_EAR] + rest[KeypointsMotion.R_EAR]) * 0.5
+			- _skeleton.get_bone_global_rest(head).origin)
+	var shoulders: Vector3 = ((origins[_skeleton.find_bone(&"LeftUpperArm")] as Vector3)
+			+ (origins[_skeleton.find_bone(&"RightUpperArm")] as Vector3)) * 0.5
+	# 15 deg with the neck turned half as much as the head; the neck is but a third of the way from the shoulders to the ears.
+	assert_lt(rad_to_deg((ears - shoulders).angle_to(result.capture_to_rig * filmed)), 11.0, "the head is carried towards where it was filmed")
+	var expected: Quaternion = (globals[head] as Transform3D).basis.get_rotation_quaternion()
+	assert_lt(_angle_deg(animated[head], expected), 1.0, "and looks where it was filmed looking")
 
 
 func test_an_arm_reaching_far_never_locks() -> void:

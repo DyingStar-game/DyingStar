@@ -13,7 +13,8 @@ extends RefCounted
 ## bones' rest positions (plus heels, ears, nose and fingertips attached to their bones), so
 ##   posed global = (capture frame * rest frame^-1) * global rest
 ## turns each bone by exactly what separates the capture from the rest, whatever axis convention the rig's
-## bones follow. Bone lengths stay the character's own; the hips' position is carried, scaled to its legs.
+## bones follow. Bone lengths stay the character's own; the hips' position is carried, scaled to its legs, and the
+## legs reach for where the feet were filmed (see _stand).
 
 const MocapRig := preload("res://test/animation/mocap_rig.gd")
 
@@ -48,6 +49,8 @@ const FINGERS: Array[String] = ["Thumb", "Index", "Middle", "Ring", "Little"]
 const THUMB_BONES: Array[String] = ["Metacarpal", "Proximal", "Distal"]
 const FINGER_BONES: Array[String] = ["Proximal", "Intermediate", "Distal"]
 const SIDES: Array[String] = ["Left", "Right"]
+const ARM_BONES: Array[String] = ["UpperArm", "LowerArm", "Hand"]
+const LEG_BONES: Array[String] = ["UpperLeg", "LowerLeg", "Foot"]
 
 ## Below this bend (deg) the elbow / knee plane is noise: the twist comes from the torso / the foot instead,
 ## fully from the plane above ARM_BEND_FULL / LEG_BEND_FULL.
@@ -59,6 +62,9 @@ const LEG_BEND_FULL := 30.0
 ## RTMW places the points: its "ears" sit low on the head, so a level look puts the nose ABOVE them (-10,
 ## measured on a 4-camera idle take on 2026-11-28). head_pitch_up_deg corrects a capture that disagrees.
 const REST_NOSE_DROP_DEG := -10.0
+## How far RTMW's heel (the back of it) sits above its toes (their tips) on a foot flat on the floor, seen from the toes:
+## 4.2 to 5.6 deg on the eight feet measured on 2026-12-29. Without it the character stood with its toes in the ground.
+const REST_HEEL_UP_DEG := 5.0
 ## Where the thumb's pad faces on the rig's rest hand: (towards the thumb's side, along the fingers, out of the
 ## palm). Read off the mesh (the thumb is flatter from nail to pad, its last two phalanges agree within 20 deg);
 ## the thumb bends towards its pad, across the palm, not into it like the fingers.
@@ -78,6 +84,10 @@ const HAND_ON_BODY_M := Vector2(0.02, 0.08)
 const MEET_SHIFT_M := 0.05
 const MEET_TILT_DEG := 3.0
 const MEET_BEND_DEG := 4.0
+## What gives, and by how much, for both feet to stand where they were filmed on legs that are not the person's: the hips
+## move (m), the knees bend otherwise than filmed (deg).
+const STAND_SHIFT_M := 0.03
+const STAND_BEND_DEG := 3.0
 ## A hand on the body is followed there only as far as the arm goes: fully under x, not at all over y (share of the
 ## arm's length). An arm hanging along the thigh is past it.
 const ON_BODY_REACH := Vector2(0.92, 1.08)
@@ -94,6 +104,8 @@ const BODY_PARTS: Array = [
 ## toes up, the hand and the phalanges towards the palm. Elbow, knee and phalanges count from the straight limb
 ## (the rig's rest bend is taken off), the others from the rest pose. A turn outside comes from a bad triangulation (a phalanx
 ## is a few pixels long in 1080p, a hidden wrist is guessed) and is brought back to the nearest possible one.
+## The shoulder's and the hip's side swing and twist are wide: far from the rest pose they do not read as on a body (thighs
+## 25 deg apart in a deep squat count for 90), and cut to a narrower limit they folded the knees sideways.
 const JOINT_LIMITS: Dictionary = {
 	"Spine": [-25.0, 40.0, 30.0, 30.0],
 	"Chest": [-20.0, 30.0, 25.0, 25.0],
@@ -103,9 +115,9 @@ const JOINT_LIMITS: Dictionary = {
 	"UpperArm": [-180.0, 180.0, 180.0, 100.0],
 	"LowerArm": [-10.0, 150.0, 10.0, 120.0],
 	"Hand": [-75.0, 85.0, 35.0, 20.0],
-	"UpperLeg": [-35.0, 130.0, 60.0, 50.0],
+	"UpperLeg": [-35.0, 130.0, 100.0, 100.0],
 	"LowerLeg": [-10.0, 150.0, 8.0, 30.0],
-	"Foot": [-55.0, 30.0, 30.0, 25.0],
+	"Foot": [-55.0, 45.0, 30.0, 25.0],
 	"ThumbMetacarpal": [-50.0, 50.0, 50.0, 30.0],
 	"ThumbProximal": [-25.0, 75.0, 30.0, 20.0],
 	"ThumbDistal": [-25.0, 90.0, 10.0, 10.0],
@@ -309,7 +321,7 @@ static func convert(
 				if fore.length_squared() > 1e-8:
 					target = Quaternion((follow * (joints[bone]["along"] as Vector3)).normalized(), fore.normalized()) * follow
 			elif bone_name == &"Neck" and head != -1 and turns.has(&"Head"):
-				# No point on the neck itself: it takes half the head's turn.
+				# The ears were never seen (see _bone_frames): it takes half the head's turn.
 				target = follow.slerp((turns[&"Head"] as Quaternion) * (global_rest[bone] as Quaternion), 0.5)
 			var local: Quaternion = (parent_posed.inverse() * target).normalized()
 			if joints.has(bone):
@@ -325,8 +337,14 @@ static func convert(
 			posed[bone] = parent_posed * local
 			if keyed.has(bone_name):
 				frame_locals[bone] = local
-		_reach_wrists(skeleton, order, posed, frame_locals,
-				_wrist_offsets(skeleton, order, posed, frame_points, scale, hands_as_filmed, arm_ratios), joints)
+		var stand: Array[Vector3] = _stand(skeleton, order, posed, frame_points, scale)
+		for side in 2:
+			var foot: int = skeleton.find_bone(StringName(SIDES[side] + "Foot"))
+			if turns.has(StringName(SIDES[side] + "Foot")):  # as filmed, wherever the shin copied from the person's left it
+				posed[foot] = (turns[StringName(SIDES[side] + "Foot")] as Quaternion) * (global_rest[foot] as Quaternion)
+		_reach(skeleton, order, posed, frame_locals, LEG_BONES, [stand[1], stand[2]], joints, false)
+		_reach(skeleton, order, posed, frame_locals, ARM_BONES,
+				_wrist_offsets(skeleton, order, posed, frame_points, scale, stand[0], hands_as_filmed, arm_ratios), joints, true)
 		locals.append(frame_locals)
 
 		var mid_hip: Vector3 = _mid(points, frame, L_HIP, R_HIP)
@@ -336,7 +354,7 @@ static func convert(
 			moved = Vector3.ZERO
 		result.travel_m = maxf(result.travel_m, moved.length())
 		var lift: float = (mid_hip.dot(up) - ankle_ref) * scale + rig_ankle
-		var hip_center: Vector3 = rest_mid_hip - up * rest_mid_hip.dot(up) + up * lift + moved * scale
+		var hip_center: Vector3 = rest_mid_hip - up * rest_mid_hip.dot(up) + up * lift + moved * scale + stand[0]
 		var hips_turn: Quaternion = turns.get(&"Hips", Quaternion())
 		hips_positions.append(hip_center + hips_turn * hips_offset)
 
@@ -404,13 +422,13 @@ static func rest_keypoints(skeleton: Skeleton3D) -> PackedVector3Array:
 		var ankle: Vector3 = o.call(s + "Foot")
 		var ball: Vector3 = o.call(s + "Toes")
 		var sole: float = ball.dot(up)
-		var heel: Vector3 = ankle - up * (ankle.dot(up) - sole) - forward * 0.05
 		var toe_dir: Vector3 = ball - ankle
 		toe_dir = (toe_dir - up * toe_dir.dot(up)).normalized()
 		var base: int = L_BIG_TOE + side * 3
 		p[base] = ball + toe_dir * 0.06 - outward * 0.02
 		p[base + 1] = ball + toe_dir * 0.04 + outward * 0.03
-		p[base + 2] = heel
+		var heel: Vector3 = ankle - up * (ankle.dot(up) - sole) - forward * 0.05
+		p[base + 2] = heel + up * heel.distance_to((p[base] + p[base + 1]) * 0.5) * tan(deg_to_rad(REST_HEEL_UP_DEG))
 		var head: Vector3 = o.call("Head")
 		var face: Vector3 = forward.rotated(left, deg_to_rad(REST_NOSE_DROP_DEG))
 		p[L_EAR + side] = head + up * 0.07 + outward * 0.075
@@ -448,13 +466,21 @@ static func _bone_frames(p: PackedVector3Array, seen: PackedByteArray, axes: Bas
 		var torso_up: Vector3 = mid_shoulder - mid_hip
 		var hip_left: Vector3 = (p[L_HIP] - p[R_HIP]).normalized()
 		var shoulder_left: Vector3 = (p[L_SHOULDER] - p[R_SHOULDER]).normalized()
-		frames[&"Hips"] = _frame(torso_up, hip_left)
+		# The hips tilt sideways as filmed, whatever the trunk leans: on a hip put 1 cm too high a straight leg bends by 15 deg.
+		frames[&"Hips"] = _frame(hip_left, torso_up)
 		frames[&"Spine"] = _frame(torso_up, hip_left.lerp(shoulder_left, 1.0 / 3.0))
 		frames[&"Chest"] = _frame(torso_up, hip_left.lerp(shoulder_left, 2.0 / 3.0))
 		frames[&"UpperChest"] = _frame(torso_up, shoulder_left)
 		frames[&"chest_forward"] = shoulder_left.cross(torso_up)
 	if ok.call([L_EAR, R_EAR, NOSE]):
-		frames[&"Head"] = _frame(p[L_EAR] - p[R_EAR], p[NOSE] - (p[L_EAR] + p[R_EAR]) * 0.5)
+		var ears: Vector3 = (p[L_EAR] + p[R_EAR]) * 0.5
+		var ears_left: Vector3 = p[L_EAR] - p[R_EAR]
+		frames[&"Head"] = _frame(ears_left, p[NOSE] - ears)
+		if ok.call([L_SHOULDER, R_SHOULDER]):
+			# No point on the neck: it goes from the shoulders to the ears, turned half as much as the head. Someone who
+			# bends down looks up from the floor by it, not by the back.
+			frames[&"Neck"] = _frame(ears - (p[L_SHOULDER] + p[R_SHOULDER]) * 0.5,
+					ears_left.normalized() + (p[L_SHOULDER] - p[R_SHOULDER]).normalized())
 	elif ok.call([L_EYE, R_EYE, NOSE]):
 		frames[&"Head"] = _frame(p[L_EYE] - p[R_EYE], p[NOSE] - (p[L_EYE] + p[R_EYE]) * 0.5)
 	for side in 2:
@@ -844,10 +870,10 @@ static func _origins(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dicti
 
 
 ## [left, right]: how far to move each of the rig's wrists from where the copied angles put them (zero: an arm that
-## is nowhere near anything). `as_filmed` puts them where they were filmed on every frame: for arms stretched to the
-## person's (stretch_arms), to compare with the pictures.
+## is nowhere near anything), the hips being `hips_shift` off where they were filmed. `as_filmed` puts them where they
+## were filmed on every frame: for arms stretched to the person's (stretch_arms), to compare with the pictures.
 static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, p: PackedVector3Array,
-		scale: float, as_filmed: bool, arm_ratios: Array) -> Array:
+		scale: float, hips_shift: Vector3, as_filmed: bool, arm_ratios: Array) -> Array:
 	var origins: Dictionary = _origins(skeleton, order, posed)
 	var left_leg: int = skeleton.find_bone(&"LeftUpperLeg")
 	var right_leg: int = skeleton.find_bone(&"RightUpperLeg")
@@ -868,7 +894,7 @@ static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed:
 			return [Vector3.ZERO, Vector3.ZERO]
 		shoulders.append(origins[upper])
 		copied.append(origins[hand])
-		filmed.append(mid_rig + (p[L_WRIST + side] - mid_capture) * scale)
+		filmed.append(mid_rig + (p[L_WRIST + side] - mid_capture) * scale - hips_shift)
 		bones.append(Vector2(skeleton.get_bone_rest(lower).origin.length(), skeleton.get_bone_rest(hand).origin.length()))
 		var length: float = bones[side].x + bones[side].y
 		var way: Vector3 = filmed[side] - shoulders[side]
@@ -902,11 +928,8 @@ static func _meet(alone: Array[Vector3], shoulders: Array[Vector3], bones: Array
 	var reach: Array[float] = []  # shoulder to wrist with the elbow bent as filmed
 	var give: Array[float] = []  # what MEET_BEND_DEG more or less changes to it, squared
 	for side in 2:
-		var length: float = alone[side].distance_to(shoulders[side])
-		var both: float = bones[side].x * bones[side].y
-		var bend: float = acos(clampf((length * length - bones[side].length_squared()) / (2.0 * both), -1.0, 1.0))
-		reach.append(length)
-		give.append(pow(both * sin(maxf(bend, deg_to_rad(12.0))) / maxf(length, 0.01) * deg_to_rad(MEET_BEND_DEG), 2.0))
+		reach.append(alone[side].distance_to(shoulders[side]))
+		give.append(pow(_slack(reach[side], bones[side], MEET_BEND_DEG), 2.0))
 	# Least squares (shift, tilt and the two bends, each over its own measure), the arms' directions brought up to date.
 	var centre: Vector3 = middle
 	var half: Vector3 = between * 0.5
@@ -928,6 +951,59 @@ static func _meet(alone: Array[Vector3], shoulders: Array[Vector3], bones: Array
 		half = between * 0.5 - (tilt_u * pull_u - tilt_v * pull_v)
 	half = half.normalized() * apart * 0.5
 	return [centre + half, centre - half]
+
+
+## What `deg` more or less of the elbow's (the knee's) bend changes to a limb now `length` long from end to end (m): next
+## to nothing on a straight one.
+static func _slack(length: float, bones: Vector2, deg: float) -> float:
+	var both: float = bones.x * bones.y
+	var bend: float = acos(clampf((length * length - bones.length_squared()) / (2.0 * both), -1.0, 1.0))
+	return both * sin(maxf(bend, deg_to_rad(12.0))) / maxf(length, 0.01) * deg_to_rad(deg)
+
+
+## [how far to move the hips from where they were filmed, then the left and the right ankle from where the copied angles
+## put them] for both feet to be exactly where they were filmed. The person's thighs and shins are not in the
+## character's proportions (44 and 46 cm, against 49 and 41): with the angles alone a planted foot slid by 15 cm while
+## the person bent down. The knees keep the filmed bend as nearly as they can, so it is the hips that give way.
+static func _stand(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, p: PackedVector3Array,
+		scale: float) -> Array[Vector3]:
+	var origins: Dictionary = _origins(skeleton, order, posed)
+	var joints: Array = []  # per side: hip, knee, ankle
+	for side in 2:
+		var leg: Array[Vector3] = []
+		for bone_name in LEG_BONES:
+			var bone: int = skeleton.find_bone(StringName(SIDES[side] + bone_name))
+			if bone == -1:
+				return [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+			leg.append(origins[bone])
+		joints.append(leg)
+	var mid_rig: Vector3 = ((joints[0][0] as Vector3) + (joints[1][0] as Vector3)) * 0.5
+	var mid_capture: Vector3 = (p[L_HIP] + p[R_HIP]) * 0.5
+	var way: Array[Vector3] = []  # from each hip to where its ankle was filmed
+	var reach: Array[float] = []  # how far the ankle is with the knee bent as filmed
+	var give: Array[float] = []
+	for side in 2:
+		var leg: Array[Vector3] = joints[side]
+		way.append(mid_rig + (p[L_ANKLE + side] - mid_capture) * scale - leg[0])
+		reach.append(leg[0].distance_to(leg[2]))
+		give.append(pow(_slack(reach[side], Vector2(leg[0].distance_to(leg[1]), leg[1].distance_to(leg[2])), STAND_BEND_DEG), 2.0))
+	# Least squares: the hips' move over STAND_SHIFT_M, each knee's over STAND_BEND_DEG.
+	var shift: Vector3 = Vector3.ZERO
+	for step in 4:
+		var normal: Basis = Basis.from_scale(Vector3.ONE / (STAND_SHIFT_M * STAND_SHIFT_M))
+		var pull: Vector3 = Vector3.ZERO
+		for side in 2:
+			var left: Vector3 = way[side] - shift
+			var u: Vector3 = left.normalized()
+			normal.x += u * u.x / give[side]
+			normal.y += u * u.y / give[side]
+			normal.z += u * u.z / give[side]
+			pull += u * (left.length() - reach[side] + u.dot(shift)) / give[side]
+		shift = normal.inverse() * pull
+	var offsets: Array[Vector3] = [shift]
+	for side in 2:
+		offsets.append(way[side] - shift - ((joints[side][2] as Vector3) - (joints[side][0] as Vector3)))
+	return offsets
 
 
 ## How far an arm of `length` goes towards something at `distance`: all the way up to REACH_SOFT of its length,
@@ -975,46 +1051,48 @@ static func stretch_arms(capture: Capture, skeleton: Skeleton3D, ratio: Vector2)
 	skeleton.reset_bone_poses()
 
 
-## Two-bone IK on each arm towards the rig's wrist moved by `offsets` ([left, right]), the elbow staying in the
-## arm's own (captured) bend plane. The hand keeps the way it is turned in space (two palms that meet stay face to
-## face), its roll taken by the forearm as a real one does.
-static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
-		offsets: Array, joints: Dictionary) -> void:
+## Two-bone IK on each arm (each leg) towards the rig's wrist (ankle) moved by `offsets` ([left, right]), the elbow (the
+## knee) staying in the limb's own (captured) bend plane. The hand (the foot) keeps the way it is turned in space: two
+## palms that meet stay face to face, a sole stays on the floor. `roll`: the forearm takes the hand's roll, as a real
+## one does.
+static func _reach(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
+		limb: Array[String], offsets: Array, joints: Dictionary, roll: bool) -> void:
 	var origins: Dictionary = _origins(skeleton, order, posed)
 	for side in 2:
-		var upper: int = skeleton.find_bone(StringName(SIDES[side] + "UpperArm"))
-		var lower: int = skeleton.find_bone(StringName(SIDES[side] + "LowerArm"))
-		var hand: int = skeleton.find_bone(StringName(SIDES[side] + "Hand"))
-		if upper == -1 or lower == -1 or hand == -1 or not frame_locals.has(upper) or not frame_locals.has(lower):
+		var upper: int = skeleton.find_bone(StringName(SIDES[side] + limb[0]))
+		var lower: int = skeleton.find_bone(StringName(SIDES[side] + limb[1]))
+		var end: int = skeleton.find_bone(StringName(SIDES[side] + limb[2]))
+		if upper == -1 or lower == -1 or end == -1 or not frame_locals.has(upper) or not frame_locals.has(lower):
 			continue
-		var shoulder: Vector3 = origins[upper]
-		var elbow_now: Vector3 = (origins[lower] as Vector3) - shoulder
-		var wrist_now: Vector3 = (origins[hand] as Vector3) - shoulder
-		var target: Vector3 = wrist_now + (offsets[side] as Vector3)
+		var root: Vector3 = origins[upper]
+		var middle_now: Vector3 = (origins[lower] as Vector3) - root
+		var end_now: Vector3 = (origins[end] as Vector3) - root
+		var target: Vector3 = end_now + (offsets[side] as Vector3)
 		var l1: float = skeleton.get_bone_rest(lower).origin.length()
-		var l2: float = skeleton.get_bone_rest(hand).origin.length()
+		var l2: float = skeleton.get_bone_rest(end).origin.length()
 		if target.length_squared() < 1e-8:
 			continue
 		var reach: float = clampf(target.length(), absf(l1 - l2) + 1e-3, l1 + l2 - 1e-4)
 		var along: Vector3 = target.normalized()
-		var bend: Vector3 = elbow_now - along * elbow_now.dot(along)
+		var bend: Vector3 = middle_now - along * middle_now.dot(along)
 		if bend.length_squared() < 1e-8:
 			continue
 		bend = bend.normalized()
 		var x: float = (l1 * l1 - l2 * l2 + reach * reach) / (2.0 * reach)
-		var elbow: Vector3 = along * x + bend * sqrt(maxf(0.0, l1 * l1 - x * x))
-		var wrist: Vector3 = along * reach
-		var turn_upper: Quaternion = Quaternion(elbow_now.normalized(), elbow.normalized())
+		var middle: Vector3 = along * x + bend * sqrt(maxf(0.0, l1 * l1 - x * x))
+		var turn_upper: Quaternion = Quaternion(middle_now.normalized(), middle.normalized())
 		var new_upper: Quaternion = turn_upper * (posed[upper] as Quaternion)
-		var fore_now: Vector3 = turn_upper * (wrist_now - elbow_now)
-		var turn_lower: Quaternion = Quaternion(fore_now.normalized(), (wrist - elbow).normalized())
+		var lower_now: Vector3 = turn_upper * (end_now - middle_now)
+		var turn_lower: Quaternion = Quaternion(lower_now.normalized(), (along * reach - middle).normalized())
 		var new_lower: Quaternion = turn_lower * turn_upper * (posed[lower] as Quaternion)
-		if frame_locals.has(hand) and joints.has(hand) and joints.has(lower):
-			var rest_hand: Quaternion = skeleton.get_bone_rest(hand).basis.get_rotation_quaternion()
-			var local_hand: Quaternion = new_lower.inverse() * (posed[hand] as Quaternion)
-			var roll: Quaternion = _twist((local_hand * rest_hand.inverse()).normalized(), joints[lower]["along"])
-			new_lower = (new_lower * roll).normalized()
-			frame_locals[hand] = limit_joint(rest_hand, (roll.inverse() * local_hand).normalized(), joints[hand])[0]
+		if frame_locals.has(end) and joints.has(end) and joints.has(lower):
+			var rest_end: Quaternion = skeleton.get_bone_rest(end).basis.get_rotation_quaternion()
+			var local_end: Quaternion = new_lower.inverse() * (posed[end] as Quaternion)
+			if roll:
+				var taken: Quaternion = _twist((local_end * rest_end.inverse()).normalized(), joints[lower]["along"])
+				new_lower = (new_lower * taken).normalized()
+				local_end = taken.inverse() * local_end
+			frame_locals[end] = limit_joint(rest_end, local_end.normalized(), joints[end])[0]
 		var parent_rotation: Quaternion = posed.get(skeleton.get_bone_parent(upper), Quaternion())
 		frame_locals[upper] = (parent_rotation.inverse() * new_upper).normalized()
 		frame_locals[lower] = (new_upper.inverse() * new_lower).normalized()

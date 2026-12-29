@@ -12,7 +12,10 @@ For every frame of the first camera and every one of the 133 COCO-WholeBody poin
     together average that out (hip jitter 10 mm -> 1 mm on a 1080p idle);
   - gaps up to --max-gap frames are filled, then a zero-phase Butterworth low-pass (--cutoff Hz) removes the
     jitter;
-  - the two hands are then laid on all the views again as jointed hands of constant size (hand_fit.py): no hole
+  - the body, from the head to the toes, is then laid on all the views again as bones of constant length
+    (body_fit.py): bent down to the floor, the hips are read 10 cm off, each camera its own way, the thighs
+    stretched, and with each ear seen by one camera only the head was lost;
+  - the two hands are laid on all the views too, as jointed hands of constant size (hand_fit.py): no hole
     behind a finger or a box, no finger bent where none bends, two hands that touch without going through each
     other. Their 42 points and the body's two wrists come from that fit.
 With --start / --end (seconds on the first camera), only that window is kept, and with --loop the two frames
@@ -35,6 +38,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy import signal
 
+import body_fit
 import hand_fit
 from mocap_common import (BODY, BONES, CALIBRATION_POINTS, FACE, FEET, FLOOR_POINTS, LEFT_HAND, NAMES, RIGHT_HAND,
                           load_calibration, load_kp2d, load_session, sample_at, score_weight)
@@ -243,6 +247,35 @@ def fill_and_filter(X, valid, fps, max_gap, cutoff, hand_cutoff):
     return out, ok
 
 
+def fit_body(cameras, views, X, err, body, fps, min_scores, max_gap):
+    """The body as bones of constant length on all the views (body_fit.py). X, err: the points triangulated one by one
+    and how far each view is from them (px), for the bones' lengths; body: the filtered ones, where the fit starts.
+    Returns its joints (T, 23, 3), COCO-WholeBody points 0 to 22 (NaN: one no two cameras ever agreed on), and the
+    frames (T,) two cameras saw the person on (or between two of them, no more than max_gap apart)."""
+    joints = slice(0, body_fit.COUNT)
+    focal_k = np.array([camera.K[0, 0] / 1000.0 for camera in cameras])[:, None, None]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # a joint no view is used for stays NaN
+        apart = np.sqrt(np.nanmean((err[:, :, joints] / focal_k) ** 2, axis=0))
+    points, lengths, error = body_fit.fit(cameras, views, X[:, joints], apart, body[:, joints], min_scores,
+                                          score_weight, fps)
+    print("body (cm): " + ", ".join(f"{bone[0]} {100 * length:.1f}" for bone, length in zip(body_fit.BONES, lengths)))
+    parts = (("face", [0, 1, 2]), ("ears", [3, 4]), ("shoulders", [5, 6]), ("elbows", [7, 8]), ("wrists", [9, 10]),
+             ("hips", [11, 12]), ("knees", [13, 14]), ("ankles", [15, 16]), ("feet", FEET))
+    for c, camera in enumerate(cameras):
+        print(f"  {camera.name}: median error (mrad) "
+              + ", ".join(f"{name} {np.nanmedian(error[c][:, part]):.1f}" for name, part in parts
+                          if np.isfinite(error[c][:, part]).any()))
+    below = np.isfinite(error[:, :, 5:])  # the head left out: a person seen from behind has none
+    seen = np.nonzero((below.sum(axis=2) >= below.shape[2] // 2).sum(axis=0) >= 2)[0]
+    known = np.zeros(len(points), bool)
+    known[seen] = True
+    for before, after in zip(seen[:-1], seen[1:]):
+        if after - before - 1 <= max_gap:
+            known[before:after] = True
+    return points, known
+
+
 def fit_hands(cameras, views, X, valid, body, body_valid, fps, min_score):
     """The hands as jointed models on all the views (hand_fit.py). X, valid: the points triangulated one by one,
     where the fit starts; body, body_valid: the filtered ones, for the arms the hands hang from. Returns per hand
@@ -323,6 +356,8 @@ def main():
     parser.add_argument("--max-gap", type=int, default=10, help="frames; longer holes stay holes")
     parser.add_argument("--cutoff", type=float, default=6.0, help="Hz, body low-pass")
     parser.add_argument("--hand-cutoff", type=float, default=8.0, help="Hz, finger low-pass (hands not fitted)")
+    parser.add_argument("--no-body-fit", action="store_true",
+                        help="keep the body's joints as triangulated one by one (to compare)")
     parser.add_argument("--no-hand-fit", action="store_true",
                         help="keep the hands' points as triangulated one by one (to compare)")
     parser.add_argument("--no-refine-sync", action="store_true", help="keep the sound delays as they are")
@@ -370,6 +405,11 @@ def main():
     print(f"fingers: {dropped} implausible finger points dropped")
     raw_valid = valid.copy()
     filtered, kept = fill_and_filter(X, valid, fps, args.max_gap, args.cutoff, args.hand_cutoff)
+    if not args.no_body_fit:
+        joints = slice(0, body_fit.COUNT)
+        points, known = fit_body(cameras, views, X, err, filtered, fps, min_scores, args.max_gap)
+        filtered[:, joints] = np.where(known[:, None, None], points, np.nan)
+        kept[:, joints] = np.isfinite(filtered[:, joints]).all(axis=2)
     fitted = [None, None]
     if not args.no_hand_fit:
         fitted = fit_hands(cameras, views, X, valid, filtered, kept, fps, args.min_score)

@@ -208,6 +208,21 @@ godot --path . res://test/animation/flowhmr_preview.tscn -- \
     --save=res://test/animation/Idle_Loop.res
 ```
 
+## The body
+
+- `triangulate.py` lays the body, from the head to the toes, on all the views at once as bones of constant length
+  (`body_fit.py`), measured on the take. Triangulated one by one, the hips of someone bent down to the floor are 10 cm
+  off (each camera reads them its own way) and a point only one camera sees is lost, the head for as long as each ear
+  is seen by one. It prints the lengths it found (the same person's agree within a centimetre from one take to the
+  next; the thighs, whose top no camera really sees, within four) and each camera's median error (2-6 mrad, 10-40 for
+  the hips). `--no-body-fit` keeps the points triangulated one by one, to compare. After changing it, run
+  `selftest_body.py` (three seconds): a made-up person picks something up in front of four cameras as wrong as real
+  ones.
+- The conversion copies the angles, but the character's thighs are longer than a person's and its shins shorter
+  (49 and 41 cm, against 44 and 46): its legs reach for where the ankles were filmed, the knees bent as filmed, the
+  hips giving way by a centimetre or two. A foot that stays put stays put. `mocap_check.tscn` prints how far a planted
+  foot slides (under a centimetre: that much the filmed ankle moves too).
+
 ## The hands
 
 - `triangulate.py` ends by laying each hand on all the views at once as a jointed hand of constant size
