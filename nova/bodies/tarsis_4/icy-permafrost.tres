@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/hex_tiling": true,
+"ground/own_color": 0.0,
+"ground/roughness": 0.95,
+"ground/macro_strength": 0.35,
+"ground/macro_size_m": 420.0,
+"ground/tile_m": 9.0,
+"ground/detail_tile_m": 2.5,
+"ground/transition_m": 300.0,
+"ground/albedo_texture": "res://assets/textures/grounds/soil/forest_ground_04_color_4k.jpg",
+"ground/normal_texture": "res://assets/textures/grounds/soil/forest_ground_04_normal_gl_4k.jpg",
+"ground/tint": Color(0.853, 0.979, 1.15, 1),
+"ground/relief_min_m": -0.8,
+"ground/relief_max_m": 0.8,
+"ground/relief_wavelength_m": 60.0,
+"ground/texture_gain": 2.2,
+"ground/texture_strength": 0.7
+}
+note = "Sol gele : terre grise bosselee par le gel. (carte du 22/12/2026)"
