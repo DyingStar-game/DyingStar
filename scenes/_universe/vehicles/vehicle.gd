@@ -970,6 +970,7 @@ var cruise: VehicleCruiseControl:
 var _cruise: VehicleCruiseControl = null
 var _air_density_tick: int = -1  # air_density_now: the tick it was last read, and what it read
 var _air_density_seen: float = 0.0
+var _wind := WindPush.new()  # the storm's wind on the body, read in the physics step for _integrate_forces
 ## What the cab's switchable screen shows (camera, chart, off): the same for everyone aboard.
 var screen_mode: VehicleScreenMode:
 	get:
@@ -3072,6 +3073,12 @@ func _wind_let_in(up: Vector3, wind_world: Vector3) -> float:
 	return open_air * float(shelter["wind_factor"])
 
 
+## The storm's wind that pushes the body (world, m/s), zero in ordinary weather (WindPush). Parked, the hand
+## brake on and nobody at the wheel, it stays where it was left.
+func _wind_now() -> Vector3:
+	return Vector3.ZERO if _handbrake and not is_instance_valid(_pilot) else _wind.wind
+
+
 ## For the dashboard's door light: whether a door or hatch is open, and the lowest speed (km/h) at which
 ## the wind shuts one of the open doors in still air (DoorWind; _wind_on_doors adds the weather's wind,
 ## so a head wind shuts it sooner, a tail wind later) — INF when none
@@ -3668,6 +3675,7 @@ func _physics_process_impl(delta: float) -> void:
 			_idle_still_ticks = 0
 			if sleeping and is_instance_valid(_pilot):
 				sleeping = false  # pilot back on board: resume simulation
+		_wind.update(self, delta)
 		# A driver is aboard: they steer and brake even with a DEAD ENGINE — only the propulsion is
 		# gated on the engine (handled inside _apply_drive). Start the engine with the ignition key (I).
 		if is_instance_valid(_pilot):
@@ -3683,6 +3691,7 @@ func _physics_process_impl(delta: float) -> void:
 		return
 	# Standalone (a vehicle dropped straight into a scene, with no uuid): it still holds its load
 	# and rights itself, but nobody can take the wheel — driving is the server's, through a seat.
+	_wind.update(self, delta)
 	_track_suspension_shocks(delta)
 	_apply_surface_grip()
 	_check_rollover_unlock()
@@ -4854,7 +4863,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		gravity_magnitude = g.length()  # the REAL local g: climbing is harder on a heavy world, for free
 	# The air and the tyres hold the vehicle back (VehicleResistance), where the physics runs: the game
 	# server, or a vehicle off the network simulating itself.
-	if (not _is_networked() or _server_live) and state.linear_velocity.length_squared() > 1e-6:
+	var wind: Vector3 = _wind_now()
+	if (not _is_networked() or _server_live) and (state.linear_velocity.length_squared() > 1e-6 or wind != Vector3.ZERO):
 		state.apply_central_force(VehicleResistance.force(state.linear_velocity, air_density_now(),
 				drag_coefficient, frontal_area_m2, mass, gravity_magnitude, rolling_coefficient * rolling_factor,
 				_driven_wheels_grounded()))

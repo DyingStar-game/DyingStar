@@ -116,6 +116,7 @@ var player
 
 ## Server-only: consecutive quasi-still ticks, used to throttle move_and_slide for idle players.
 var _idle_settled_ticks: int = 0
+var _wind := WindPush.new()  # the storm's wind on the walker
 var _appearance_sent_ms: int = -APPEARANCE_INTERVAL_MS  # when the last look went out
 var _appearance_waiting: String = ""  # a valid look asked for too soon, sent when the interval is up
 
@@ -1716,6 +1717,8 @@ func _physics_process_impl(delta: float) -> void:
 	var speed: float = player.gait_speed(_sprint_held, _walk_speed_target, _stance, player.hands_item != null)
 	if _retreat_left_m > 0.0:
 		speed = RETREAT_SPEED
+	# A storm's wind along the ground: zero in ordinary weather, indoors and in orbit.
+	var wind: Vector3 = _wind.update(player, delta).slide(player.up_direction) if parent_gravity_area else Vector3.ZERO
 
 	# GDD: no air control. Only the grounded branch below steers the horizontal velocity; once airborne
 	# we leave it alone, so a jump carries the run-up momentum and its distance follows the take-off
@@ -1729,8 +1732,12 @@ func _physics_process_impl(delta: float) -> void:
 		var up: Vector3 = player.up_direction
 		var vertical: Vector3 = up * player.velocity.dot(up)
 		var target: Vector3 = move_direction * speed if player.input_direction else Vector3.ZERO
+		if wind != Vector3.ZERO:
+			target = WindPush.on_foot(target, wind, WindPush.hold_ms(_stance, _wind.density, player.gravity, player.mass))
 		var horizontal: Vector3 = (player.velocity - vertical).move_toward(target, player.acceleration * delta)
 		player.velocity = horizontal + vertical
+	elif wind != Vector3.ZERO:
+		player.velocity += WindPush.in_the_air(player.velocity, wind, player.up_direction, _wind.density, player.mass) * delta
 
 	if player.is_on_floor() and player.is_jumping:
 		player.velocity += player.up_direction * player.jump_height * player.gravity
