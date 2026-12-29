@@ -38,6 +38,9 @@ class_name DuneRelief
 ## Bump when the relief below changes: re-keys the chunk cache of every body
 ## with dunes (PlanetData.dune_signature).
 const ALGO_VERSION := 4
+## What a profiled line meets of the dunes (PlanetData.grade_bake_key): none within ROAD_FLAT_M of its edge, whatever the
+## shapes above. Bump when the mask below changes near a line: the published profiles are then baked again.
+const LINE_VERSION := 3
 
 ## Tangent of the steepest face (31°, under the angle of repose).
 const TAN := 0.6008606190275604
@@ -66,9 +69,10 @@ const MASK_REACH_M := 500.0
 ## The dunes start where this share of a point's surroundings is the dune biome, and are whole at 1.
 const MASK_SHARE_LO := 0.5
 ## No dune within the first distance (m) of a road's edge; whole dunes from the second. The first is over
-## a lattice cell's diagonal (198 m cells on tarsis_3): the four points round any point of the road are flat.
-const ROAD_FLAT_M := 300.0
-const ROAD_FULL_M := 750.0
+## a lattice cell's longest diagonal (198 m cells on tarsis_3, drawn out to 414 m where HEALPix's base faces meet): the four
+## points round any point of the road are flat. At 300 m the railway round tarsis_3 took up to 10 cm of dune.
+const ROAD_FLAT_M := 420.0
+const ROAD_FULL_M := 870.0
 ## The same past a baked POI's sphere.
 const POI_FLAT_M := 300.0
 const POI_FULL_M := 750.0

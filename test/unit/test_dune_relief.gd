@@ -383,6 +383,49 @@ func test_a_mask_still_queued_is_built_by_the_reader() -> void:
 	pd._join_dune_builds()
 
 
+## A planet with one straight road over every tile.
+class WithRoad:
+	extends PlanetData
+	var road := {}
+
+	func get_chunk_roads(_nside: int, _ipix: int) -> Array:
+		return [road]
+
+
+## The published line profiles (PlanetData.grade_bake_key) do not carry the dunes' shapes, only LINE_VERSION: nothing of a dune
+## anywhere on a line's bed.
+func test_no_dune_reaches_a_road() -> void:
+	# The second tile is where HEALPix draws its cells out the most, twice as long as they are wide.
+	for ipix: int in [_tile(), HEALPix.xy2nest(EXPORT_NSIDE - 2, 2)]:
+		var grid := HEALPix.get_pixel_grid(EXPORT_NSIDE, ipix, 2)
+		_road_through_the_dunes(ipix, grid[0][0], grid[2][2])
+		_road_through_the_dunes(ipix, grid[0][2], grid[2][0])
+
+
+func _road_through_the_dunes(ipix: int, start: Vector3, end: Vector3) -> void:
+	var from := HEALPix.vec2lonlat(start)
+	var to := HEALPix.vec2lonlat(end)
+	var pd := WithRoad.new()
+	pd.planet_name = "dunes"
+	pd.radius = P_RADIUS
+	pd.chunk_heightmap_res = TILE_RES
+	pd.export_nside = EXPORT_NSIDE
+	pd.road = {"feature_id": 1, "road_type": "highway", "centerline": PackedVector2Array([from, to]),
+			"_cum_lengths": PackedFloat64Array([0.0, start.angle_to(end) * P_RADIUS])}
+	pd.set_dune_overrides(_all_sand(ipix))
+	var side := end.cross(start).normalized()
+	var edge := RoadTerrain.get_half_width_m(pd.road)
+	var bed := 0.0
+	var away := 0.0
+	for k in range(1, 800):
+		var on := HEALPix.lonlat2vec(lerpf(from.x, to.x, k / 800.0), lerpf(from.y, to.y, k / 800.0))
+		for off: float in [-edge, 0.0, edge]:
+			bed = maxf(bed, pd._dune_offset((on + side * off / P_RADIUS).normalized(), 25.0))
+		away = maxf(away, pd._dune_offset((on + side * 1500.0 / P_RADIUS).normalized(), 25.0))
+	assert_eq(bed, 0.0, "the ground of the road is the terrain's alone")
+	assert_gt(away, 5.0, "and the dunes stand further off")
+
+
 func test_a_body_without_dunes_is_untouched() -> void:
 	var ipix := _tile()
 	var pd := _planet_with(ipix, {})
