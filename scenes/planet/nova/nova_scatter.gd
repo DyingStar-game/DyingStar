@@ -1235,8 +1235,8 @@ static func footprint_fit(ground_at: Callable, up: Vector3, radius: float, reach
 		var count := int(FOOTPRINT_RING_SAMPLES[ring])
 		for k in count:
 			var turn := TAU * (float(k) + 0.5 * float(ring)) / float(count)
-			var x := rho * cos(turn)
-			var y := rho * sin(turn)
+			var x := rho * PortableMath.cosine(turn)
+			var y := rho * PortableMath.sine(turn)
 			var h := float(ground_at.call((up + (east * x + north * y) / radius).normalized()))
 			if is_nan(h):
 				return {}
@@ -1356,7 +1356,7 @@ static func _spilled(up: Vector3, u_spill_turn: float, u_spill_far: float, spill
 		return up
 	var t1 := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 	var turn := u_spill_turn * TAU
-	return (up + (t1 * cos(turn) + up.cross(t1) * sin(turn)) * (spill * sqrt(u_spill_far))).normalized()
+	return (up + (t1 * PortableMath.cosine(turn) + up.cross(t1) * PortableMath.sine(turn)) * (spill * sqrt(u_spill_far))).normalized()
 
 
 ## Distance from the planet centre of a chunk-local vertex, in doubles (a float32 sum would be 0.5 m off).
