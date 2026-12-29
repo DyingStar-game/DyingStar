@@ -153,13 +153,17 @@ const IRIS_ZOOM_MARGIN: int = 2
 ## skin (linear), less that skin, in Lab -- what the photo's light and exposure leave alone.
 const LIP_SKIN := Vector3(0.55, 0.30, 0.22)
 ## That measure on our renders of each lip colour (CharacterAppearance.lip_colour: bare first, then LIP_TINTS), on a woman of 30
-## of skin tone LIPS_TONES.x in the creator's light, and what a skin of LIPS_TONES.y adds to it for every colour worn (2026-12-28).
+## of skin tone 0.2 in the creator's light, and what a skin of another tone (x) adds to it for every colour worn (y, z, w): the mean of
+## four skins each, 2026-12-29. (Along a straight line from the fair skin to the dark one, until then: lips on a brown skin were told six
+## points lighter than they show.)
 const LIPS_DRAWN: Array[Vector3] = [
-	Vector3(-21.1, 8.3, -3.4), Vector3(-21.7, 16.9, -2.8), Vector3(-16.7, 9.8, 0.6), Vector3(-15.2, 14.9, 3.7),
-	Vector3(-20.5, 26.9, 9.0), Vector3(-17.1, 26.5, -1.7), Vector3(-21.8, 31.2, -2.5), Vector3(-23.1, 18.9, -5.3),
-	Vector3(-31.6, 32.6, 12.1), Vector3(-35.4, 25.9, 7.0), Vector3(-37.7, 18.0, -6.7), Vector3(-37.4, 13.7, -16.6),
-	Vector3(-31.1, 12.2, 2.7), Vector3(-27.7, 36.9, -0.2), Vector3(-26.5, 34.0, 20.8), Vector3(-42.3, 3.7, -7.8)]
-const LIPS_ON_DARK := Vector3(6.5, 1.2, -4.3)
+	Vector3(-16.8, 10.3, -3.8), Vector3(-20.7, 16.9, -3.2), Vector3(-15.7, 9.8, 0.0), Vector3(-14.2, 14.8, 3.0),
+	Vector3(-19.7, 26.6, 8.3), Vector3(-16.4, 26.1, -2.4), Vector3(-21.0, 31.0, -3.1), Vector3(-22.1, 19.0, -5.7),
+	Vector3(-30.5, 32.2, 11.1), Vector3(-34.0, 25.8, 6.3), Vector3(-36.1, 18.3, -6.5), Vector3(-35.7, 14.2, -16.1),
+	Vector3(-29.8, 12.6, 2.2), Vector3(-26.7, 36.6, -0.9), Vector3(-25.6, 33.7, 19.6), Vector3(-40.4, 4.8, -7.5)]
+const LIPS_ON_TONES: Array[Vector4] = [Vector4(0.2, 0.0, 0.0, 0.0), Vector4(0.35, 2.1, 0.4, -1.0), Vector4(0.5, 1.5, -1.2, -3.8),
+		Vector4(0.65, -1.8, -3.0, -4.7), Vector4(0.75, -0.9, -3.6, -4.6), Vector4(0.85, 6.6, 0.0, -4.6)]
+## The skins on which each lipstick is worn as often as RandomLook.LIPS_FAIR says, and as LIPS_DARK.
 const LIPS_TONES := Vector2(0.2, 0.85)
 ## The same measure on photos' bare lips (y, z, w), by skin tone (x): 300 of FFHQ's women, those the network sees little lipstick
 ## on. What the lipsticks of photos, glossier than ours, add to that of a colour worn. And how far a photo's lips are read from what they
@@ -387,6 +391,19 @@ static func lip_colour_for(measures: Dictionary, worn: float, tone: float) -> in
 	return lip_colour_of(lips_over_skin(lips, skin), worn, tone)
 
 
+## What our lips of the colour [param colour] (1..) measure over a skin of tone [param tone], as the tables have it.
+static func lips_drawn(colour: int, tone: float) -> Vector3:
+	return LIPS_DRAWN[colour] + _at_tone(LIPS_ON_TONES, tone)
+
+
+## What [param table] (x: a skin's tone, in its order) has at [param tone].
+static func _at_tone(table: Array[Vector4], tone: float) -> Vector3:
+	var at: Vector4 = table[0]
+	for i in range(1, table.size()):
+		at = at.lerp(table[i], clampf(inverse_lerp(table[i - 1].x, table[i].x, tone), 0.0, 1.0))
+	return Vector3(at.y, at.z, at.w)
+
+
 ## The lip colour of lips that measure [param over_skin] on a photo (lips_over_skin()): first whether they are bare or wear one of ours,
 ## whichever, then which: by what each measures (LIPS_BARE, LIPS_DRAWN), by the odds [param worn] that one is worn, and by how often each
 ## is (RandomLook.LIPS_FAIR; only its root tells which: by those shares themselves, dark reds and corals came out rosewood, the usual one.
@@ -397,15 +414,12 @@ static func lip_colour_for(measures: Dictionary, worn: float, tone: float) -> in
 ## one had none.)
 static func lip_colour_of(over_skin: Vector3, worn: float, tone: float) -> int:
 	var dark: float = clampf(inverse_lerp(LIPS_TONES.x, LIPS_TONES.y, tone), 0.0, 1.0)
-	var bare: Vector4 = LIPS_BARE[0]
-	for i in range(1, LIPS_BARE.size()):
-		bare = bare.lerp(LIPS_BARE[i], clampf(inverse_lerp(LIPS_BARE[i - 1].x, LIPS_BARE[i].x, tone), 0.0, 1.0))
 	var likely := PackedFloat32Array()
 	var any: float = 0.0
 	var all: float = 0.0
 	for k in RandomLook.LIPS_FAIR.size():
 		var often: float = lerpf(RandomLook.LIPS_FAIR[k], RandomLook.LIPS_DARK[k], dark)
-		var off: Vector3 = over_skin - LIPS_DRAWN[k + 1] - LIPS_ON_DARK * dark - LIPS_GLOSS
+		var off: Vector3 = over_skin - lips_drawn(k + 1, tone) - LIPS_GLOSS
 		all += often
 		any += often * exp(-0.5 * (off / LIPS_ERROR).length_squared())
 		likely.append(sqrt(often) * exp(-0.5 * (off / LIPS_NEAR).length_squared()))
@@ -419,7 +433,7 @@ static func lip_colour_of(over_skin: Vector3, worn: float, tone: float) -> int:
 			least = far
 			best = k + 1
 	var odds: float = clampf(worn, 0.01, 0.99)
-	var unworn: float = exp(-0.5 * ((over_skin - Vector3(bare.y, bare.z, bare.w)) / LIPS_ERROR).length_squared())
+	var unworn: float = exp(-0.5 * ((over_skin - _at_tone(LIPS_BARE, tone)) / LIPS_ERROR).length_squared())
 	return best if odds * any / all > (1.0 - odds) * unworn else 0
 
 

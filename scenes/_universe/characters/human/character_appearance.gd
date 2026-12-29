@@ -755,6 +755,12 @@ const BROW_SHADES: int = 15
 ## In how many steps they may be grey (brow_grey), and how much of the hair's grey they took before they had their own (version 7).
 const BROW_GREYS: int = 7
 const BROWS_GREY_BEFORE: float = 0.55
+## Times redder (x, fair ones alone) and bluer (y) than a head's hair of the same pigment the eyebrows are. A head's gold comes of the many
+## hairs light goes through; a brow is one layer of them on the skin. Coloured as the head, the brows of fair people were straw, olive over
+## their skin, where those of 700 fair people of FFHQ's are a grey brown (2026-12-28).
+const BROW_HUE := Vector2(1.1, 1.3)
+## Hair without its pigments (sRGB).
+const WHITE_HAIR := Color(0.72, 0.71, 0.69)
 
 ## The iris colour of each catalogue eye colour (sRGB), in "eye_colours" order: an albedo, as dark as an iris
 ## is. From 2 582 FFHQ eyes (face_survey/eye_measure.py): irises gather in a few families -- dark brown, amber,
@@ -833,12 +839,15 @@ func beard_colour() -> Color:
 
 
 ## The eyebrows' colour (sRGB) before their own darkening (CharacterMaterials): the hair's pigments, or their own shade's
-## (brow_shade: its eumelanin, with the hair's red), and a grey of their own. With a [param grey] of 0, their pigment alone, among
-## which the white hairs are drawn (human_hair_strands.gdshaderinc): taken back out of the mixed colour, a white head's was lost, and its
-## brows were slate.
+## (brow_shade: its eumelanin, with the hair's red), as light as it but less golden (BROW_HUE), and a grey of their own. With a
+## [param grey] of 0, their pigment alone, among which the white hairs are drawn (human_hair_strands.gdshaderinc): taken back out of the
+## mixed colour, a white head's was lost, and its brows were slate.
 func brow_colour(grey: float = brow_grey) -> Color:
 	var own: float = hair_eumelanin if brow_shade == 0 else float(brow_shade - 1) / float(BROW_SHADES - 1)
-	return pigment_colour(own, hair_pheomelanin, grey)
+	var hair_like: Color = pigment_colour(own, hair_pheomelanin, 0.0).srgb_to_linear()
+	var hue := Color(hair_like.r * lerpf(BROW_HUE.x, 1.0, smoothstep(0.3, 0.7, own)), hair_like.g, hair_like.b * BROW_HUE.y)
+	var as_light: Color = hue * (hair_like.get_luminance() / hue.get_luminance())
+	return Color(as_light.r, as_light.g, as_light.b).linear_to_srgb().lerp(WHITE_HAIR, grey)
 
 
 ## The lips' colour worn (sRGB, an albedo) and how much of the lips it covers (alpha); alpha 0 for bare lips.
@@ -879,7 +888,7 @@ static func pigment_colour(hair_eumelanin: float, hair_pheomelanin: float, hair_
 	var red := Color(0.467, 0.276, 0.12).lerp(Color(0.326, 0.157, 0.122), hair_eumelanin)
 	var c: Color = blond.lerp(dark, pow(hair_eumelanin, 0.7))
 	c = c.lerp(red, hair_pheomelanin * (1.0 - hair_eumelanin * 0.4))
-	return c.lerp(Color(0.72, 0.71, 0.69), hair_grey)
+	return c.lerp(WHITE_HAIR, hair_grey)
 
 
 ## The expression lines of a typical face of [param age] years (0..1): where a woman's are deeper than a man's, or less so, and how fast

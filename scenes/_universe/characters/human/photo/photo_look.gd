@@ -61,6 +61,11 @@ const GREY_SHOWS := Vector2(0.2, 0.6)
 ## hair on 4 %. Whether half of it is, this tells right for nine in ten of them.
 const BEARD_GREY_LAW := Vector4(-0.472, 1.368, 0.541, 0.775)
 const BEARD_GREY_AT_AGE := Vector2(-1.163, 1.702)
+## How much of that a stubble's is: z where PhotoTraits tells a beard hardly likelier than x, and of a day's growth (DAYS_GROWTH), all of
+## it from y on. White hairs a day old do not show: what shows of such a chin is its dark ones, and a man of 58 who had shaved the day
+## before had grains of salt on it. (Of 18 stubbles of men over 40 told by eye, 2026-12-29, the share of white hairs is told 0.12 off, 0.23
+## without.)
+const STUBBLE_GREY := Vector3(0.1, 0.35, 0.2)
 ## How much lighter hair looks over the skin (as a logarithm) with a unit more of grey, and with a unit less of eumelanin (our heads drawn
 ## in the creator with each, the usual part of their ranges). And the grey from which hair is as light as its grey: a doubtful one is not
 ## added to for the light of a blond's (she came out white).
@@ -101,11 +106,16 @@ const BEARD_LENGTH_WORN: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(0.145, 0.1
 ## How likely the cheeks of a man who wears more than a stubble are bare (1, the sideburns PhotoTraits tells, as the logarithm of their
 ## odds, the cheeks read), and how likely he wears a moustache alone (1, the beard PhotoTraits tells, the same way, the chin read), as the
 ## logarithm of the odds. By the cheeks read alone (under WORN) six goatees out of ten were full beards; so, three are, and one full beard
-## in twenty a goatee (the same 160 men; fitted on 80 of them, it was right about 86 % and 96 % of the others).
+## in twenty a goatee (the same 160 men; fitted on 80 of them, it was right about 86 % and 96 % of the others). A lip told barer than the
+## chin is no moustache alone: thin beards of the chin were lost for it, and one worn under the jaw (2026-12-29; none of those 160).
 const BARE_CHEEKS := Vector3(-0.96, -2.83, -4.28)
 const MOUSTACHE_ALONE := Vector3(2.13, -3.97, -8.2)
 ## A beard's density, which it does not tell (0.00 of its spread on renders); a stubble's is the catalogue's.
 const BEARD_DENSITY: float = 0.85
+## Hairs told on a man are a day's growth where they are short (up to z: BeardCut.length), PhotoTraits hardly tells a beard (under x) and
+## neither his lip nor his chin is much darker than his skin (over y: PhotoAppearance.beard_over_skin's x). In a studio's even light, seven
+## men of Ava-256's 128 had hairs of 5 to 8 mm told for 1 or 2; none of 240 on everyday photos is touched (2026-12-28).
+const DAYS_GROWTH := Vector3(0.3, -0.85, 0.2)
 ## A zone of the face a beard covers less than this is bare: from the first of BARE_UNDER on it wears some of what is read, all of it from
 ## the second. (Drawn as it was read, a shaven man had a few white hairs on his chin.)
 const WORN: float = 0.25
@@ -228,6 +238,12 @@ static func likeliest(odds: PackedFloat32Array) -> int:
 	return best
 
 
+## Whether the hairs of the beard told [param cut] are a day's growth (DAYS_GROWTH), on a man of whom PhotoTraits tells [param traits] and
+## whose lip or chin, the darker of them, is [param dark] over his skin.
+static func is_days_growth(cut: BeardCut, traits: Dictionary, dark: float) -> bool:
+	return cut.length < DAYS_GROWTH.z and float(traits["beard"]) < DAYS_GROWTH.x and dark > DAYS_GROWTH.y
+
+
 ## The beard [param read] tells on a man of whom PhotoTraits tells [param traits] ({}: nothing): { "slot": the catalogue's style it starts
 ## from (CharacterAppearance.beard, 0 for none), "cut": BeardCut, null for none }.
 static func beard_of(read: Dictionary, traits: Dictionary = {}) -> Dictionary:
@@ -240,7 +256,8 @@ static func beard_of(read: Dictionary, traits: Dictionary = {}) -> Dictionary:
 		if BARE_CHEEKS.x + BARE_CHEEKS.y * _logit(float(traits["sideburns"])) + BARE_CHEEKS.z * cut.cheeks > 0.0:
 			cut.cheeks = 0.0
 			cut.neck = 0.0
-		if MOUSTACHE_ALONE.x + MOUSTACHE_ALONE.y * _logit(float(traits["beard"])) + MOUSTACHE_ALONE.z * cut.chin > 0.0:
+		if cut.moustache > cut.chin \
+				and MOUSTACHE_ALONE.x + MOUSTACHE_ALONE.y * _logit(float(traits["beard"])) + MOUSTACHE_ALONE.z * cut.chin > 0.0:
 			for zone: StringName in [&"chin", &"cheeks", &"neck", &"connect"]:
 				cut.set(zone, 0.0)
 	for zone: StringName in [&"moustache", &"chin", &"cheeks", &"neck"]:
@@ -266,12 +283,13 @@ static func greying(read: float, odds: float, years: float) -> float:
 
 
 ## How grey the beard of a man of [param years] is, 0..1, which looks [param over] over his skin (PhotoAppearance.beard_over_skin's; NAN:
-## he wears none, or it was not read).
-static func beard_grey(years: float, over := Vector2(NAN, NAN)) -> float:
+## he wears none, or it was not read); a stubble's by the odds [param shows] that he wears a beard at all (PhotoTraits'; 1: a grown one's).
+static func beard_grey(years: float, over := Vector2(NAN, NAN), shows: float = 1.0) -> float:
 	var decades: float = (years - 45.0) / 10.0
 	if is_nan(over.x) or is_nan(over.y):
 		return _odds(BEARD_GREY_AT_AGE.x + BEARD_GREY_AT_AGE.y * decades)
-	return _odds(BEARD_GREY_LAW.x + BEARD_GREY_LAW.y * decades + BEARD_GREY_LAW.z * over.x + BEARD_GREY_LAW.w * over.y)
+	return lerpf(STUBBLE_GREY.z, 1.0, smoothstep(STUBBLE_GREY.x, STUBBLE_GREY.y, shows)) \
+			* _odds(BEARD_GREY_LAW.x + BEARD_GREY_LAW.y * decades + BEARD_GREY_LAW.z * over.x + BEARD_GREY_LAW.w * over.y)
 
 
 ## The colours [param read] tells: { field of CharacterAppearance: value }, on someone of [param years] whose hair is as likely grey as

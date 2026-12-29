@@ -317,11 +317,17 @@ varying vec4 free_ways;
 #endif
 // 1 = this hair is hardly longer than its strip is wide, and drawn straight, its ends as they are (vertex()).
 varying float straight;
+#ifdef HAIR_ON_SKIN
+// How far past the edge of a lamp's light on its skin this hair still has some, as a cosine: as far as it stands off the skin.
+varying float stands_off;
+#endif
 
 // The light that gets into a furrow between two locks ([param open]: lock_look.x), with what bounces off the hairs round it:
 // fair hair fills its own, dark hair does not -- white coily hair was black and white specks.
+// (Never under 0: at the rim of a sliver of a triangle MSAA reads it outside, and a light under 0 was a black pixel in a stubble.)
 float furrow_light(float open, vec3 colour) {
-	return open / max(1.0 - min(dot(colour, LUMINANCE) * 1.4, 0.85) * (1.0 - open), 0.05);
+	float gets_in = max(open, 0.0);
+	return gets_in / max(1.0 - min(dot(colour, LUMINANCE) * 1.4, 0.85) * (1.0 - gets_in), 0.05);
 }
 
 #ifndef HAIR_ON_SKIN
@@ -560,6 +566,7 @@ void vertex() {
 #ifdef HAIR_ON_SKIN
 	// (Short hair comes out of the skin in as much less of its length: a stubble was lost there.)
 	lock_look.w *= max(ROOT_FADES / max(grown * rooted.w, 0.0005), 1.0);
+	stands_off = min(sqrt(15.0 * along_hair * grown), 0.35);
 #endif
 #else
 	if (dot(CUSTOM0.xyz, CUSTOM0.xyz) > 0.25) {
@@ -871,7 +878,10 @@ void fragment() {
 // With a volume, the light that reaches this hair through the others (through): the highlights take it as it
 // is; the scattered light gets in deeper -- it has gone round the hairs -- and deepens in colour on its way.
 void light() {
-#ifdef HAIR_PORTRAIT
+#ifdef HAIR_ON_SKIN
+	// (A stubble lies in its skin's own shade: lit as far past its edge as long hair, it was white grains under every unshaven chin.)
+	float head_block = smoothstep(-stands_off, 0.2 - 0.29 * stands_off, dot(NORMAL, LIGHT));
+#elif defined(HAIR_PORTRAIT)
 	// (Tighter: a light from behind reached down the front of the crown, and stood a white tuft on dark hair.)
 	float head_block = smoothstep(-0.35, 0.1, dot(NORMAL, LIGHT));
 #else

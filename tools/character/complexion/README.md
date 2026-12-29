@@ -72,6 +72,14 @@ brown skins were golden enough (below). What these rounds taught:
   and lids do not follow that rule, so the model holds how light they are by themselves, and neither do cheekbones (below).
 - **No darker than photos tell** (`ComplexionNative.DarkestTold`). FFHQ has too few of the darkest skins for a trend to be read
   past a tone of 0.76: the maps of a darker skin are that tone's.
+- **Set them again when the rest changes.** On 2026-12-28, once the skins' red and gold, the cheeks and the heads had been, the same maps gave
+  everybody lips 0.15 to 0.2 too red, the upper one 0.4 too dark: two more rounds, over 360 random people (gains 1,0.9,0.9 then 0.8),
+  within 0.05 in every band since, but for a dark man's lower lip, which photos have a third lighter than his cheek and a map a fifth,
+  at its end. (What the maps are asked for there is held to that end: asked for more at each round, they gave it to the darkest skins
+  alone, whose painted lip is lighter.)
+- **Never on one skin.** Lips differ from one person to the next by as much as from one origin to another. Set on faces that all had the same
+  seed, whose lips happened to be paler than most, a correction in the skin's shader made everyone else's too red; and as it stopped
+  dead at the lip's edge, where a map's red fades, it left an olive line there.
 - **When to stop.** Once the upper lids' fold is drawn (`../skin_detail/make_face_lines.py`), what is measured over the lashes holds
   its shade too, and reads 0.1 to 0.2 redder than the photos'. Taken off the map, everyone wore a violet eye shadow: the lids
   keep the colours of the round before the fold.
@@ -146,10 +154,10 @@ brown skins are the most golden, ln(b/g) 0.17 under fair ones, where the painted
 ## What it reaches
 
 Against 2,900 photos, at the same age, sex, tone and origin (ln; `match_photos.py lips`, `lids`, `cheeks` and `skin` print these
-tables for the faces they are given): lips over the cheeks within 0.05 in each band of each lip, but for the inside of the lower
-one, 0.1 lighter on fair faces (0.25 on old men's), as dark as a map can make it; lids over the cheeks within 0.1 before their
+tables for the faces they are given): lips over the cheeks within 0.05 in each band of each lip, but for the inside of the lower one
+on dark skins, 0.1 darker, as light as a map can make it; lids over the cheeks within 0.1 before their
 fold was drawn (above); cheeks and forehead by themselves, r/g within 0.04 and b/g within 0.03 on brown and dark skins, 0.1 on
 fair ones, whose photos tell their light's yellow as much as theirs.
 
-What reads a photo is told by our own renders too: after a change of the lips, `PhotoAppearance.LIPS_DRAWN` is measured again
-(`../face_survey/README.md`).
+What reads a photo is told by our own renders too: after a change of the lips, `PhotoAppearance.LIPS_DRAWN` and `LIPS_ON_TONES` are
+measured again (`../face_survey/README.md`).

@@ -25,6 +25,10 @@ const DARK_HAIR: float = 0.9
 const DENSITY_USUAL: float = 0.9
 const DENSITY_DIFFERS: float = 0.25
 const DENSITIES_TRIED: Array[float] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+## ... and what brows weigh on faces of all kinds over what PhotoBrows.expected() tells of them, its tables being drawn on one woman and one
+## man (360 random people, 2026-12-29). A character made from a photo has its own taken off (PhotoMirror); random people get these styles
+## as they are, and the tails of young men were half as dark as photos have them.
+const SHOWN_ON_FACES: Dictionary = {"head": 1.07, "body": 1.05, "tail": 0.84}
 ## Less hair than this (PhotoHair.measure's "amount", in units of the eyes' spacing squared) is a shaven head.
 const BALD_AMOUNT: float = 0.3
 
@@ -89,6 +93,10 @@ func _ready() -> void:
 ## the lightest tail.
 static func brows_of(brows: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
+	brows = brows.duplicate()
+	for place: String in SHOWN_ON_FACES:
+		if float(brows.get(place, -1.0)) >= 0.0:
+			brows[place] /= SHOWN_ON_FACES[place]
 	for sex: String in ["female", "male"]:
 		var worn: Dictionary = PhotoBrows.look_for(brows, sex == "female", DARK_HAIR)
 		var likely := PackedFloat32Array()

@@ -10,8 +10,9 @@ direction at each place (cos and sin of twice the angle, weighted by how sure it
 
 How many a face has and how long they are is theirs too (face_survey/lines_stats.py): on faces at rest a forehead has 2 to 4 strokes of
 27 mm at forty and 5 past fifty, an eye's corner 1 or 2 of 13 mm on each side, a nose-to-mouth fold 22 mm long at twenty and 38 past
-fifty; and which zones are lined goes with nobody's other zones (the amounts of two zones go together by 0.0 to 0.3 once the age is
-taken out): each zone has its layouts, and a person one of each.
+fifty; under an eye runs one line, 8 mm under the lid, and a second, 4 mm lower and half as dark, on one eye in six (`lines_stats.py where`);
+and which zones are lined goes with nobody's other zones (the amounts of two zones go together by 0.0 to 0.3 once the age is taken out): each
+zone has its layouts, and a person one of each.
 
 Few lines, then, long and whole. (Until 2026-12-28 they were many and broken, with a net of fine creases down the cheeks and soft hills
 between: set on what a judge of ages, which misreads our pictures, said of them, they crumpled every skin past thirty.)
@@ -61,11 +62,12 @@ MOUTH_FOLD = ((0.4185, 0.460), (0.414, 0.470), (0.411, 0.478), (0.404, 0.494), (
 SMILE_ENDS = (0.645, 0.6)
 # From the mouth's corner to the jaw, where the fold above goes on, bending in under the lip.
 MOUTH_LINE = ((0.3555, 0.596), (0.3525, 0.612), (0.3515, 0.628), (0.3515, 0.645), (0.353, 0.662), (0.356, 0.678), (0.361, 0.694))
-# The crease under the lower lid, from beside the outer corner inward, and the long fold of a cheek, from under its bone to the jaw. (These
-# three: the crests of where the tracers put lines on those over 50, face_line_stats' density. Drawn by eye, the first was 3 mm too low and
-# stopped short of the corner, and the second was a few short strokes down the cheek: scars.)
-LID_CREASE = ((0.287, 0.379), (0.297, 0.387), (0.310, 0.395), (0.323, 0.401), (0.348, 0.403), (0.373, 0.402), (0.398, 0.400),
-              (0.423, 0.395), (0.438, 0.389))
+# The crease under the lower lid, from beside the outer corner inward: where the longest line the tracers put under each of 830 eyes runs,
+# 5 mm under the lid by the nose, 8 under the pupil, 10 beside it.
+LID_CREASE = ((0.2924, 0.3824), (0.3032, 0.3887), (0.3172, 0.3940), (0.3397, 0.3990), (0.3624, 0.3988), (0.3852, 0.3955), (0.4082, 0.3909),
+              (0.4261, 0.3865))
+# The long fold of a cheek, from under its bone to the jaw. (It and MOUTH_LINE: the crests of where the tracers put lines on those over 50,
+# face_line_stats' density. Drawn by eye, it was a few short strokes down the cheek: scars.)
 CHEEK_FOLD = ((0.292, 0.490), (0.294, 0.520), (0.297, 0.548), (0.299, 0.572), (0.302, 0.604), (0.306, 0.634), (0.313, 0.664),
               (0.323, 0.690))
 # The upper lid from the eye's inner corner outward, past its outer one: where the sculpt folds it, and the lashes' line.
@@ -76,24 +78,27 @@ LASH_LINE = ((0.4240, 0.3725), (0.420, 0.3670), (0.405, 0.3630), (0.390, 0.3620)
 # What the layouts have, each its own. A line's depth is its share of the deepest's: those at 1 are the first to show, those at a third
 # only on the oldest. Forehead: each line's height over the brows (units), length, depth; and how they all bend (units): how far they dip
 # in the middle, between the brows' arches, and how far they come down at the temples. Frown: each line's place from the middle
-# (thousandths of the square), length, depth. How deep each crow's foot is, from the lowest to the highest. The folds below the lid's own
-# crease. The long lines of the cheek, from the inner one out. How far down the fold beside the mouth goes (share), and how deep its line
+# (thousandths of the square), length, depth. How deep each crow's foot is, from the lowest to the highest. The lines beside the crease of
+# each lower lid, left then right: how far under it (units; over it: under 0), depth, from where to where along it (shares, from the outer
+# end). The long lines of the cheek, from the inner one out. How far down the fold beside the mouth goes (share), and how deep its line
 # from the mouth's corner is. How deep the crease under the lower lip is. How marked the edge of the bags under the eyes is (0..1). And the
 # upper lid's fold: how high it is (share of the sculpt's height over the lashes, 6 mm), how deep, and how much the skin over it hangs on
 # the outer side. (One fold only: two of the layouts had a second over it, as one lid in four has at twenty and one in three past fifty,
 # and half of the young women they went to looked forty.)
 LAYOUT = (
     {"forehead": ((7.0, 58.0, 0.4), (14.0, 92.0, 1.0), (22.0, 82.0, 0.62), (30.0, 60.0, 0.25)), "bend": (1.8, 5.0),
-     "frown": ((-20, 21, 0.9), (23, 17, 0.65)), "feet": (0.6, 1.0, 0.45), "under": (1.0, 0.65), "cheek": (0.7,), "mouth": (0.8, 0.7),
+     "frown": ((-20, 21, 0.9), (23, 17, 0.65)), "feet": (0.75, 1.0, 0.65),
+     "under": (((2.9, 0.45, 0.24, 0.7),), ()), "cheek": (0.7,), "mouth": (0.8, 0.7),
      "chin": 0.7, "bag": 0.7, "lid": (1.25, 1.0, 0.0)},
     {"forehead": ((10.0, 88.0, 1.0), (20.0, 66.0, 0.45)), "bend": (-1.2, 6.5),
-     "frown": ((-18, 23, 0.9),), "feet": (1.0, 0.55), "under": (0.8,), "cheek": (0.4,), "mouth": (0.66, 0.3),
+     "frown": ((-18, 23, 0.9),), "feet": (1.0, 0.7), "under": ((), ((-2.4, 0.25, 0.2, 0.6),)), "cheek": (0.4,), "mouth": (0.66, 0.3),
      "chin": 0.2, "bag": 0.3, "lid": (1.5, 0.9, 0.0)},
     {"forehead": ((5.0, 50.0, 0.35), (11.0, 80.0, 0.65), (17.5, 98.0, 1.0), (24.5, 86.0, 0.7), (32.0, 58.0, 0.4)), "bend": (3.4, 6.0),
-     "frown": ((-25, 19, 0.75), (3, 11, 0.45), (25, 23, 0.9)), "feet": (0.5, 0.85, 1.0, 0.6), "under": (1.0, 0.85, 0.6), "cheek": (0.8, 0.4),
-     "mouth": (0.95, 0.95), "chin": 1.0, "bag": 0.5, "lid": (1.02, 0.9, 0.55)},
+     "frown": ((-25, 19, 0.75), (25, 23, 0.9)), "feet": (0.6, 0.95, 1.0, 0.75),
+     "under": (((3.1, 0.5, 0.18, 0.62), (-2.3, 0.25, 0.3, 0.7)), ((2.7, 0.4, 0.3, 0.75),)), "cheek": (0.8, 0.4), "mouth": (0.95, 0.95), "chin": 1.0, "bag": 0.5, "lid": (1.02, 0.9, 0.55)},
     {"forehead": ((8.0, 72.0, 0.55), (16.5, 94.0, 1.0), (26.0, 70.0, 0.35)), "bend": (0.6, 3.5),
-     "frown": ((-14, 15, 0.5), (20, 25, 0.9)), "feet": (0.8, 1.0, 0.7), "under": (0.95, 0.7), "cheek": (0.55,), "mouth": (0.88, 0.5),
+     "frown": ((-14, 15, 0.5), (20, 25, 0.9)), "feet": (0.9, 1.0, 0.8),
+     "under": ((), ()), "cheek": (0.55,), "mouth": (0.88, 0.5),
      "chin": 0.35, "bag": 0.85, "lid": (1.36, 1.0, 0.3)},
 )
 
@@ -262,10 +267,10 @@ def frown(canvas, field, rng, kind):
         u = 0.5 + from_middle * 0.001
         lean = np.sign(from_middle) * rng.uniform(0.05, 0.28)  # apart as they go up
         points = trace(field, (u - np.sin(lean) * 0.012, rng.uniform(0.342, 0.352)), -np.pi * 0.5 + lean, length, rng, wander=0.1, follow=0.3)
-        canvas.line(points, depth, rng.uniform(0.65, 0.95), rng, ends=(0.4, 0.45), wavers=0.15)
-    at = (0.5 - rng.uniform(0.014, 0.026), rng.uniform(0.356, 0.39))  # across the root of the nose
+        canvas.line(points, depth, rng.uniform(0.47, 0.66), rng, ends=(0.4, 0.45), wavers=0.15)
+    at = (0.5 - rng.uniform(0.014, 0.026), rng.uniform(0.344, 0.366))  # across the root of the nose, a third as dark
     points = trace(field, at, rng.uniform(-0.12, 0.12), rng.uniform(9.0, 14.0), rng, wander=0.08, follow=0.3)
-    canvas.line(points, rng.uniform(0.35, 0.6), rng.uniform(0.6, 0.9), rng, ends=(0.4, 0.4), wavers=0.15)
+    canvas.line(points, rng.uniform(0.2, 0.36), rng.uniform(0.5, 0.75), rng, ends=(0.4, 0.4), wavers=0.15)
 
 
 def crows_feet(canvas, field, rng, kind):
@@ -277,30 +282,26 @@ def crows_feet(canvas, field, rng, kind):
             angle = 0.5 - 1.1 * share + rng.normal(0.0, 0.07)  # from down to up, away from the eye
             start = np.array(OUTER_EYE) + np.array([-np.cos(angle), np.sin(angle)]) * rng.uniform(2.6, 4.2) / UNITS
             heading = np.pi - angle if side == 0 else angle
-            points = trace(field, place(start, side), heading, rng.uniform(9.0, 13.0) * (0.7 + 0.5 * depth), rng,
+            points = trace(field, place(start, side), heading, rng.uniform(9.5, 14.0) * (0.7 + 0.5 * depth), rng,
                            wander=0.06, follow=0.12, bend=sign * rng.uniform(-0.2, 0.05), slow=0.05)
-            canvas.line(points, depth * rng.uniform(0.75, 0.9), rng.uniform(0.5, 0.75), rng, ends=(0.2, 0.6), wavers=0.15)
+            canvas.line(points, depth * rng.uniform(0.92, 1.0), rng.uniform(0.5, 0.75), rng, ends=(0.2, 0.6), wavers=0.15)
 
 
 def under_eyes(canvas, field, rng, kind):
     for side, _ in both_sides():
-        # The crease under the lower lid, all along it: the line most people have, and the deepest there.
-        path = resampled(np.array(LID_CREASE) + (0.0, rng.uniform(-0.003, 0.003)))
+        # The crease under the lower lid, all along it: on six eyes in ten the only line there, and the deepest on the others.
+        crease = resampled(np.array(LID_CREASE) + (0.0, rng.uniform(-0.003, 0.003)))
         if side == 1:
-            path[:, 0] = 1.0 - path[:, 0]
-        path = path[int(rng.uniform(0.0, 0.06) * len(path)):int(rng.uniform(0.88, 1.0) * len(path))]
-        canvas.line(path, rng.uniform(0.55, 0.68), rng.uniform(0.55, 0.75), rng, ends=(0.12, 0.25), wavers=0.25, swell=0.25)
-        # Finer ones under it, from below the pupil out: they part as they go, the upper ones to the crow's feet, the others down over the
-        # cheekbone. (Laid one under the other, all of a length, they were a ladder.)
-        for k, depth in enumerate(kind["under"]):
-            start = np.array((rng.uniform(0.352, 0.4), 0.409 + 0.0105 * k + rng.uniform(-0.002, 0.002)))
-            ends_at = np.array((rng.uniform(0.276, 0.306), 0.388 + 0.0215 * (k + 0.5) + rng.uniform(-0.006, 0.006)))
-            t = np.linspace(0.0, 1.0, 12)[:, None]
-            fold = start + (ends_at - start) * t + np.array((0.0, rng.uniform(0.004, 0.011))) * (4.0 * t * (1.0 - t))
-            fold = resampled(fold)
-            if side == 1:
-                fold[:, 0] = 1.0 - fold[:, 0]
-            canvas.line(fold, depth, rng.uniform(0.45, 0.65), rng, ends=(0.3, 0.45), wavers=0.35, swell=0.2)
+            crease[:, 0] = 1.0 - crease[:, 0]
+        path = crease[int(rng.uniform(0.0, 0.08) * len(crease)):int(rng.uniform(0.88, 1.0) * len(crease))]
+        canvas.line(path, rng.uniform(0.7, 0.8), rng.uniform(0.44, 0.58), rng, ends=(0.25, 0.4), wavers=0.3, swell=0.25)
+        # A shorter one beside it, half as dark, that parts from it as it goes out. (Until 2026-12-28 there were one to three on every face,
+        # each 3 mm under the last, down to 21 mm under the lid, and darker than the crease: scratches. Of the tracers' lines, one in thirty
+        # is lower than 16 mm.)
+        for off, depth, first, last in kind["under"][side]:
+            beside = crease[int(first * len(crease)):int(last * len(crease))].copy()
+            beside[:, 1] += off * np.linspace(1.2, 0.8, len(beside)) / UNITS
+            canvas.line(beside, depth, rng.uniform(0.4, 0.5), rng, ends=(0.4, 0.45), wavers=0.35, swell=0.2)
         # The hollow from the inner corner, down and out: soft, no line.
         heading = (np.pi - 0.75) if side == 0 else 0.75
         points = trace(field, place((INNER_EYE[0] - 0.004, INNER_EYE[1] + 0.03), side), heading, rng.uniform(26.0, 36.0), rng,

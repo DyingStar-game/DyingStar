@@ -150,6 +150,11 @@ func test_a_goatee_is_no_full_beard_and_a_moustache_may_be_alone() -> void:
 	var alone: BeardCut = FaceFromPhoto._beard_of({"look": read, "moustache": 0.25, "beard": 0.3, "sideburns": 0.08})["cut"]
 	assert_eq(alone.chin + alone.cheeks + alone.neck + alone.connect, 0.0, "a moustache alone")
 	assert_almost_eq(alone.moustache, 0.9, 1e-5)
+	# Was (2026-12-29): a thin beard on the chin of a man with no moustache was taken for a moustache alone, and nothing was left of either.
+	read["beard_cut"] = unsure.merged({&"moustache": 0.14, &"chin": 0.73, &"cheeks": 0.0}, true)
+	var chin: Dictionary = FaceFromPhoto._beard_of({"look": read, "moustache": 0.2, "beard": 0.21, "sideburns": 0.1})
+	assert_almost_eq((chin["cut"] as BeardCut).chin, 0.73, 1e-5, "a beard on the chin alone")
+	assert_eq((chin["cut"] as BeardCut).moustache, 0.0)
 	read["beard_cut"] = unsure.merged({&"length": 0.02}, true)
 	var stubble: BeardCut = FaceFromPhoto._beard_of({"look": read, "moustache": 0.4, "beard": 0.4, "sideburns": 0.1})["cut"]
 	assert_almost_eq(stubble.cheeks, 0.42, 1e-5, "a stubble's sideburns hardly show: it goes by its own reading")
@@ -162,6 +167,24 @@ func test_a_beard_is_worn_no_longer_than_beards_read_so_are() -> void:
 		assert_gt(worn, before, "longer when it is read longer")
 		assert_lt(worn, 0.05 * k + 1e-6)
 		before = worn
+
+
+# Was (2026-12-28): a day's growth in a studio's even light was told as a moustache of 8 mm, and drawn as one.
+func test_hairs_told_where_the_photo_hardly_shows_any_are_a_stubble() -> void:
+	var read: Dictionary = {"beard": 0.99, "beard_cut": {&"moustache": 0.69, &"chin": 0.3, &"cheeks": 0.3, &"neck": 0.0, &"length": 0.18,
+			&"density": 0.8, &"connect": 0.0}}
+	var faint := {"look": read, "moustache": 0.17, "beard": 0.2, "sideburns": 0.07}
+	var beard: Dictionary = FaceFromPhoto._beard_of(faint, -0.6)
+	assert_true((beard["cut"] as BeardCut).is_stubble(), "a stubble")
+	assert_eq(beard["slot"], CharacterAppearance.slot_of("beard", "stubble"))
+	assert_true(beard["days"], "a day's growth, which shows no white hairs")
+	assert_false((FaceFromPhoto._beard_of(faint, -1.6)["cut"] as BeardCut).is_stubble(), "a dark moustache keeps its hairs")
+	assert_false(FaceFromPhoto._beard_of(faint, -1.6)["days"])
+	read["beard_cut"][&"length"] = 0.4
+	assert_false((FaceFromPhoto._beard_of(faint, -0.6)["cut"] as BeardCut).is_stubble(), "nor is a long one under the chin a day's growth")
+	read["beard_cut"][&"length"] = 0.18
+	faint["beard"] = 0.42
+	assert_false((FaceFromPhoto._beard_of(faint, -0.6)["cut"] as BeardCut).is_stubble(), "a plain beard, light as it is, keeps its own")
 
 
 # Was (2026-12-25): the shadow of a shaven man's beard, which the network reads as a stubble, was drawn as one.
@@ -221,6 +244,10 @@ func test_a_beard_turns_grey_by_itself() -> void:
 	assert_gt(PhotoLook.beard_grey(60.0), 0.7, "most of one of 60")
 	assert_gt(PhotoLook.beard_grey(48.0, Vector2(0.3, 0.5)), PhotoLook.beard_grey(48.0, Vector2(-1.4, -0.3)) + 0.3,
 			"light and bluish over the skin: white; dark: not")
+	var over := Vector2(-0.6, 0.2)
+	assert_almost_eq(PhotoLook.beard_grey(60.0, over, 0.05), PhotoLook.STUBBLE_GREY.z * PhotoLook.beard_grey(60.0, over), 0.01,
+			"white hairs a day old do not show")
+	assert_eq(PhotoLook.beard_grey(60.0, over, 0.6), PhotoLook.beard_grey(60.0, over), "those of a stubble that shows do")
 
 
 # What tells it on a photo: white hairs are lighter than those beside them, and bluer than the skin.
@@ -500,7 +527,7 @@ func test_a_character_is_put_right_by_what_it_shows() -> void:
 	var from_again: Dictionary = mirror.view()
 	mirror.put_right(_as_seen(image, from_again), from_again)
 	gut.p("gaps %s, of the hair %s, of the brows %s" % [mirror.gaps, mirror.hair_gaps, mirror.brow_gaps])
-	assert_lt(mirror.gaps[1], 0.12, "the photo itself is no way from it")
+	assert_lt(mirror.gaps[1], 0.15, "the photo itself is no way from it, but for the little it smiles, which is taken off")
 	assert_gt(mirror.gaps[0], 2.0 * mirror.gaps[1], "the wide face was")
 	assert_lt(mirror.hair_gaps[1], mirror.hair_gaps[0], "and its hair")
 	assert_lt(mirror.brow_gaps[1], 0.8, "the photo's brows are the photo's (seen a tenth wider, they were a little lower)")
@@ -654,11 +681,15 @@ func test_brows_are_asked_what_they_lacked() -> void:
 	var mirror := PhotoMirror.new({"seen": {"brows": {"head": 0.10, "body": 0.09, "tail": 0.05, "depth": 0.7}}, "look": null, "weights": {},
 			"read": PackedVector3Array()})
 	assert_eq(mirror._brows_asked(), mirror._photo["brows"], "nothing drawn yet: the photo's")
-	mirror._brows_over = {"head": Vector2(0.04, 2.0), "depth": Vector2(-0.2, 1.0)}  # (0.02 heavier than told, twice; paler by 0.2)
+	# (0.02 heavier than told, both; the one paler by 0.2.)
+	mirror._brows_over = {3: {"head": Vector2(0.02, 1.0), "depth": Vector2(-0.2, 1.0)},
+			5: {"head": Vector2(0.02, 1.0), "body": Vector2(0.01, 1.0)}}
 	var next: Dictionary = mirror._brows_asked()
 	assert_almost_eq(float(next["head"]), 0.08, 1e-5, "too heavy at the head on this face: less is asked")
-	assert_almost_eq(float(next["body"]), 0.09, 1e-5, "one that was not read is left")
+	assert_almost_eq(float(next["tail"]), 0.05, 1e-5, "one that was not read is left")
 	assert_almost_eq(float(next["depth"]), 0.9, 1e-5, "too pale: darker")
+	assert_almost_eq(float(next["drawn"][3]["body"]), 0.09, 1e-5, "one drawn is asked what it lacked itself")
+	assert_almost_eq(float(next["drawn"][5]["depth"]), 0.7, 1e-5)
 	var want: Dictionary = {"head": 0.10, "body": 0.09, "tail": 0.05, "depth": 0.7}
 	var shown: Dictionary = {"head": 0.12, "body": 0.09, "tail": -1.0, "depth": 0.9}
 	assert_almost_eq(PhotoBrows.gap_of(want, want), 0.0, 1e-6)
@@ -668,6 +699,19 @@ func test_brows_are_asked_what_they_lacked() -> void:
 	var hidden: Dictionary = {"head": -1.0, "body": -1.0, "tail": -1.0, "depth": -1.0}
 	assert_almost_eq(PhotoBrows.gap_of(want, hidden), PhotoBrows.HIDDEN, 1e-5, "brows that do not show are no match")
 	assert_gt(PhotoBrows.gap_of(want, hidden), PhotoBrows.gap_of(want, shown), "worse than some a little too heavy")
+
+
+# Was (2026-12-29): a man's thick black brows came out thin and pale at the tail: by the tables, of other faces, that style read the
+# nearest, and what it showed once drawn was only counted against all twelve alike.
+func test_a_style_is_judged_by_what_it_showed() -> void:
+	for female: bool in [true, false]:
+		var want: Dictionary = PhotoBrows.expected({"style": 3, "shade": 0, "density": 1.0, "thickness": 0.5}, female, 0.9)
+		assert_eq(int(PhotoBrows.look_for(want, female, 0.9)["style"]), 3)
+		var lighter: Dictionary = want.merged({"tail": float(want["tail"]) + 0.05, "depth": float(want["depth"]) + 0.2}, true)
+		var drawn: Dictionary = want.merged({"drawn": {3: lighter}})
+		assert_ne(int(PhotoBrows.look_for(drawn, female, 0.9)["style"]), 3, "thin and pale at the tail there: another")
+		assert_eq(int(PhotoBrows.look_for(drawn.merged({"settled": true}), female, 0.9)["style"]), 3, "of those that were drawn only")
+		assert_eq(PhotoBrows.style_for(want.merged({"drawn": {4: want}, "settled": true}), female), 4)
 
 
 # Was (2026-12-26): a brow was put where its landmarks were on the photo, and those follow its curve by half: arched ones came out flat.

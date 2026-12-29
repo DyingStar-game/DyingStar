@@ -69,8 +69,8 @@ var _hair: Dictionary = {}
 ## The haircut combed another way that is nearly as near as the one first made (FaceFromPhoto.build()'s), until it is worn.
 var _rival: HairCut = null
 ## And the brows: what they read on its face over what the tables have of those it wore (PhotoBrows.expected()), as each picture showed
-## them: { measure: the sum and how many }. Its face's own, too: once it is off, the tables tell how any brow reads there within a third of
-## the spreads (16 faces, 2026-12-27), where one picture is off by one.
+## them: { style: { measure: the sum and how many } }. Its face's own, too: once it is off, the tables tell how any brow reads there within
+## a third of the spreads (16 faces, 2026-12-27), where one picture is off by one; and those of a style that was drawn nearer yet.
 var _brows_over: Dictionary = {}
 ## How light its hair must show over its skin (PhotoAppearance.hair_over_skin(); NAN before the first picture), and how much lighter than
 ## read it is made for that.
@@ -148,8 +148,8 @@ func put_right(picture: Image, from: Dictionary) -> CharacterAppearance:
 	return look()
 
 
-## The character whose eyes showed the nearest their photo's, with the haircut that did and the brows that all that was seen of its face
-## tells to be the photo's; [param picture] is the last one's. Any thread.
+## The character whose eyes showed the nearest their photo's, with the haircut that did and, of the brows that were drawn on its face, those
+## that all that was seen there tells to be the photo's; [param picture] is the last one's. Any thread.
 func settle(picture: Image, from: Dictionary) -> CharacterAppearance:
 	_judge(picture, from)
 	if not _nearest.is_empty():
@@ -158,7 +158,8 @@ func settle(picture: Image, from: Dictionary) -> CharacterAppearance:
 		if not _hair.is_empty():
 			look().cut = _hair[_combed_nearest(0.0)]["cut"]
 		FaceFromPhoto.wear_colours(look(), _photo, _shade)
-		FaceFromPhoto.wear_brows(look(), FaceFromPhoto.brows_of(_photo, {"brows": _brows_asked(), "line": _line_lacks(), "shade": _shade}))
+		FaceFromPhoto.wear_brows(look(), FaceFromPhoto.brows_of(_photo,
+				{"brows": _brows_asked().merged({"settled": not _brows_over.is_empty()}), "line": _line_lacks(), "shade": _shade}))
 		look().canonicalise()
 	return look()
 
@@ -246,19 +247,35 @@ func _judge_brows(seen: Dictionary, picture: Image) -> void:
 	var brows: Dictionary = {"style": worn.eyebrows, "shade": PhotoBrows.shade_shown(worn), "density": worn.brow_density,
 			"thickness": worn.brow_thickness}
 	var told: Dictionary = PhotoBrows.expected(brows, worn.is_female(), FaceFromPhoto.brows_hair(worn))
+	var over: Dictionary = _brows_over.get_or_add(worn.eyebrows, {})
 	for key: String in told:
 		if float(shown.get(key, -1.0)) >= 0.0:
-			_brows_over[key] = _brows_over.get(key, Vector2.ZERO) + Vector2(float(shown[key]) - float(told[key]), 1.0)
+			over[key] = over.get(key, Vector2.ZERO) + Vector2(float(shown[key]) - float(told[key]), 1.0)
 	var off: float = PhotoBrows.laid(_line_lacks(), worn.eyebrows, _photo["face"]["weights"])["off"]
 	brow_gaps.append(sqrt(PhotoBrows.gap_of(_photo["brows"], shown) ** 2 + off))
 
 
-## What its brows are to be by the tables, to read as the photo's on its face.
+## What its brows are to be by the tables, to read as the photo's on its face: any, by all that were drawn there, and each of those by
+## itself ("drawn": PhotoBrows.look_for()).
 func _brows_asked() -> Dictionary:
+	var drawn: Dictionary = {}
+	var all: Dictionary = {}
+	for style: int in _brows_over:
+		drawn[style] = _brows_less(_brows_over[style])
+		for key: String in _brows_over[style]:
+			all[key] = all.get(key, Vector2.ZERO) + _brows_over[style][key]
+	var out: Dictionary = _brows_less(all)
+	if not drawn.is_empty():
+		out["drawn"] = drawn
+	return out
+
+
+## What the photo's brows measure, less [param over] (one of _brows_over's).
+func _brows_less(over: Dictionary) -> Dictionary:
 	var out: Dictionary = (_photo["brows"] as Dictionary).duplicate()
-	for key: String in _brows_over:
+	for key: String in over:
 		if float(out.get(key, -1.0)) >= 0.0:
-			out[key] = maxf(float(out[key]) - _brows_over[key].x / _brows_over[key].y, 0.0)
+			out[key] = maxf(float(out[key]) - over[key].x / over[key].y, 0.0)
 	return out
 
 

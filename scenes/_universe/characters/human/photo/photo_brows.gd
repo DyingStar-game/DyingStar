@@ -100,44 +100,44 @@ const MIN_PUPILS_PX: float = 18.0
 ## plain faces of 22, 28, 34 and 40 years, fair skin, dark hair (eumelanin 0.9), under the creator's light, measure()'s
 ## means. On our faces of 62 the shade by the nose hides half of a brow's head, which it does on no photo, whatever the
 ## age (1 178 FFHQ photos: the head weighs the body's at 25 as past 60): they were in the means until 2026-12-24.
-## To make them again after a change of the brows' assets or shading (2026-12-27: longer, ending in a point):
+## To make them again after a change of the brows' assets or shading, or of the heads (2026-12-29: those sculpted again):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- "--plain=f22:1:22:2;f28:1:28:2;...;m40:0:40:2"
 ##       --set=<dark hair per name> --sweep=eyebrows:0,1,...,11 --bare --size=1024 --view=0.40 --lift=-0.03 --out=<dir>
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --only=brows --list=<fronts.txt> --out=<m.json>
 ## test_face_photo.gd checks there is one per style.
 const STYLE_MASS_FEMALE: Array[Vector3] = [
-	Vector3(0.073, 0.084, 0.077), Vector3(0.075, 0.064, 0.048), Vector3(0.085, 0.081, 0.069),
-	Vector3(0.082, 0.082, 0.062), Vector3(0.067, 0.090, 0.073), Vector3(0.063, 0.061, 0.041),
-	Vector3(0.063, 0.053, 0.039), Vector3(0.091, 0.083, 0.048), Vector3(0.074, 0.057, 0.037),
-	Vector3(0.088, 0.059, 0.026), Vector3(0.057, 0.057, 0.049), Vector3(0.095, 0.072, 0.031),
+	Vector3(0.069, 0.085, 0.074), Vector3(0.070, 0.065, 0.046), Vector3(0.082, 0.082, 0.069),
+	Vector3(0.082, 0.082, 0.060), Vector3(0.062, 0.090, 0.070), Vector3(0.057, 0.059, 0.039),
+	Vector3(0.063, 0.053, 0.035), Vector3(0.085, 0.081, 0.046), Vector3(0.067, 0.057, 0.032),
+	Vector3(0.086, 0.061, 0.023), Vector3(0.053, 0.057, 0.045), Vector3(0.094, 0.072, 0.029),
 ]
 const STYLE_MASS_MALE: Array[Vector3] = [
-	Vector3(0.080, 0.099, 0.100), Vector3(0.089, 0.080, 0.066), Vector3(0.098, 0.100, 0.091),
-	Vector3(0.094, 0.100, 0.085), Vector3(0.075, 0.106, 0.097), Vector3(0.072, 0.076, 0.056),
-	Vector3(0.072, 0.068, 0.053), Vector3(0.104, 0.108, 0.069), Vector3(0.086, 0.074, 0.051),
-	Vector3(0.101, 0.083, 0.036), Vector3(0.069, 0.069, 0.065), Vector3(0.108, 0.095, 0.045),
+	Vector3(0.081, 0.100, 0.101), Vector3(0.090, 0.080, 0.065), Vector3(0.098, 0.102, 0.091),
+	Vector3(0.094, 0.100, 0.084), Vector3(0.075, 0.106, 0.095), Vector3(0.074, 0.077, 0.055),
+	Vector3(0.074, 0.069, 0.053), Vector3(0.106, 0.109, 0.068), Vector3(0.089, 0.075, 0.050),
+	Vector3(0.099, 0.082, 0.035), Vector3(0.071, 0.071, 0.064), Vector3(0.108, 0.094, 0.043),
 ]
-const STYLE_DEPTH_FEMALE: Array[float] = [0.80, 0.70, 0.79, 0.81, 0.78, 0.65, 0.57, 0.85, 0.67, 0.73, 0.57, 0.80]
-const STYLE_DEPTH_MALE: Array[float] = [0.80, 0.71, 0.80, 0.82, 0.77, 0.66, 0.62, 0.85, 0.68, 0.76, 0.63, 0.81]
+const STYLE_DEPTH_FEMALE: Array[float] = [0.80, 0.70, 0.79, 0.82, 0.78, 0.65, 0.58, 0.84, 0.66, 0.73, 0.56, 0.79]
+const STYLE_DEPTH_MALE: Array[float] = [0.80, 0.71, 0.81, 0.82, 0.77, 0.66, 0.63, 0.85, 0.68, 0.76, 0.64, 0.82]
 ## What a brow of each shade keeps of a dark one's depth and of its mass (CharacterAppearance.brow_shade 1 ..
 ## BROW_SHADES; 1 = the tables' dark hair): the styles 0 and 3 drawn in every shade on the faces of 28 and 40 years, over
 ## the same at the tables' hair (the same commands, --sweep=brow_shade:1,...,15,0). Under FIRST_SHADE a brow is as
 ## light as the skin and reads as nothing, or as its own shadow: those shades are not read.
-const SHADE_DEPTH: Array[float] = [0.59, 0.39, 0.38, 0.45, 0.53, 0.60, 0.68, 0.76, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
-const SHADE_MASS: Array[float] = [0.42, 0.24, 0.25, 0.35, 0.47, 0.58, 0.67, 0.76, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
+const SHADE_DEPTH: Array[float] = [0.49, 0.37, 0.37, 0.43, 0.51, 0.60, 0.69, 0.76, 0.83, 0.88, 0.93, 0.96, 0.99, 1.01, 1.02]
+const SHADE_MASS: Array[float] = [0.35, 0.22, 0.24, 0.34, 0.46, 0.57, 0.67, 0.75, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
 const FIRST_SHADE: int = 3
 ## What a brow keeps of its mass (x its head, y its body, z its tail) and of its depth (w) with these of its hairs
 ## (CharacterAppearance.brow_density): the styles 0, 3, 6 and 9 drawn so on the same eight faces, over the same whole.
 const DENSITIES: Array[float] = [0.25, 0.5, 0.75, 1.0]
-const DENSITY_SHARE: Array[Vector4] = [Vector4(0.54, 0.16, 0.31, 0.48), Vector4(0.58, 0.51, 0.59, 0.65), Vector4(0.76, 0.79, 0.81, 0.83),
+const DENSITY_SHARE: Array[Vector4] = [Vector4(0.54, 0.2, 0.28, 0.49), Vector4(0.56, 0.53, 0.57, 0.64), Vector4(0.75, 0.79, 0.81, 0.82),
 		Vector4(1.0, 1.0, 1.0, 1.0)]
 ## How thick our brows read (measure()'s "thick") at these of CharacterAppearance.brow_thickness, a woman's and a man's, and what they
 ## then weigh over those as thick as usual (x the head, y the body, z the tail), drawn so in the same styles on the same faces.
 const THICKNESSES: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
-const THICK_FEMALE: Array[float] = [0.037, 0.054, 0.076, 0.100, 0.117]
-const THICK_MALE: Array[float] = [0.049, 0.070, 0.095, 0.114, 0.127]
-const THICK_MASS: Array[Vector3] = [Vector3(0.74, 0.54, 0.64), Vector3(0.85, 0.73, 0.80), Vector3.ONE, Vector3(1.15, 1.29, 1.19),
-	Vector3(1.28, 1.50, 1.31)]
+const THICK_FEMALE: Array[float] = [0.037, 0.053, 0.075, 0.100, 0.118]
+const THICK_MALE: Array[float] = [0.049, 0.070, 0.095, 0.115, 0.127]
+const THICK_MASS: Array[Vector3] = [Vector3(0.74, 0.54, 0.62), Vector3(0.84, 0.74, 0.79), Vector3.ONE, Vector3(1.17, 1.28, 1.21),
+	Vector3(1.31, 1.50, 1.32)]
 ## A brow is read whole unless one that lacks hairs reads this much nearer the photo, times the square of what it lacks: a few missing are
 ## usual, three in four hardly ever. Read by how dark they are alone, the pale and full brows of fair and grey men came out bare.
 const WHOLE_GAIN: float = 2.4
@@ -152,6 +152,9 @@ const SPREADS: Dictionary = {"head": MASS_SPREAD.x, "body": MASS_SPREAD.y, "tail
 ## squared, a measure): of 166 FFHQ faces of light skin, 2 in 5 then take their own, nearly all darker than the hair,
 ## by 4 shades at the median -- a blonde's brown brows, which drawn in her hair's colour were white.
 const OWN_SHADE_GAIN: float = 1.5
+## The same once brows were drawn on its face, which tell how any reads there three times nearer: a blonde's brown brows stayed as pale as
+## her hair on two of five photos of her, 0.34 deep for 0.50 (2026-12-29).
+const OWN_SHADE_SEEN: float = 0.5
 ## A brow's own pigment is no lighter than the hair's by more than PALER_MOST (eumelanin), and under dark hair no lighter than a dark
 ## blond's (PALEST_UNDER_DARK). It is told by how dark it lies on the skin, not by its colour: with no such limit, 7 people in 136 had a
 ## blonde's brows, cream, under brown, black or grey hair (2026-12-27).
@@ -168,7 +171,7 @@ const MEDIAN_MALE: Dictionary = {"head": 0.090, "body": 0.086, "tail": 0.057, "d
 const UNDER_WHITE: float = 0.6
 ## The brows of a photo that shows none (a fringe or a hat over them, no light), of the hair's colour: those that read the nearest both
 ## medians (the first of the catalogue, which a new character has, has a tail heavier than nine women's in ten).
-const USUAL: Dictionary = {"style": 8, "shade": 0, "density": 1.0, "thickness": 0.6}
+const USUAL: Dictionary = {"style": 1, "shade": 0, "density": 1.0, "thickness": 0.55}
 
 
 ## What the light does down one line across a brow: from the forehead's skin to the lid's, how far it falls under theirs at each row.
@@ -336,20 +339,28 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 ## they do too, and without it one style of the twelve took a third of the men.)
 ## [param off]: how far each style is from its line, once laid (misfits()), counted with them; empty: not told.
 static func style_for(measures: Dictionary, female: bool, off := PackedFloat32Array()) -> int:
-	var want: Vector3 = _wanted(measures)
-	if want.x < 0.0 and want.y < 0.0:
+	if _wanted(measures).x < 0.0 and _wanted(measures).y < 0.0:
 		return -1
 	var styles: Array[Vector3] = STYLE_MASS_FEMALE if female else STYLE_MASS_MALE
-	var of_thick: Vector3 = _mass_at(thickness_for(measures, female))
 	var best := -1
 	var best_d: float = INF
 	for k in mini(styles.size(), CharacterAppearance.choice_count("eyebrows")):
-		var gap: Vector2 = _mass_gap(want, styles[k] * of_thick)
+		var asked: Dictionary = _asked_of(k, measures)
+		if asked.is_empty():
+			continue
+		var gap: Vector2 = _mass_gap(_wanted(asked), styles[k] * _mass_at(thickness_for(asked, female)))
 		var d: float = gap.x / gap.y + (off[k] if k < off.size() else 0.0)
 		if d < best_d:
 			best_d = d
 			best = k
 	return best
+
+
+## What the brows of [param style] are to read by the tables to show what a photo's do: [param measures] (measure()'s), or what "drawn" has
+## of it there, { style: the same, less how that one read over the tables on this very face } (PhotoMirror). {}: not to be worn, those
+## drawn being alone to choose from ("settled").
+static func _asked_of(style: int, measures: Dictionary) -> Dictionary:
+	return (measures.get("drawn", {}) as Dictionary).get(style, {} if measures.get("settled", false) else measures)
 
 
 ## How thick (CharacterAppearance.brow_thickness) the brows that measure [param measures] are on a [param female] or male face: as usual
@@ -431,20 +442,23 @@ static func _between(table: Array[float], at: float) -> float:
 ## CharacterAppearance.brow_shade (0: the hair's colour), "density": CharacterAppearance.brow_density, "thickness":
 ## CharacterAppearance.brow_thickness }. How thick is read by itself; the others are told together, a pale band being a heavy brow of a
 ## light shade or a thin dark one: each style's mass and depth at each shade (none paler than PALER_MOST lets it) and density (the
-## tables above) against the photo's.
+## tables above) against the photo's, each as it is asked (_asked_of()).
 ## Without a depth, style_for()'s style whole, of the hair's colour. [param off]: style_for()'s.
 static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float, off := PackedFloat32Array()) -> Dictionary:
-	var depth: float = float(measures.get("depth", -1.0))
-	var want: Vector3 = _wanted(measures)
-	if depth < 0.0 or (want.x < 0.0 and want.y < 0.0):
-		return {"style": style_for(measures, female, off), "shade": 0, "density": 1.0, "thickness": thickness_for(measures, female)}
-	var thickness: float = thickness_for(measures, female)
-	var of_thick: Vector3 = _mass_at(thickness)
+	if float(measures.get("depth", -1.0)) < 0.0 or (_wanted(measures).x < 0.0 and _wanted(measures).y < 0.0):
+		var style: int = style_for(measures, female, off)
+		return {"style": style, "shade": 0, "density": 1.0, "thickness": thickness_for(_asked_of(style, measures), female)}
 	var best := Vector4(INF, -1.0, 0.0, 1.0)  # the gap, the style, the shade, the density
 	var own := best
 	var palest: int = maxi(FIRST_SHADE,
 			1 + ceili((CharacterAppearance.BROW_SHADES - 1) * minf(hair_eumelanin - PALER_MOST, PALEST_UNDER_DARK) - 1e-3))
 	for k in mini(STYLE_MASS_FEMALE.size(), CharacterAppearance.choice_count("eyebrows")):
+		var asked: Dictionary = _asked_of(k, measures)
+		if asked.is_empty():
+			continue
+		var want: Vector3 = _wanted(asked)
+		var depth: float = float(asked["depth"])
+		var of_thick: Vector3 = _mass_at(thickness_for(asked, female))
 		for shade: int in [0] + range(palest, CharacterAppearance.BROW_SHADES + 1):
 			for density in DENSITIES:
 				var reads: Vector4 = _reads(k, shade, density, female, hair_eumelanin)
@@ -455,8 +469,9 @@ static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float, 
 					best = Vector4(d, k, shade, density)
 				if shade == 0 and d < own.x:
 					own = Vector4(d, k, 0.0, density)
-	var pick: Vector4 = own if own.x <= best.x + OWN_SHADE_GAIN else best
-	return {"style": int(pick.y), "shade": int(pick.z), "density": pick.w, "thickness": thickness}
+	var pick: Vector4 = own if own.x <= best.x + (OWN_SHADE_SEEN if measures.has("drawn") else OWN_SHADE_GAIN) else best
+	return {"style": int(pick.y), "shade": int(pick.z), "density": pick.w,
+			"thickness": thickness_for(_asked_of(int(pick.y), measures), female)}
 
 
 ## [param brows] (look_for()'s) as [param look], whose hair has turned, wears them: lighter than its pigment, they are white hairs among

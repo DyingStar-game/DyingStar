@@ -110,6 +110,10 @@ uniform float sss_strength : hint_range(0.0, 1.0) = 0.3;
 // quarter to a third of what it darkens on a forehead, by 0.4 to 0.5 on a cheek; so do ours with this. Where the red was left alone, by
 // as much as it darkened: spots. (With no scattering a mark has to be drawn as red as it shows: CharacterMaterials.)
 uniform vec3 mark_hue = vec3(2.2, 1.0, 0.8);
+// The same of a wrinkle: on the 601 faces of FFHQ whose lines were traced by hand they take half to three quarters as much of the red as
+// of the green, and 1.13 to 1.3 times as much of the blue (ln: lines_stats.py hue); with a pore's hue ours took 1.3 to 1.4 times, and a fold by the
+// mouth was an olive streak.
+uniform vec3 line_hue = vec3(2.2, 1.0, 0.45);
 // The same of the lids' folds. On FFHQ's women under 35 a fold is a brown line, a quarter darker than the lid about it (ln) and 0.07 redder;
 // ours, with the red spared (0.9), was an orange one, as light as the lid.
 uniform vec3 lid_hue = vec3(1.35, 1.0, 0.85);
@@ -252,7 +256,7 @@ void fragment() {
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	float pits = mix(1.0, grain.b / PITS_MEAN, grain_pores * pores * bare) * mix(1.0, micro.b / MICRO_MEAN, micro_ao_strength * pores * bare);
 	albedo *= pow(vec3(exp(dark_marks) * pits), mark_hue);
-	albedo *= pow(vec3(reached), mix(mark_hue, lid_hue, lids.x)) * pow(vec3((1.0 - smile.z) * (1.0 - cleft.z)), fold_hue);
+	albedo *= pow(vec3(reached), mix(line_hue, lid_hue, lids.x)) * pow(vec3((1.0 - smile.z) * (1.0 - cleft.z)), fold_hue);
 	reached *= (1.0 - smile.z) * (1.0 - cleft.z);
 	float baked_shade = mix(1.0, open_to_sky, occlusion_strength);
 	float open_sky = baked_shade * reached;

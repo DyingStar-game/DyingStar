@@ -80,6 +80,7 @@ var _expressions: Dictionary = {}  # FaceLife.EXPRESSIONS key -> its button
 var _worn: int = 0  # how many looks were put on so far: tells tried() that another took its place
 var _posing: bool = false  # the one on is tried(), to be compared to a photo
 var _motion: AnimationPlayer  # the figure's
+var _breath: float = -1.0  # where in its idle clip it was when it was made to _stand(); under 0 as it breathes
 
 
 func _ready() -> void:
@@ -139,6 +140,7 @@ func set_appearance(look: CharacterAppearance) -> void:
 	_worn += 1
 	_posing = false
 	_stir()
+	_stand(false)
 	_looks.set_appearance(look)
 
 
@@ -275,9 +277,8 @@ func seen(from: Dictionary, size: int) -> Image:
 	var head: int = _skeleton.find_bone("Head") if _skeleton != null else -1
 	if DisplayServer.get_name() == "headless" or head == -1:
 		return null
-	# It holds its breath for it: a camera is placed by where the last frame left the head, which breathing took up to a millimetre from
-	# there, and four on a busy machine.
-	_motion.speed_scale = 0.0
+	var breathes: bool = _breath < 0.0
+	_stand(true)
 	var face := _puppet.get_node_or_null(^"FaceLife") as FaceLife
 	if face != null:
 		face.still = true
@@ -291,8 +292,24 @@ func seen(from: Dictionary, size: int) -> Image:
 		camera.look_at_from_position(aim + way * (from["towards"] as Vector3) * distance, aim, way * (from["up"] as Vector3)))
 	if face != null:
 		face.still = false
-	_motion.speed_scale = 1.0
+	if breathes:
+		_stand(false)
 	return image
+
+
+## The figure holds its breath ([param still]), at the first moment of its idle clip, or goes on from where it was. For the pictures a
+## camera is placed for: placed by where the last frame left the head, it was up to a millimetre off, and four on a busy machine. And always
+## at the same moment, from the first look tried() to the next one put on: the character of a photo is put right by them (PhotoMirror), and
+## a photo made twice over has to give the same one.
+func _stand(still: bool) -> void:
+	if not _motion.is_playing() or still == (_breath >= 0.0):
+		return
+	if still:
+		_breath = _motion.current_animation_position
+	_motion.speed_scale = 0.0 if still else 1.0
+	_motion.seek(0.0 if still else _breath, true)
+	if not still:
+		_breath = -1.0
 
 
 ## [param look] put on the figure and seen as seen() does, once all of it is there (its hair grows hair by hair, for a second):
@@ -303,6 +320,7 @@ func tried(look: CharacterAppearance, from: Dictionary, size: int) -> Image:
 	_worn += 1
 	_posing = true
 	_stir()
+	_stand(true)
 	_looks.set_appearance(look)
 	var mine: int = _worn
 	var until: int = Time.get_ticks_msec() + int(SETTLING_MOST * 1000.0)

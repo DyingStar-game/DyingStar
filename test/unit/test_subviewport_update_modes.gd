@@ -40,6 +40,7 @@ const ALLOWED : Dictionary = {
 	"res://tools/character/face_survey/passenger_candidates.gd": "offline bench: renders the intro's candidates to files",
 	"res://tools/character/face_survey/photo_pairs.gd": "offline bench: renders photo look-alikes to files",
 	"res://tools/character/face_survey/look_views.gd": "offline bench: renders what the photo's network learns from",
+	"res://tools/character/face_survey/light_stage.gd": "offline bench: renders heads under one lamp after another to files",
 	"res://tools/character/hair_groom/hair_bench.gd": "offline bench: hair preview",
 	"res://tools/character/hair_groom/hair_motion_bench.gd": "offline bench: hair motion preview",
 	"res://tools/stargrot/cave_workbench.gd": "offline workbench, only while its preview is visible",

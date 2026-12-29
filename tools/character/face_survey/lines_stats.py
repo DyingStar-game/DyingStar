@@ -4,6 +4,8 @@
     python lines_stats.py crops <FFHQ-Wrinkle masks dir> <labels.npz> <FFHQ dir> <traced.npz>     # people's, traced by hand
     python lines_stats.py crops --pictures=<tsv> <drawn.npz>                                       # any others, for lines_train.py --trace
     python lines_stats.py count <traced.npz> [<ours.npz> ...] [--rest]                             # the tables, one per file
+    python lines_stats.py where <traced.npz> [<ours.npz> ...]                                      # where those under the eyes run
+    python lines_stats.py hue <traced.npz> [<ours.npz> ...]                                        # what colour they are
 
 What make_face_lines.py's layouts and ComplexionMaps.LINES_* are set on. The .tsv: "<path>\\t<female 0|1>\\t<years>" lines.
 Every face is laid upright at 3.2 px a millimetre (480 x 608), its lines there traced by hand or by the network of lines_train.py; then
@@ -34,6 +36,8 @@ FINE, WIDE = (0.4, 1.6), (1.0, 4.0)
 LIGHT = (0.2126, 0.7152, 0.0722)
 CODES = np.arange(256) / 255.0
 LINEAR = np.where(CODES <= 0.04045, CODES / 12.92, ((CODES + 0.055) / 1.055) ** 2.4)
+# The lower lids' edges, from the outer corner to the inner one, the fifth under the pupil (MediaPipe's landmarks).
+LOWER_LIDS = ((33, 7, 163, 144, 145, 153, 154, 155, 133), (263, 249, 390, 373, 374, 380, 381, 382, 362))
 # At rest: the mouth no wider than this over the pupils' distance (two people in five of FFHQ's), and shut.
 REST_WIDE, REST_OPEN = 0.93, 0.06
 
@@ -171,6 +175,65 @@ def told(path, rest):
     return out
 
 
+def where(path):
+    """The lines under the eyes: how far under the lower lid each is (its edge by the landmarks), how long, from where to where outwards of
+    the pupil's middle, and how dark beside the longest of its eye."""
+    data = np.load(path)
+    rows = []
+    for number, (face, mask, points, years) in enumerate(zip(data["img"], data["mask"], data["lm"], data["years"])):
+        which, zone, length = pieces(mask.astype(np.float32) / 255.0, points)
+        light = np.log(np.maximum((LINEAR[face[:, :, ::-1]] @ LIGHT).astype(np.float32), 2e-3))
+        darker = cv2.GaussianBlur(light, (0, 0), FINE[1] * PX) - cv2.GaussianBlur(light, (0, 0), FINE[0] * PX)
+        for side, lid in enumerate(LOWER_LIDS):
+            out = -1.0 if side == 0 else 1.0
+            edge = (points[list(lid)] - points[lid[4]]) / PX * (out, 1.0)
+            edge = edge[np.argsort(edge[:, 0])]
+            for k in np.nonzero((zone == 3) | (zone == 2))[0]:
+                y, x = np.nonzero(which == k)
+                across, down = (x - points[lid[4]][0]) / PX * out, (y - points[lid[4]][1]) / PX
+                under = down - np.interp(across, edge[:, 0], edge[:, 1])
+                if np.median(across) > -14.0 and across.min() < 12.0 and np.median(under) > 4.0 and abs(np.median(across)) < 25.0:
+                    rows.append((number, side, years, np.median(under), length[k], *np.percentile(across, (3, 97)), darker[y, x].mean()))
+    rows = np.array(rows)
+    print("%s: %d lines under the eyes of %d faces" % (os.path.basename(path), len(rows), len(data["img"])))
+    for young, old in ((18, 35), (35, 50), (50, 90)):
+        aged = rows[(rows[:, 2] >= young) & (rows[:, 2] < old)]
+        eyes = {}
+        for row in aged:
+            eyes.setdefault((row[0], row[1]), []).append(row)
+        if not eyes:
+            continue
+        longest = np.array([max(eye, key=lambda one: one[4]) for eye in eyes.values()])
+        lower = np.array([(one[3] - first[3], one[4], one[7] / first[7]) for eye, first in zip(eyes.values(), longest) for one in eye
+                          if one[3] > first[3] + 1.0 and first[7] > 0.02] or [(np.nan,) * 3])
+        print("  %d to %d: %.1f an eye that has one; the longest %.1f mm under the lid, %.0f mm long, from %.0f to %.0f mm outwards; one under "
+              "it on %.0f %% of those eyes, %.1f mm lower, %.0f mm long, %.2f times as dark; lower than 16 mm: %.0f %% of all" % (
+                  young, old, len(aged) / len(eyes), *np.median(longest[:, 3:7], 0), 100.0 * np.isfinite(lower[:, 0]).sum() / len(eyes),
+                  *np.median(lower, 0), 100.0 * (aged[:, 3] > 16.0).mean()))
+
+
+def coloured(job):
+    """Per line of a face: its zone, its length, and how much darker than the skin beside it it is in red, in green and in blue (ln)."""
+    face, mask, points = job
+    which, zone, length = pieces(mask.astype(np.float32) / 255.0, points)
+    light = np.log(np.maximum(LINEAR[face[:, :, ::-1]].astype(np.float32), 2e-3))
+    darker = cv2.GaussianBlur(light, (0, 0), FINE[1] * PX) - cv2.GaussianBlur(light, (0, 0), FINE[0] * PX)
+    return [(zone[k], length[k], *darker[which == k].mean(0)) for k in np.nonzero(zone >= 0)[0]]
+
+
+def hue(path):
+    """What of each colour a line takes: how much darker it is in green, and that in red and in blue over it, longer ones counting for more."""
+    data = np.load(path)
+    with ProcessPoolExecutor(3) as pool:
+        rows = np.array([row for face in pool.map(coloured, zip(data["img"], data["mask"], data["lm"]), chunksize=8) for row in face])
+    print("%s: %d lines of %d faces" % (os.path.basename(path), len(rows), len(data["img"])))
+    for z, name in enumerate(ZONES):
+        of_zone = rows[rows[:, 0] == z]
+        if len(of_zone) >= 8:
+            red, green, blue = np.average(of_zone[:, 2:], axis=0, weights=of_zone[:, 1])
+            print("  %-16s %4d lines, %.3f darker (green); of the red %.2f of it, of the blue %.2f" % (name, len(of_zone), green, red / green, blue / green))
+
+
 def cropped(job):
     path, mask, points, female, years = job
     picture = cv2.imread(path)
@@ -219,7 +282,7 @@ def crops(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("crops", "count"))
+    parser.add_argument("what", choices=("crops", "count", "where", "hue"))
     parser.add_argument("files", nargs="+")
     parser.add_argument("--pictures")
     parser.add_argument("--rest", action="store_true")
@@ -228,7 +291,10 @@ def main():
         crops(args)
         return
     for path in args.files:
-        told(path, args.rest)
+        if args.what == "count":
+            told(path, args.rest)
+        else:
+            {"where": where, "hue": hue}[args.what](path)
 
 
 if __name__ == "__main__":

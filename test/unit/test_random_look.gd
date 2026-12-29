@@ -125,7 +125,7 @@ func test_eyebrows_go_by_sex_and_age() -> void:
 		for a: CharacterAppearance in of:
 			sum += a.brow_thickness
 		return sum / of.size()
-	assert_almost_eq(thick.call(_people()), 0.5, 0.04, "as thick as usual, taken together")
+	assert_almost_eq(thick.call(_people()), 0.57, 0.05, "a little thicker than the middle of the slider, taken together")
 	var oldest: Array = men.filter(func(a: CharacterAppearance) -> bool: return a.years() > 62.0)
 	assert_lt(thick.call(oldest), thick.call(young) - 0.06, "an old man's are thinner")
 	for a in _people():

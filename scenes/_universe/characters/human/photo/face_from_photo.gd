@@ -178,7 +178,9 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 	out["traits"]["look"] = (out["traits"]["look"] as Dictionary).duplicate()
 	out["traits"]["look"]["tied"] = PhotoLook.tied(out["traits"]["look"], base.is_female(), float(out["traits"]["hat"]),
 			PhotoHair.amount_of(front))
-	var beard: Dictionary = {"slot": 0, "cut": null} if base.is_female() else _beard_of(out["traits"])
+	var beard: Dictionary = {"slot": 0, "cut": null, "days": false}
+	if not base.is_female():
+		beard = _beard_of(out["traits"], _darkest_beard(photos[0], front["points"]))
 	beard["over"] = PhotoAppearance.beard_over_skin(photos[0], front["points"], _zones_of(beard["cut"]))
 	out["beard"] = beard
 	if not profile_read.is_empty() and (profile_read["problems"] as Array).is_empty():
@@ -257,7 +259,8 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		if cuts["rival"] != null:
 			out["rival"] = cuts["rival"]
 	look.canonicalise()
-	look.skin_seed = PhotoSeed.of(look.seed_of_shape(), float((face.get("expression", {}) as Dictionary).get(FaceFit.SMILE, 0.0)),
+	# (From what was read of them, not from what is made: its brows are put right by pictures of it, no two of which are quite the same.)
+	look.skin_seed = PhotoSeed.of(base.seed_of_shape(), float((face.get("expression", {}) as Dictionary).get(FaceFit.SMILE, 0.0)),
 			float(seen["uneven"]), lines["lines"], lines["cleft"])
 	out["look"] = look
 	return out
@@ -272,18 +275,39 @@ static func wear_colours(look: CharacterAppearance, seen: Dictionary, lighter: f
 		look.set(key, told[key])
 	PhotoLook.lighten_hair(look, lighter)
 	if not look.is_female():
-		look.beard_grey = PhotoLook.beard_grey(float(traits["years"]), seen["beard"]["over"])
+		var cut: BeardCut = seen["beard"]["cut"]
+		var shows: float = float(traits["beard"]) if cut != null and cut.is_stubble() else 1.0
+		look.beard_grey = PhotoLook.beard_grey(float(traits["years"]), seen["beard"]["over"], 0.0 if seen["beard"]["days"] else shows)
 
 
 ## The beard of a man's photo as its network reads it ([param traits]: PhotoTraits.read's), but a stubble only where it sees facial hair
 ## at all: what it learnt of beards on our own characters takes a shaven man's shadow for a stubble, what it learnt on photos does not
-## (STUBBLE_SHOWS).
-static func _beard_of(traits: Dictionary) -> Dictionary:
+## (STUBBLE_SHOWS). Hairs it tells where the photo hardly shows any ([param dark]: _darkest_beard's) are a stubble's ("days": it is such a
+## day's growth).
+static func _beard_of(traits: Dictionary, dark: float = -INF) -> Dictionary:
 	var out: Dictionary = PhotoLook.beard_of(traits["look"], traits)
+	out["days"] = false
+	if out["cut"] == null:
+		return out
+	var cut: BeardCut = out["cut"]
 	var shows: float = maxf(float(traits["moustache"]), maxf(float(traits["beard"]), float(traits["sideburns"])))
-	if out["cut"] != null and (out["cut"] as BeardCut).is_stubble() and shows < STUBBLE_SHOWS:
-		return {"slot": 0, "cut": null}
+	if cut.is_stubble() and shows < STUBBLE_SHOWS:
+		return {"slot": 0, "cut": null, "days": false}
+	if not cut.is_stubble() and PhotoLook.is_days_growth(cut, traits, dark):
+		cut.length = BeardCut.preset("stubble").length
+		cut.density = BeardCut.preset("stubble").density
+		out["slot"] = CharacterAppearance.slot_of("beard", "stubble")
+		out["days"] = true
 	return out
+
+
+## How dark the darker of a man's lip and chin is over his skin (PhotoAppearance.beard_over_skin); -INF where neither was read.
+static func _darkest_beard(photo: Image, points: PackedVector3Array) -> float:
+	var out: float = INF
+	for zone in 2:
+		var over: float = PhotoAppearance.beard_over_skin(photo, points, [zone == 0, zone == 1, false] as Array[bool]).x
+		out = minf(out, over if not is_nan(over) else INF)
+	return out if out < INF else -INF
 
 
 ## Where a beard is worn (null: nowhere): on the lip, on the chin, on the cheeks.
@@ -312,12 +336,8 @@ static func brows_of(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 ## PhotoBrows.misfits()') on the skin and with the hair of [param look]. On a dark skin the style alone, by the band's mass:
 ## the shades' tables are a fair face's, on which a brow as shallow as a black one on a dark skin is a light one.
 static func _brows_for(look: CharacterAppearance, measures: Dictionary, off := PackedFloat32Array()) -> Dictionary:
-	var brows: Dictionary
-	if look.skin_tone >= PhotoAppearance.DARK_SKIN_TONE:
-		brows = {"style": PhotoBrows.style_for(measures, look.is_female(), off), "shade": 0, "density": 1.0,
-				"thickness": PhotoBrows.thickness_for(measures, look.is_female())}
-	else:
-		brows = PhotoBrows.look_for(measures, look.is_female(), look.hair_eumelanin, off)
+	var told: Dictionary = measures.merged({"depth": -1.0}, true) if look.skin_tone >= PhotoAppearance.DARK_SKIN_TONE else measures
+	var brows: Dictionary = PhotoBrows.look_for(told, look.is_female(), look.hair_eumelanin, off)
 	return PhotoBrows.greyed(brows, look) if int(brows["style"]) >= 0 else PhotoBrows.USUAL.duplicate()
 
 

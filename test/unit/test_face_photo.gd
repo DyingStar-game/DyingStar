@@ -688,8 +688,7 @@ func test_a_lipstick_is_read_by_its_colour_and_its_odds() -> void:
 	for tone: Vector4 in PhotoAppearance.LIPS_BARE:
 		var bare := Vector3(tone.y, tone.z, tone.w)
 		assert_eq(PhotoAppearance.lip_colour_of(bare, 0.3, tone.x), 0, "the photos' usual bare lips are bare at tone %.2f" % tone.x)
-		var dark: float = inverse_lerp(PhotoAppearance.LIPS_TONES.x, PhotoAppearance.LIPS_TONES.y, tone.x)
-		var worn: Vector3 = PhotoAppearance.LIPS_DRAWN[red] + PhotoAppearance.LIPS_ON_DARK * dark + PhotoAppearance.LIPS_GLOSS
+		var worn: Vector3 = PhotoAppearance.lips_drawn(red, tone.x) + PhotoAppearance.LIPS_GLOSS
 		assert_eq(PhotoAppearance.lip_colour_of(worn, 0.95, tone.x), red, "and a red lipstick is red")
 	# Was (2026-12-27): the odds of a lipstick shared out among fifteen, one painted woman in four had bare lips.
 	var usual := Vector3(PhotoAppearance.LIPS_BARE[0].y, PhotoAppearance.LIPS_BARE[0].z, PhotoAppearance.LIPS_BARE[0].w)
@@ -698,8 +697,12 @@ func test_a_lipstick_is_read_by_its_colour_and_its_odds() -> void:
 	assert_eq(PhotoAppearance.lip_colour_of(seen_plum, 0.1, 0.4), 0, "lips seen bare stay so in a lamp's light")
 	assert_has([plum, wine], PhotoAppearance.lip_colour_of(seen_plum, 0.95, 0.2),
 			"and where one is seen they wear plum, or wine, worn more often")
-	var between: Vector3 = Vector3(-30.0, 16.0, -11.0) + PhotoAppearance.LIPS_GLOSS + PhotoAppearance.LIPS_ON_DARK * 0.43
+	var brown: Vector3 = PhotoAppearance.lips_drawn(wine, 0.48) - PhotoAppearance.lips_drawn(wine, 0.2)
+	var between: Vector3 = Vector3(-28.7, 16.0, -11.0) + PhotoAppearance.LIPS_GLOSS + brown
 	assert_ne(PhotoAppearance.lip_colour_of(between, 0.95, 0.48), wine, "and lips that may be four colours, never the furthest of them")
+	# Was (2026-12-29): a brown woman in mauve wore wine, the tables having lips lighter on such a skin than they show.
+	var mauve: int = CharacterAppearance.LIP_NAMES.find("mauve") + 1
+	assert_eq(PhotoAppearance.lip_colour_of(Vector3(-24.5, 14.0, -15.1), 0.89, 0.47), mauve, "a mauve on a brown skin")
 	# Was (2026-12-27): dark reds and corals came out the usual rose, whose every share counted.
 	for named: String in ["deep_red", "coral", "nude"]:
 		var colour: int = CharacterAppearance.LIP_NAMES.find(named) + 1

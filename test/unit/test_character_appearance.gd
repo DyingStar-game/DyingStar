@@ -244,7 +244,7 @@ func test_lips_and_brows_wear_colours_of_their_own() -> void:
 	assert_eq(a.lip_colour, 0, "a random look's lips are bare")
 	assert_eq(a.brow_shade, 0, "and its brows of its hair's colour")
 	assert_eq(a.lip_tint().a, 0.0, "bare lips wear nothing")
-	assert_eq(a.brow_colour(), a.hair_colour())
+	assert_almost_eq(a.brow_colour().srgb_to_linear().get_luminance(), a.hair_colour().srgb_to_linear().get_luminance(), 0.01, "as light")
 	var b: CharacterAppearance = a.duplicate_appearance()
 	b.lip_colour = 8
 	b.brow_shade = CharacterAppearance.BROW_SHADES
@@ -260,6 +260,16 @@ func test_lips_and_brows_wear_colours_of_their_own() -> void:
 	assert_between(b.lip_tint().srgb_to_linear().r / CharacterAppearance.LIP_TINTS[7].srgb_to_linear().r,
 			CharacterAppearance.LIP_ON_DARK - 0.02, CharacterAppearance.LIP_ON_DARK + 0.02, "the same colour is darker on dark lips")
 	assert_lt(b.brow_colour().get_luminance(), 0.5 * a.brow_colour().get_luminance(), "a blond head's black brows are dark")
+	# Was (2026-12-28): a fair head's gold on its brows, which looked like straw stuck on the skin.
+	a.hair_eumelanin = 0.2
+	a.hair_pheomelanin = 0.0
+	a.hair_grey = 0.0
+	a.brow_grey = 0.0
+	var head: Color = a.hair_colour().srgb_to_linear()
+	var brow: Color = a.brow_colour().srgb_to_linear()
+	assert_almost_eq(brow.get_luminance(), head.get_luminance(), 0.002)
+	assert_gt(brow.b / brow.g, 1.2 * head.b / head.g, "less golden")
+	assert_gt(brow.r / brow.g, head.r / head.g, "and no greener")
 	b.lip_colour = 99
 	b.brow_shade = 99
 	b.canonicalise()
@@ -282,8 +292,8 @@ func test_hair_beard_and_brows_each_have_their_own_grey() -> void:
 	assert_almost_eq(back.brow_grey, 3.0 / CharacterAppearance.BROW_GREYS, 1e-6)
 	assert_eq(back.eye_under, 2, "the line under the eyes shares the brows' byte")
 	assert_gt(back.beard_colour().get_luminance(), back.hair_colour().get_luminance(), "a beard whiter than the hair")
-	assert_almost_eq(back.brow_colour(0.0).get_luminance(), CharacterAppearance.pigment_colour(back.hair_eumelanin, back.hair_pheomelanin,
-			0.0).get_luminance(), 1e-6, "the pigment of brows is told without their white hairs")
+	assert_almost_eq(back.brow_colour(0.0).srgb_to_linear().get_luminance(), CharacterAppearance.pigment_colour(back.hair_eumelanin,
+			back.hair_pheomelanin, 0.0).srgb_to_linear().get_luminance(), 1e-5, "the pigment of brows is told without their white hairs")
 	assert_gt(back.brow_colour().get_luminance(), back.brow_colour(0.0).get_luminance(), "which make them lighter")
 
 

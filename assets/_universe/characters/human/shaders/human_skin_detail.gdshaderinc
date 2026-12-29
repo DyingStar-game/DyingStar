@@ -126,11 +126,6 @@ uniform vec3 corner_flesh_tint = vec3(0.50, 0.53, 0.55);
 uniform vec3 corner_white = vec3(0.225, 0.176, 0.155);
 const vec2 CORNER_FLESH_AT = vec2(0.4123, 0.4022);
 const vec4 CORNER_BETWEEN = vec4(0.3655, 0.3675, 0.3775, 0.3800);
-// What people's bare lips are over the painted skins', at four skin tones: redder (ln of red over green), more golden (green over blue),
-// lighter (ln). Over the cheeks beside them (FFHQ, 891 adults of seven origins), fair people's were 0.2 too red, a boy's
-// looked made up, and South Asian people's 0.25 not red enough and a third too light.
-const vec4 LIP_TONES = vec4(0.12, 0.32, 0.65, 0.85);
-const vec3 LIP_OWN[4] = { vec3(-0.17, 0.07, 0.0), vec3(0.0, 0.0, 0.0), vec3(0.28, 0.0, -0.16), vec3(0.12, 0.0, 0.0) };
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
@@ -386,9 +381,6 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 	lips = clamp(1.0 - region.a * 2.0, 0.0, 1.0);
 	albedo *= mix(vec3(1.0), PORES_TINT, skin_details_pores(lips));
 	if (lips > 0.0) {
-		vec3 tone = clamp((vec3(melanin) - LIP_TONES.xyz) / (LIP_TONES.yzw - LIP_TONES.xyz), 0.0, 1.0);
-		vec3 own_lips = mix(mix(mix(LIP_OWN[0], LIP_OWN[1], tone.x), LIP_OWN[2], tone.y), LIP_OWN[3], tone.z);
-		albedo *= exp(lips * (own_lips.x * vec3(0.73, -0.27, -0.27) - own_lips.y * vec3(0.0, 0.0, 1.0) + own_lips.z));
 		// A colour worn over them, whoever wears it.
 		albedo = mix(albedo, lip_paint.rgb, lips * lip_paint.a);
 		// Their lines, a little darker in the hollow of each.

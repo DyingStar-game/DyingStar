@@ -98,11 +98,11 @@ const DARKER_BROWS_CHANCE: float = 0.4
 const DARKER_BROWS_BY: int = 4
 ## At BROWS_AT years, a woman's and a man's eyebrows: how many of their style's hairs they have (CharacterAppearance.brow_density; past 1,
 ## all of them more often), how thick they are (brow_thickness); how far people differ in each, and how far the two go together. Set on
-## 480 random people drawn and read as FFHQ's neutral front photos are (PhotoBrows, 6 132 whose sex and age are sure; 2026-12-27): the
-## median brow weighs what theirs does to within a tenth up to thirty, a quarter past it.
+## 480 random people drawn and read as FFHQ's neutral front photos are (PhotoBrows, 6 523 whose sex and origin are sure; 2026-12-29): the
+## median brow weighs what theirs does to within a tenth up to forty-five, a fifth past it (a woman's middle, a quarter more).
 const BROWS_AT := Vector4(24.0, 38.0, 52.0, 66.0)
-const BROWS_WOMAN: Array[Vector4] = [Vector4(0.95, 0.76, 0.66, 0.64), Vector4(0.53, 0.48, 0.53, 0.55)]
-const BROWS_MAN: Array[Vector4] = [Vector4(1.1, 0.95, 0.8, 0.5), Vector4(0.54, 0.5, 0.52, 0.32)]
+const BROWS_WOMAN: Array[Vector4] = [Vector4(1.1, 0.76, 0.7, 0.62), Vector4(0.55, 0.53, 0.55, 0.57)]
+const BROWS_MAN: Array[Vector4] = [Vector4(1.15, 1.05, 0.8, 0.64), Vector4(0.65, 0.65, 0.6, 0.42)]
 const BROWS_SPREAD := Vector2(0.2, 0.22)
 const BROWS_TOGETHER: float = 0.31
 const BROWS_LEAST: float = 0.2
