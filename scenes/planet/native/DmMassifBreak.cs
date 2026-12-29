@@ -134,6 +134,7 @@ internal sealed partial class DmMassifShape
     /// <summary>The relief before it breaks, in the heart of the massif (mask 1), at one fixed grid.</summary>
     private double Unbroken(double px, double py, double pz)
     {
+        if (_earth) return EarthUnbroken(px, py, pz);
         double h = Base(px, py, pz, 16.0, 1.0, out _, out _, out _);
         return h > 120.0 ? h + Buttresses(px, py, pz, h, 1.0, 16.0, out _) : h;
     }
