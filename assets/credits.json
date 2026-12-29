@@ -4352,6 +4352,15 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "patches.png",
+			"path": "res://assets/planets/tarsis_4/weather/patches.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "path_asphalt.tres",
 			"path": "res://assets/_universe/environment/terrain/path_asphalt.tres",
 			"author": "ddurieux",
@@ -4852,6 +4861,15 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "season.png",
+			"path": "res://assets/planets/tarsis_4/weather/season.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
