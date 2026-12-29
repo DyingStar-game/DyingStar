@@ -68,11 +68,16 @@ const THUMB_PAD := Vector3(-0.80, 0.20, 0.57)
 const HEAD_SMOOTH_S := 0.15
 
 ## The arms keep the captured angles: the rig's are a quarter shorter than the person's (48 cm from shoulder to
-## wrist, 62 filmed), and reaching for where the hands were filmed locked its elbows straight. Only where the hands'
-## place matters do they go there: the more, the nearer the two wrists are to each other (m: fully under x, not at
-## all over y; a clap, a box carried), or a palm is to the body (m from the skin; hands on the hips, the thighs).
+## wrist, 62 filmed), and reaching for where the hands were filmed locked its elbows straight. Only a palm on the body
+## goes where it was filmed (m from the skin: fully under x, not at all over y; hands on the hips, the thighs), and two
+## hands near each other keep what lies between them (m between the wrists; a clap, a box carried: see _meet).
 const HANDS_TOGETHER_M := Vector2(0.45, 0.65)
 const HAND_ON_BODY_M := Vector2(0.02, 0.08)
+## What gives, and by how much, for two hands to keep what lies between them on arms too short: both move together (m),
+## the line from one to the other turns (deg), the elbows bend otherwise than filmed (deg).
+const MEET_SHIFT_M := 0.05
+const MEET_TILT_DEG := 3.0
+const MEET_BEND_DEG := 4.0
 ## A hand on the body is followed there only as far as the arm goes: fully under x, not at all over y (share of the
 ## arm's length). An arm hanging along the thigh is past it.
 const ON_BODY_REACH := Vector2(0.92, 1.08)
@@ -850,35 +855,79 @@ static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed:
 		return [Vector3.ZERO, Vector3.ZERO]
 	var mid_rig: Vector3 = ((origins[left_leg] as Vector3) + (origins[right_leg] as Vector3)) * 0.5
 	var mid_capture: Vector3 = (p[L_HIP] + p[R_HIP]) * 0.5
-	var together: float = 1.0 - smoothstep(HANDS_TOGETHER_M.x, HANDS_TOGETHER_M.y, p[L_WRIST].distance_to(p[R_WRIST]))
+	var shoulders: Array[Vector3] = []
+	var bones: Array[Vector2] = []  # upper arm, forearm: lengths
 	var copied: Array[Vector3] = []  # where the copied angles put the wrists
 	var filmed: Array[Vector3] = []  # where they were filmed, from the middle of the hips, scaled like the legs
-	var goals: Array[Vector3] = []
-	var weights: Array[float] = []
+	var alone: Array[Vector3] = []  # where each goes, whatever the other does
 	for side in 2:
 		var upper: int = skeleton.find_bone(StringName(SIDES[side] + "UpperArm"))
 		var lower: int = skeleton.find_bone(StringName(SIDES[side] + "LowerArm"))
 		var hand: int = skeleton.find_bone(StringName(SIDES[side] + "Hand"))
 		if upper == -1 or lower == -1 or hand == -1:
 			return [Vector3.ZERO, Vector3.ZERO]
+		shoulders.append(origins[upper])
 		copied.append(origins[hand])
 		filmed.append(mid_rig + (p[L_WRIST + side] - mid_capture) * scale)
-		var length: float = skeleton.get_bone_rest(lower).origin.length() + skeleton.get_bone_rest(hand).origin.length()
-		var way: Vector3 = filmed[side] - (origins[upper] as Vector3)
+		bones.append(Vector2(skeleton.get_bone_rest(lower).origin.length(), skeleton.get_bone_rest(hand).origin.length()))
+		var length: float = bones[side].x + bones[side].y
+		var way: Vector3 = filmed[side] - shoulders[side]
 		(arm_ratios[side] as Array).append(way.length() / maxf(p[L_WRIST + side].distance_to(p[L_SHOULDER + side]) * scale, 0.01))
-		goals.append((origins[upper] as Vector3) + way.normalized() * soft_reach(way.length(), length))
 		var on_body: float = 1.0 - smoothstep(HAND_ON_BODY_M.x, HAND_ON_BODY_M.y, _gap_to_body(p, side))
 		on_body *= 1.0 - smoothstep(ON_BODY_REACH.x, ON_BODY_REACH.y, way.length() / length)
-		weights.append(maxf(together, on_body))
+		alone.append(copied[side].lerp(shoulders[side] + way.normalized() * soft_reach(way.length(), length), on_body))
 	if as_filmed:
 		return [filmed[0] - copied[0], filmed[1] - copied[1]]
-	# What the two hands hold or how they meet is in the way from one to the other: arms too short to reach bring
-	# both nearer the body, not apart.
-	var middle: Vector3 = (goals[0] + goals[1]) * 0.5
-	var half: Vector3 = (filmed[0] - filmed[1]) * 0.5
-	goals[0] = goals[0].lerp(middle + half, together)
-	goals[1] = goals[1].lerp(middle - half, together)
-	return [(goals[0] - copied[0]) * weights[0], (goals[1] - copied[1]) * weights[1]]
+	var together: float = 1.0 - smoothstep(HANDS_TOGETHER_M.x, HANDS_TOGETHER_M.y, p[L_WRIST].distance_to(p[R_WRIST]))
+	if together > 0.0:
+		var met: Array[Vector3] = _meet(alone, shoulders, bones, filmed[0] - filmed[1])
+		for side in 2:
+			alone[side] = alone[side].lerp(met[side], together)
+	return [alone[0] - copied[0], alone[1] - copied[1]]
+
+
+## The two wrists brought `between` apart (left minus right, as filmed) from where each arm would put its own (`alone`).
+## The distance is kept exactly. How the hands lie to each other nearly so: with that line exactly as filmed, a nearly
+## straight arm locks (a centimetre is all it has left) while the other folds. So the least of three evils, weighed by
+## MEET_SHIFT_M, MEET_TILT_DEG and MEET_BEND_DEG: a clap keeps its palms face to face (bent elbows hardly notice), a box
+## picked up from the floor tilts by a few degrees and the elbows stay as filmed.
+static func _meet(alone: Array[Vector3], shoulders: Array[Vector3], bones: Array[Vector2], between: Vector3) -> Array[Vector3]:
+	var apart: float = between.length()
+	if apart < 1e-3:
+		return alone
+	var line: Vector3 = between / apart
+	var middle: Vector3 = (alone[0] + alone[1]) * 0.5
+	var shift: float = MEET_SHIFT_M * MEET_SHIFT_M
+	var tilt: float = pow(apart * 0.5 * deg_to_rad(MEET_TILT_DEG), 2.0)
+	var reach: Array[float] = []  # shoulder to wrist with the elbow bent as filmed
+	var give: Array[float] = []  # what MEET_BEND_DEG more or less changes to it, squared
+	for side in 2:
+		var length: float = alone[side].distance_to(shoulders[side])
+		var both: float = bones[side].x * bones[side].y
+		var bend: float = acos(clampf((length * length - bones[side].length_squared()) / (2.0 * both), -1.0, 1.0))
+		reach.append(length)
+		give.append(pow(both * sin(maxf(bend, deg_to_rad(12.0))) / maxf(length, 0.01) * deg_to_rad(MEET_BEND_DEG), 2.0))
+	# Least squares (shift, tilt and the two bends, each over its own measure), the arms' directions brought up to date.
+	var centre: Vector3 = middle
+	var half: Vector3 = between * 0.5
+	for step in 4:
+		var left: Vector3 = centre + half - shoulders[0]
+		var right: Vector3 = centre - half - shoulders[1]
+		var u: Vector3 = left.normalized()
+		var v: Vector3 = right.normalized()
+		var tilt_u: Vector3 = u.slide(line) * tilt
+		var tilt_v: Vector3 = v.slide(line) * tilt
+		var a: float = shift + tilt_u.dot(u) + give[0]
+		var b: float = shift + tilt_v.dot(v) + give[1]
+		var c: float = shift * u.dot(v) - tilt_u.dot(v)
+		var off_u: float = left.length() - reach[0] - u.dot(centre - middle + half - between * 0.5)
+		var off_v: float = right.length() - reach[1] - v.dot(centre - middle - half + between * 0.5)
+		var pull_u: float = (off_u * b - off_v * c) / (a * b - c * c)
+		var pull_v: float = (off_v * a - off_u * c) / (a * b - c * c)
+		centre = middle - (u * pull_u + v * pull_v) * shift
+		half = between * 0.5 - (tilt_u * pull_u - tilt_v * pull_v)
+	half = half.normalized() * apart * 0.5
+	return [centre + half, centre - half]
 
 
 ## How far an arm of `length` goes towards something at `distance`: all the way up to REACH_SOFT of its length,

@@ -218,4 +218,5 @@ godot --path . res://test/animation/flowhmr_preview.tscn -- \
   `selftest_hands.py` (ten seconds): made-up hands clap in front of four cameras that are as wrong as real ones.
 - The conversion (`test/animation/keypoints_motion.gd`) copies the angles: every phalanx, the palm and the elbow are
   turned as filmed. The hands' place only counts where it means something: two hands near each other keep their
-  distance (a clap, a box), a hand on the body stays on it. A hand no camera saw well enough is left at rest.
+  distance (a clap, a box) and, within a few degrees, the way they lie to each other, a hand on the body stays on it.
+  A hand no camera saw well enough is left at rest.

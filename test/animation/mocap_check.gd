@@ -59,6 +59,8 @@ func _measure(capture: RefCounted, result: RefCounted, player: AnimationPlayer, 
 		_skeleton.force_update_all_bone_transforms()
 		var palms: Array[Vector3] = []
 		var filmed_palms: Array[Vector3] = []
+		var wrists: Array[Vector3] = []
+		var filmed_wrists: Array[Vector3] = []
 		var line: String = ""
 		for side in 2:
 			var name: String = KeypointsMotion.SIDES[side]
@@ -89,11 +91,19 @@ func _measure(capture: RefCounted, result: RefCounted, player: AnimationPlayer, 
 					_add(tracks, "%s %s" % [name, kind], (rig[a + 1] - rig[a]).normalized(), "%d %d" % [finger, segment])
 			palms.append((rig[2] + rig[11]) * 0.5)
 			filmed_palms.append((filmed[2] + filmed[11]) * 0.5)
+			wrists.append(rig[2])
+			filmed_wrists.append(filmed[2])
 			line += " | %s wrist off %4.1f cm, elbow %3.0f (filmed %3.0f), palm off %3.0f deg" % [name.to_lower(),
 					rig[2].distance_to(filmed[2]) * 100.0, bend, filmed_bend, rad_to_deg(normal.angle_to(filmed_normal))]
+		var between: Vector3 = filmed_wrists[0] - filmed_wrists[1]
+		var turned: float = rad_to_deg((wrists[0] - wrists[1]).angle_to(between))
+		if between.length() < KeypointsMotion.HANDS_TOGETHER_M.x:
+			_add(gaps, "hands together: distance between them off by (cm)",
+					absf(wrists[0].distance_to(wrists[1]) - between.length()) * 100.0)
+			_add(gaps, "hands together: line between them turned by (deg)", turned)
 		if frame >= int(options.get("--from", "1")) and frame <= int(options.get("--to", "0")):
-			print("CHECK %4d | palms apart %5.1f cm (filmed %5.1f)%s" % [frame, palms[0].distance_to(palms[1]) * 100.0,
-					filmed_palms[0].distance_to(filmed_palms[1]) * 100.0, line])
+			print("CHECK %4d | palms apart %5.1f cm (filmed %5.1f), turned %2.0f deg%s" % [frame, palms[0].distance_to(palms[1]) * 100.0,
+					filmed_palms[0].distance_to(filmed_palms[1]) * 100.0, turned, line])
 	for what in gaps:
 		var values: Array = gaps[what]
 		values.sort()

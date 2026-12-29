@@ -218,8 +218,9 @@ func test_longer_filmed_arms_keep_their_elbows() -> void:
 		assert_lt(off, 1.0, "%s keeps the filmed angle (off by %.2f deg)" % [bone_name, off])
 
 
-## A capture of two hands held palm to palm in front of the chest, `gap` apart, by arms `ratio` times the rig's.
-func _hands_together(gap: float, ratio: float) -> RefCounted:
+## A capture of two hands held palm to palm, `gap` apart, by arms `ratio` times the rig's: `at` (up, forward) from the
+## shoulders' middle, in front of the chest unless said, the line between them turned by `turned_deg` from the shoulders'.
+func _hands_together(gap: float, ratio: float, at: Vector2 = Vector2(-0.12, 0.32), turned_deg: float = 0.0) -> RefCounted:
 	var capture = _capture(_pose({}), 2)
 	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
 	var rest: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
@@ -230,7 +231,8 @@ func _hands_together(gap: float, ratio: float) -> RefCounted:
 		var shoulder: Vector3 = rest[KeypointsMotion.L_SHOULDER + side]
 		var l1: float = rest[KeypointsMotion.L_ELBOW + side].distance_to(shoulder) * ratio
 		var l2: float = rest[KeypointsMotion.L_WRIST + side].distance_to(rest[KeypointsMotion.L_ELBOW + side]) * ratio
-		var wrist: Vector3 = shoulders + axes.z * 0.32 - axes.y * 0.12 + outwards * gap * 0.5
+		var wrist: Vector3 = shoulders + axes.z * at.y + axes.y * at.x
+		wrist += (outwards * gap * 0.5).rotated(axes.y.normalized(), deg_to_rad(turned_deg))
 		var way: Vector3 = wrist - shoulder
 		var along: float = (l1 * l1 - l2 * l2 + way.length_squared()) / (2.0 * way.length())
 		var aside: Vector3 = (-axes.y + outwards * 0.4).slide(way.normalized()).normalized()
@@ -259,7 +261,10 @@ func test_hands_that_meet_keep_their_distance_and_their_palms() -> void:
 		var result = _convert_capture(capture)
 		var origins: Dictionary = _animated_origins(result)
 		var kept: float = (origins[left] as Vector3).distance_to(origins[right])
-		assert_almost_eq(kept, gap * result.height_scale, 0.004, "%.0f cm between the wrists" % (gap * 100.0))
+		assert_almost_eq(kept, gap * result.height_scale, 0.002, "%.0f cm between the wrists" % (gap * 100.0))
+		var between: Vector3 = result.capture_to_rig * (capture.points[KeypointsMotion.L_WRIST] - capture.points[KeypointsMotion.R_WRIST])
+		var turned: float = rad_to_deg(((origins[left] as Vector3) - (origins[right] as Vector3)).angle_to(between))
+		assert_lt(turned, 1.0, "the hands face each other as filmed, %.0f cm apart" % (gap * 100.0))
 		var animated: Dictionary = _animated_globals(result.animation)
 		var rest_points: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
 		for side in 2:
@@ -272,6 +277,31 @@ func test_hands_that_meet_keep_their_distance_and_their_palms() -> void:
 				var off: float = rad_to_deg(filmed.angle_to(turn * (rest_points[hand + k] - rest_points[hand])))
 				var name: String = KeypointsMotion.SIDES[side]
 				assert_lt(off, 1.5, "%s palm as filmed, %.0f cm apart (off by %.1f deg)" % [name, gap * 100.0, off])
+
+
+func test_a_box_low_in_front_keeps_both_elbows() -> void:
+	# Arms nearly straight and the trunk turned from what they hold, as when picking a box up from the floor: with the
+	# line between the hands exactly as filmed, one elbow locked and the other folded.
+	var capture = _hands_together(0.36, 1.3, Vector2(-0.49, 0.32), 15.0)
+	var result = _convert_capture(capture)
+	var origins: Dictionary = _animated_origins(result)
+	var wrists: Array[Vector3] = []
+	for side in 2:
+		var name: String = KeypointsMotion.SIDES[side]
+		var joints: Array[Vector3] = []
+		for bone in ["UpperArm", "LowerArm", "Hand"]:
+			joints.append(origins[_skeleton.find_bone(StringName(name + bone))])
+		wrists.append(joints[2])
+		var filmed: Array[Vector3] = []
+		for k in [KeypointsMotion.L_SHOULDER, KeypointsMotion.L_ELBOW, KeypointsMotion.L_WRIST]:
+			filmed.append(capture.points[k + side])
+		var bend: float = rad_to_deg((joints[1] - joints[0]).angle_to(joints[2] - joints[1]))
+		var filmed_bend: float = rad_to_deg((filmed[1] - filmed[0]).angle_to(filmed[2] - filmed[1]))
+		assert_between(filmed_bend, 15.0, 60.0, "the %s arm of this capture is nearly straight" % name)
+		assert_almost_eq(bend, filmed_bend, 4.0, "%s elbow bent as filmed" % name)
+	var between: Vector3 = result.capture_to_rig * (capture.points[KeypointsMotion.L_WRIST] - capture.points[KeypointsMotion.R_WRIST])
+	assert_almost_eq(wrists[0].distance_to(wrists[1]), between.length() * result.height_scale, 0.002, "the box keeps its width")
+	assert_lt(rad_to_deg((wrists[0] - wrists[1]).angle_to(between)), 6.0, "the box hardly tilts")
 
 
 func test_the_person_s_arms_put_the_hands_where_they_were_filmed() -> void:
