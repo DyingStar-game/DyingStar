@@ -352,7 +352,7 @@ public partial class NovaLayNative : RefCounted
             return up;
         Vector3 t1 = up.Cross(Math.Abs(up.Y) < 0.9 ? Vector3.Up : Vector3.Right).Normalized();
         double turn = uTurn * Math.Tau;
-        return (up + (t1 * Math.Cos(turn) + up.Cross(t1) * Math.Sin(turn)) * (spill * Math.Sqrt(uFar))).Normalized();
+        return (up + (t1 * CanyonMath.Cos(turn) + up.Cross(t1) * CanyonMath.Sin(turn)) * (spill * Math.Sqrt(uFar))).Normalized();
     }
 
     /// <summary>NovaScatter.footprint_fit: false when a sample has no answer.</summary>
@@ -377,8 +377,8 @@ public partial class NovaLayNative : RefCounted
             for (int k = 0; k < count; k++, n++)
             {
                 double turn = Math.Tau * ((double)k + 0.5 * (double)ring) / (double)count;
-                xs[n] = rho * Math.Cos(turn);
-                ys[n] = rho * Math.Sin(turn);
+                xs[n] = rho * CanyonMath.Cos(turn);
+                ys[n] = rho * CanyonMath.Sin(turn);
                 hs[n] = _groundAt.Call((up + (east * xs[n] + north * ys[n]) / _radius).Normalized()).AsDouble();
                 if (double.IsNaN(hs[n]))
                     return false;
@@ -443,6 +443,6 @@ public partial class NovaLayNative : RefCounted
             phi = kp * Math.PI / (4.0 * ns);
         }
         double st = Math.Sqrt(Math.Max(1.0 - z * z, 0.0));
-        return new Vector3(st * Math.Cos(phi), z, -st * Math.Sin(phi));
+        return new Vector3(st * CanyonMath.Cos(phi), z, -st * CanyonMath.Sin(phi));
     }
 }

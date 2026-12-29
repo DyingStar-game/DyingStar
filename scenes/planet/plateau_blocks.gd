@@ -1,5 +1,5 @@
 @tool
-extends Node3D
+extends "res://scenes/planet/hung_rock.gd"
 ## The great blocks standing on one terrain chunk of a corundum plateau (PlateauBlocksNative), hung on the chunk's node:
 ## all of them in one light mesh, and near the viewer each on its own, finer as he comes. The terrain itself is left as it
 ## is: the blocks stand on it, off the canals, the roads, the towns and the levelled ground.
@@ -14,10 +14,6 @@ const LEVELS := [[130.0, 0], [480.0, 1], [1300.0, 2]]
 const HOLD := 1.12
 ## The chunk's own light mesh, by the chunk's nside against the finest's: level and rays of an outline.
 const FAR := [[3, 128], [4, 56]]
-const CHECK_S := 0.2
-const PARAMETERS := [&"chunk_origin_mod", &"chunk_center_local", &"chunk_pitch_m"]
-## The one that changes once the chunk is there: where the star is.
-const STAR := &"star_dir_world"
 ## Rays of an outline asked to the clearance (roads, pads, villages), and how often along each (m).
 const CLEAR_RAYS := 24
 const CLEAR_STEP_M := 12.0
@@ -35,7 +31,6 @@ const STAND_SHARE := 0.5
 ## At the fastest (s), for a chunk that comes late.
 const RISE_S := 2.5
 
-const ChunkWork := preload("res://scenes/planet/chunk_work.gd")
 const CanalWalls := preload("res://scenes/planet/canal_walls.gd")
 const MassifCrystals := preload("res://scenes/planet/volcano/massif_crystals.gd")
 
@@ -43,7 +38,6 @@ static var _script: Script
 static var _tried := false
 static var _mutex := Mutex.new()
 
-var _chunk: MeshInstance3D
 var _native: RefCounted
 var _slot := 0
 var _far_level := 3
@@ -58,8 +52,6 @@ var _far_dirty := false
 var _box := AABB()
 var _widest := 0.0
 var _idle := true
-var _star: Variant
-var _wait := 0.0
 ## How far down the blocks are, 1 flat in the ground, 0 standing, before it is eased (eased).
 var _down := 0.0
 var _want_down := 0.0
@@ -294,11 +286,6 @@ static func _clear(n: RefCounted, i: int, clearance: NovaClearance, centre: Vect
 	return whole or n.Limit(i, shares)
 
 
-## [member _down] as it is drawn: without a jerk at either end.
-static func eased(down: float) -> float:
-	return down * down * (3.0 - 2.0 * down)
-
-
 func _process(delta: float) -> void:
 	if _left:
 		_down = move_toward(_down, 1.0, delta / RISE_S)
@@ -380,52 +367,10 @@ static func _mesh_of(n: RefCounted, of: PackedInt32Array, level: int, slot: int)
 	var count := (a[0] as PackedVector3Array).size()
 	if count == 0 or (a[2] as PackedInt32Array).is_empty():
 		return null
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = a[0]
-	arrays[Mesh.ARRAY_NORMAL] = a[1]
-	arrays[Mesh.ARRAY_INDEX] = a[2]
-	arrays[Mesh.ARRAY_COLOR] = a[4]
-	arrays[Mesh.ARRAY_TEX_UV] = a[5]
-	arrays[Mesh.ARRAY_CUSTOM0] = a[3]
-	arrays[Mesh.ARRAY_CUSTOM2] = a[6]
-	arrays[Mesh.ARRAY_CUSTOM3] = CanalWalls.native_script().new().Weights(count, slot)
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
-			(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-			| (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
-			| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT))
-	return mesh
+	return _mesh_from(a[0], a[1], a[2], a[4], a[5], a[3], a[6], CanalWalls.native_script().new().Weights(count, slot))
 
 
 func _shown(mesh: ArrayMesh, old: Variant) -> MeshInstance3D:
 	if old != null:
 		(old as Node).queue_free()
-	if mesh == null:
-		return null
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = _chunk.get_active_material(0)
-	mi.layers = _chunk.layers
-	_follow(mi)
-	mi.set_instance_shader_parameter("nova_palette", _chunk.get_instance_shader_parameter("nova_palette"))
-	mi.set_instance_shader_parameter(&"lod_morph", eased(_down))
-	add_child(mi)
-	return mi
-
-
-## What the chunk's shader is told per chunk.
-func _follow(mi: MeshInstance3D) -> void:
-	for p: StringName in PARAMETERS:
-		mi.set_instance_shader_parameter(p, _chunk.get_instance_shader_parameter(p))
-	mi.set_instance_shader_parameter(STAR, _chunk.get_instance_shader_parameter(STAR))
-
-
-## The star has moved since the last look: all of them are told.
-func _turn_to_star() -> void:
-	var star: Variant = _chunk.get_instance_shader_parameter(STAR)
-	if star == _star:
-		return
-	_star = star
-	for mi: MeshInstance3D in get_children():
-		mi.set_instance_shader_parameter(STAR, star)
+	return _hung(mesh, eased(_down)) if mesh != null else null

@@ -42,7 +42,7 @@ func _notification(what: int) -> void:
 
 
 ## The chunk's laying in C#, null where the GDScript lays it all: [param zones] made without a body (tests), or an assembly without
-## the class, or a ground whose cells beside a road are drawn finer than its grid ("fine", #720: only the GDScript reads them).
+## the class, or a ground some cells of which are drawn finer than its grid ("fine": only the GDScript reads them).
 ## [param fxy]: the chunk's place on its face (HEALPix.pix2face_xy).
 static func begin(zones: Dictionary, fxy: Dictionary, ground: RefCounted) -> RefCounted:
 	if not use or not zones.has("lay") or ground.get("fine") or _usable() == null:

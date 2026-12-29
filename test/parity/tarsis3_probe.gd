@@ -1,6 +1,6 @@
 extends Node
 ## The ground of tarsis_3 as the server collides with it against the ground the client draws, place by place, headless:
-## the terrain chunk under each place with its canal walls and its plateau's blocks, and the fine tiles of the massifs,
+## the terrain chunk under each place with its canal walls, its plateau's and its canyon's blocks, and the fine tiles of the massifs,
 ## volcanoes and shore cliffs around it (DmFineField). For each place:
 ##   [parity]  vertical rays over the chunk, physics minus drawing (m), and what only one of the two has;
 ##   [cost]    what the server's shape and the client's mesh cost (ms, alone on their thread);
@@ -15,6 +15,7 @@ extends Node
 const HeadlessPlanet := preload("res://tools/planettech/headless_planet.gd")
 const CanalWalls := preload("res://scenes/planet/canal_walls.gd")
 const PlateauBlocks := preload("res://scenes/planet/plateau_blocks.gd")
+const CanyonBlocks := preload("res://scenes/planet/canyon_blocks.gd")
 
 const PLANET := "tarsis_3"
 ## Rays a side of a chunk.
@@ -230,21 +231,26 @@ func _place(name: String, nside: int, ipix: int, hash_only: bool) -> void:
 	if hash_only:
 		return
 	ms_server = minf(ms_server, _time_shape(nside, ipix, res))
-	# The same without the blocks, then without the canals' relief either: what each adds.
-	var kept := [PlateauBlocks.native_script(), CanalWalls.native_script()]
+	# The same without a canyon's blocks, without the plateau's, then without the canals' relief either: what each adds.
+	var kept := [PlateauBlocks.native_script(), CanalWalls.native_script(), CanyonBlocks.native_script()]
+	CanyonBlocks._script = null
+	var ms_no_canyon := _time_shape(nside, ipix, res)
+	var bare_faces := PlanetChunk.generate_collision_shape_healpix(_server, nside, ipix, res).get_faces().size()
 	PlateauBlocks._script = null
 	var ms_no_blocks := _time_shape(nside, ipix, res)
 	CanalWalls._script = null
 	var ms_bare := _time_shape(nside, ipix, res)
 	PlateauBlocks._script = kept[0]
 	CanalWalls._script = kept[1]
+	CanyonBlocks._script = kept[2]
 	var spent := {}
 	_parts.clear()
 	var drawn := _drawn_chunk(nside, ipix, spent)
 	@warning_ignore("integer_division")
-	say(("[cost] %s chunk %d: server shape %.1f ms (ground %.1f, canal walls %.1f, blocks %.1f), %d faces | client mesh %.1f ms, "
-			+ "walls %.1f ms, %d blocks %.1f ms") % [name, ipix, ms_server, ms_bare, ms_no_blocks - ms_bare, ms_server - ms_no_blocks,
-			faces.size() / 3, spent.mesh, spent.walls, spent.count, spent.blocks])
+	say(("[cost] %s chunk %d: server shape %.1f ms (ground %.1f, canal walls %.1f, blocks %.1f, a canyon's %.1f), %d faces "
+			+ "(a canyon's blocks %d) | client mesh %.1f ms, walls %.1f ms, %d blocks %.1f ms") % [name, ipix, ms_server, ms_bare,
+			ms_no_blocks - ms_bare, ms_no_canyon - ms_no_blocks, ms_server - ms_no_canyon, faces.size() / 3,
+			(faces.size() - bare_faces) / 3, spent.mesh, spent.walls, spent.count, spent.blocks])
 	# A block or a wall of the next chunk hangs over this one: all of them together, on this one's ground.
 	var centre := _centre(nside, ipix)
 	var met := faces.duplicate()
@@ -298,6 +304,13 @@ func _drawn_chunk(nside: int, ipix: int, spent: Dictionary) -> PackedVector3Arra
 		spent.walls = (Time.get_ticks_usec() - t) / 1000.0
 		_parts.append([_from + out.size() / 3, "walls of %d" % ipix])
 		_add_native(out, a)
+	if mesh.has_meta(CanyonBlocks.META) and CanyonBlocks.native_script() != null:
+		var pack: PackedFloat32Array = mesh.get_meta(CanyonBlocks.META)
+		var standing := PackedInt32Array()
+		for g: Dictionary in CanyonBlocks._grouped(pack, NovaClearance.for_chunk(_client, nside, ipix), centre):
+			standing.append_array(g.of)
+		_parts.append([_from + out.size() / 3, "canyon blocks of %d" % ipix])
+		_add_native(out, CanyonBlocks.native_script().new().Mesh(pack, mesh.get_meta(CanyonBlocks.LOOK_META), standing, 0))
 	var work: RefCounted = PlateauBlocks.prepare(mesh, _client, nside, ipix, centre)
 	if work == null:
 		return out
