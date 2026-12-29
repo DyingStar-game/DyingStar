@@ -862,9 +862,6 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 	_pl = _pl_mark("preparation", _pl)
 	planet_data = data
 	is_server = server_mode
-	if data.cave_catalog != null:
-		data.cave_placements = data.cave_catalog.sites.duplicate()
-
 	# File mode: apply the chunk manifest (radius / export nside / tile res /
 	# height range) before anything reads these values below.
 	if data.chunk_heightmaps_dir != "":
@@ -880,6 +877,10 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		_warn_version_mismatch(data)
 		data.attach_remote_modifiers()
 		_pl = _pl_mark("start_modifiers", _pl)
+	# Once the map is known: the rivers' caves are fitted to the one they were made on.
+	var caves := data.cave_catalog if data.cave_catalog != null else data.river_caves()
+	if caves != null:
+		data.cave_placements = caves.sites.duplicate()
 	# The visual mesh only: the server's collision keeps the tiers, probes and shape it always had.
 	data.far_tier_res = 0 if server_mode else data.chunk_resolution
 	data.normal_probe_m = 0.0 if server_mode else NORMAL_PROBE_M
@@ -922,6 +923,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 	data.prepare_shores()
 	if data.has_shores():
 		print("[shores] %s: shore cliffs are computed in the relief (%s)" % [data.planet_name, data.shore_signature()])
+	# The rivers (RiverNetNative): before the key. No rivers file for the body: nothing changes.
+	data.prepare_rivers()
 	if data.has_dunes():
 		print("[dunes] %s: dune fields are computed in the relief (%s)" % [data.planet_name, data.dune_signature()])
 	_pl = _pl_mark("pois", _pl)
@@ -1033,8 +1036,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		_mt += data.shore_signature()
 		# The pack's canyon lines: their part's fingerprint and CanyonLines.ALGO_VERSION, "" without any.
 		_mt += data.pack_canyon_signature()
-		# The computed beach (shore_profile) and nothing else: "" on a body without it.
-		_mt += data.beach_signature()
+		# The computed beach (shore_profile) and the rivers' valleys and beds: "" on a body without them.
+		_mt += data.beach_signature() + data.river_signature()
 		# Rocky terrain: same rule, its algorithm keyed only where it is.
 		if data.rocky_fingerprint() != "" or data.debug_rock_enabled:
 			_mt += "_rk%d" % RockFieldRelief.ALGO_VERSION
@@ -1476,6 +1479,11 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 	# loop that exhausted memory across 17 planets.
 	if is_server and not Engine.is_editor_hint():
 		_server_init_collision_root()
+	if is_server and planet_data.has_rivers():
+		# The rock the rivers fall from is walked on too.
+		var crags: Node3D = (load("res://scenes/planet/rivers/river_crag_bodies.gd") as GDScript).new()
+		crags.setup(self)
+		add_child(crags)
 
 
 ## How far below the lowest relief (radius + height_offset) the server's
@@ -3117,6 +3125,8 @@ func _update_terrain() -> void:
 				_sun_taken = 0.0
 			_chunks_on_celestial = want_celestial
 			var layer: int = GlobalsDefs.RENDER_MASK_CELESTIAL if want_celestial else GlobalsDefs.RENDER_MASK_LOCAL
+			if level_sea != null:
+				level_sea.set_star(_star_dir_world)
 			for ck in _active_chunks:
 				var cmi: MeshInstance3D = _active_chunks[ck].get("mesh_instance")
 				if is_instance_valid(cmi):
@@ -4530,6 +4540,12 @@ func _traverse(p: LodPass, nside: int, ipix: int, depth: int) -> void:
 		if PlanetLod.wants_split(dist, chunk_diag) and _shore_split_wanted(p, nside, ipix):
 			should_subdivide = true
 
+	if not should_subdivide and not is_server and planet_data.has_rivers() and depth >= planet_data.max_quadtree_depth \
+			and depth < planet_data.max_quadtree_depth + planet_data.bank_levels():
+		# Along a river's bank the ground goes on splitting by the same distance rule, down to some 3 m between two points; a marsh's, to 0.75 m.
+		p.gap(dist - chunk_diag * SUBDIVIDE_FACTOR)
+		if PlanetLod.wants_split(dist, chunk_diag) and _river_split_wanted(p, nside, ipix):
+			should_subdivide = true
 
 	if should_subdivide:
 		var child_nside := nside * 2
@@ -4582,9 +4598,27 @@ func _shore_split_wanted(p: LodPass, nside: int, ipix: int) -> bool:
 	return want
 
 
+## Does the chunk (nside, ipix), at the finest level or under it, split once more for a river's bank? Memoised like
+## _shore_split_wanted (bit 61), and like it not where a line, a pad or a cave is carved.
+func _river_split_wanted(p: LodPass, nside: int, ipix: int) -> bool:
+	var memo_id := (1 << 61) | (nside << 32) | ipix
+	var memo: Variant = p.geom.get(memo_id)
+	if memo != null:
+		return bool(memo)
+	var want := planet_data.river_banks_in(nside, ipix)
+	if want and nside == 1 << planet_data.max_quadtree_depth:
+		var pitch := HEALPix.pixel_side_length(nside, planet_data.radius) / float(planet_data.chunk_resolution)
+		if GradeBed.has_work(planet_data) and not GradeBed.make_ctx(planet_data, nside, ipix, pitch).is_empty():
+			want = false
+		elif not CaveRefine.zones(planet_data, nside, ipix, pitch).is_empty():
+			want = false
+	p.geom[memo_id] = want
+	return want
+
+
 ## The finest HEALPix level a visual chunk may be drawn at: the quadtree's, one more with the shore's extra level.
 func _finest_drawn_nside() -> int:
-	return 1 << (planet_data.max_quadtree_depth + (1 if planet_data.shore_fine_mesh_on() else 0))
+	return 1 << (planet_data.max_quadtree_depth + maxi(1 if planet_data.shore_fine_mesh_on() else 0, planet_data.bank_levels()))
 
 
 ## Are the four children of (nside, ipix) all in the mesh disk cache, at the tier they would get

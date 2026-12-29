@@ -1,8 +1,8 @@
 class_name PlanetSea
 extends RefCounted
 ## The level sea of a PlanetTerrain (PlanetData.sea_surface), on a client: each chunk's water in a node of its own, its
-## material near or far by its distance, Nova's settings, the wind and the waves (SeaWaveDriver). See
-## docs/SEA.md.
+## material near or far by its distance, Nova's settings, the wind, the waves (SeaWaveDriver) and the rivers that come
+## down to it (RiverWater). See docs/SEA.md.
 
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
 ## The instance uniforms a chunk's sea reads (terrain_far_light.gdshaderinc), copied from the chunk to its sea.
@@ -39,6 +39,8 @@ var _wind_task := -1
 ## The stretch of sea under the camera the wind is asked for (SeaState.cell_of), and the moment (SeaState.slot_of).
 var _cell := -1
 var _slot := -1
+## The rivers' water, once the camera has been near a body that has some.
+var _river_water: Node3D
 var _terrain: PlanetTerrain
 var _data: PlanetData:
 	get:
@@ -57,6 +59,12 @@ func shutdown() -> void:
 	if _wind_task >= 0:
 		PerfTasks.wait(_wind_task, "sea:wind")
 		_wind_task = -1
+
+
+## The star has moved in the sky of the planet: [param dir] is its world direction.
+func set_star(dir: Vector3) -> void:
+	if is_instance_valid(_river_water):
+		_river_water.set_star(dir)
 
 
 func _camera() -> Camera3D:
@@ -284,7 +292,7 @@ func _update_wind() -> void:
 			mat.set_shader_parameter(&"sea_wind", Vector4(dir.x, dir.y, dir.z, _wind_speed))
 
 
-## Every frame (PlanetTerrain._process): the clock, the wind, the near and far seas, the waves.
+## Every frame (PlanetTerrain._process): the clock, the wind, the near and far seas, the rivers, the waves.
 func update(delta: float) -> void:
 	if _data == null or not _data.sea_surface:
 		return
@@ -307,7 +315,21 @@ func update(delta: float) -> void:
 		_band_due = BAND_PERIOD_S
 		_update_bands()
 	var camera := _camera()
+	if camera != null and _data.has_rivers():
+		_follow_rivers(camera, t)
 	if waves != null and camera != null and _wind_dir != Vector3.ZERO:
 		var layer: int = GlobalsDefs.RENDER_MASK_CELESTIAL if _terrain._chunks_on_celestial else GlobalsDefs.RENDER_MASK_LOCAL
 		waves.update(_local_eye(camera), _wind_speed, _wind_dir, _data.sea_surface_material(false), _data.sea_surface_material(true),
 				layer, _terrain._chunks_node)
+
+
+## The rivers' water (RiverWater), hung under the chunks at the first river.
+func _follow_rivers(camera: Camera3D, time_s: float) -> void:
+	if not is_instance_valid(_river_water):
+		_river_water = (load("res://scenes/planet/rivers/river_water.gd") as GDScript).new()
+		_river_water.name = "RiverWater"
+		_terrain.add_child(_river_water)
+		_river_water.chunks = _terrain._chunks_node
+		_river_water.setup(_data)
+	_river_water.follow(_local_eye(camera), time_s, _wind_dir, _wind_speed, _terrain._chunks_on_celestial,
+			_data.sea_surface_material(false) as ShaderMaterial, _data.sea_surface_material(true) as ShaderMaterial)
