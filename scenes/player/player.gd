@@ -392,6 +392,12 @@ var tap_serial: int = 0
 ## Until when (Time.get_ticks_msec) the finger stays on the screen at tap_point: the button is held down
 ## (ScreenPoke). 0: not held. Pushed forward on the owner while it presses, on the others by each "hold:".
 var tap_hold_until_ms: int = 0
+## The last thing this body's hand worked with E, a door's handle or a button (BodyHands): its point in this body's frame, and
+## a counter that changes with each one -- an EVENT, which BodyRigs plays once. Set on every client by the server's word of it.
+var reach_point: Vector3 = Vector3.ZERO
+var reach_serial: int = 0
+## Whether a remote VR player's own hands move this avatar's arms (VrArms): nothing else may.
+var vr_hands_live: bool = false
 
 var spawn_position: Vector3 = Vector3.ZERO
 var spawn_up: Vector3 = Vector3.UP
@@ -1334,11 +1340,14 @@ func server_toggle_lying(bed: Node3D) -> void:
 const OVER_AT_SPAWN := { "conversation": null, "shout": null, "lent": null }
 
 ## Server: tell Horizon and every client the posture this server holds for the body (see
-## PlayerServer.spawn_state). Called once the player is registered and its updates are wired.
-func server_publish_spawn_state() -> void:
+## PlayerServer.spawn_state). Called once the player is registered and its updates are wired. [param is_handed_over]: it comes
+## from another server in the middle of what it does, whom it stands for is not over (CrowdBorrowServer.adopt says so if it is).
+func server_publish_spawn_state(is_handed_over := false) -> void:
 	if _role != null and _role.has_method("spawn_state"):
 		var state: Dictionary = _role.spawn_state()
 		state.merge(OVER_AT_SPAWN)
+		if is_handed_over:
+			state.erase("lent")
 		server_send_properties_to_client(state)
 
 func server_action_received(data: Dictionary) -> void:

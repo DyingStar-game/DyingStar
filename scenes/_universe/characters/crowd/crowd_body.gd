@@ -103,7 +103,7 @@ static func build(look: CharacterAppearance, baked: HumanBuilder.Baked, bank: Hu
 			else:
 				surfaces.append([arrays, _levels(mesh, s, arrays), what, pair[2]])
 	var head: int = bank.bone_names.find("Head")
-	var hair := _hair_points(baked, look, head)
+	var hair := _hair_points(baked, head)
 	for level in 2:
 		var cut := Cut.new()
 		var kept: Array = MID_TRIANGLES if level == 0 else FAR_TRIANGLES
@@ -228,8 +228,8 @@ static func _cut(cut: Cut, surface: Array, look: CharacterAppearance, marks: Dic
 	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 	var paint := _paint(surface[2])
 	var skin := paint.size() == 2
-	var warm := look.skin_warmth - 0.5
-	var warmth := Color(1.0 + warm * 0.1, 1.0 + warm * 0.02, 1.0 - warm * 0.3)
+	var tint := look.skin_hue()
+	var hue := Color(tint.x, tint.y, tint.z)
 	var new_of: Dictionary = {}
 	var inside := _inside(index, uv)
 	for v in index:
@@ -238,8 +238,8 @@ static func _cut(cut: Cut, surface: Array, look: CharacterAppearance, marks: Dic
 			var colour := _mean(paint[0], inside[v])
 			var dark := Color(0, 0, 0, 0)
 			if skin:
-				colour = (colour.srgb_to_linear() * warmth).linear_to_srgb()
-				dark = (_mean(paint[1], inside[v]).srgb_to_linear() * warmth).linear_to_srgb()
+				colour = (colour.srgb_to_linear() * hue).linear_to_srgb()
+				dark = (_mean(paint[1], inside[v]).srgb_to_linear() * hue).linear_to_srgb()
 				dark.a = 0.0
 				var mark: Variant = marks.get(_cell(points[v], FACE_HAIR_CELL_M)) if surface[3] else null
 				if mark != null and mark[1]:  # of the hair's colour: each citizen's own
@@ -319,7 +319,7 @@ func _dress(look: CharacterAppearance) -> void:
 			for name: StringName in [&"albedo_light", &"albedo_dark", &"normal_texture", &"roughness_texture"]:
 				if worn != null:
 					made.set_shader_parameter(name, worn.get_shader_parameter(name))
-			made.set_shader_parameter(&"warmth", look.skin_warmth)
+			made.set_shader_parameter(&"skin_hue", look.skin_hue())
 		close.surface_set_material(s, made)
 		materials.append(made)
 
@@ -417,7 +417,7 @@ static func _hair_colour(asset: HumanAssetData, look: CharacterAppearance) -> Co
 		"eyebrows":
 			return Color(look.brow_colour(), 0.6)
 		"beard":
-			return Color(look.hair_colour(), 0.8)
+			return Color(look.beard_colour(), 0.8)
 	return Color(look.hair_colour(), 0.85)
 
 
@@ -428,22 +428,17 @@ static func _mark(marks: Dictionary, points: PackedVector3Array, colour: Color, 
 		marks[_cell(points[i], FACE_HAIR_CELL_M)] = [colour, own]
 
 
-## Points of the hair as it is worn (its length kept), in the frame the body's vertices are in.
-static func _hair_points(baked: HumanBuilder.Baked, look: CharacterAppearance, head: int) -> PackedVector3Array:
+## Points of the hair as it is worn, in the frame the body's vertices are in.
+static func _hair_points(baked: HumanBuilder.Baked, head: int) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	if baked.hair_mesh == null or head < 0:
 		return out
 	var place := baked.skin.get_bind_pose(head).affine_inverse() * baked.hair_transform
-	var kept := lerpf(HumanAppearance.MIN_HAIR_KEPT, 1.0, look.hair_length)
 	for s in baked.hair_mesh.get_surface_count():
 		var arrays := baked.hair_mesh.surface_get_arrays(s)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var along: Variant = arrays[Mesh.ARRAY_CUSTOM0]
-		var packed: bool = along is PackedByteArray and (along as PackedByteArray).size() == points.size() * 4
 		# An odd stride: a strip's two sides alternate, and hairs all have the same number of points.
 		for i in range(0, points.size(), maxi(points.size() / HAIR_POINTS, 1) | 1):
-			if packed and float((along as PackedByteArray).decode_s8(i * 4 + 3)) / 127.0 > kept:
-				continue
 			out.append(place * points[i])
 	return out
 

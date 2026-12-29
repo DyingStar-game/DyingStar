@@ -19,6 +19,8 @@ const CRYSTAL_SEEDS := {"floor": 7101, "wall": 7102, "ceiling": 7103}
 const CRYSTAL_GROUP := &"cave_mineral_crystals"
 ## Wall tint when the catalogue has no colour for the rock.
 const FALLBACK_TINT := Color(0.72, 0.66, 0.58)
+## The milky corundum's own colour (milk_color of its shaders).
+const MILK := Color(0.95, 0.94, 0.91)
 
 ## The rock's catalogue slug (rocks.json).
 var slug := ""
@@ -104,6 +106,14 @@ func surface_material(key: String, base: Material, style: CaveMineralStyle) -> M
         if translucent != null:
             return translucent
     return tinted(base, style)
+
+
+## The colour (linear) of this rock freshly broken: the milk its walls are drawn in, as dark on the whole as their
+## clouds, stains and grain make it (mine_corundum_rock.gdshader). What flies off it is of that very rock.
+func broken_colour(style: CaveMineralStyle) -> Color:
+    var peak := maxf(maxf(wall_tint.r, wall_tint.g), maxf(wall_tint.b, 1.0e-3))
+    var strength := style.wall_tint_strength if style != null else 0.0
+    return MILK.srgb_to_linear() * Color.WHITE.lerp(wall_tint / peak, strength) * 0.62
 
 
 ## Gives the cave surface or rocks [param instance] this rock's colour and fluorescence (instance uniforms of

@@ -64,6 +64,15 @@ Only two things are refused:
 
 Adding a slider, style, garment or field does **not** change the version.
 
+Fields added since version 1 without a new version, and what a document without them gets:
+
+| Field | Without it |
+|---|---|
+| `lips`, `eyebrow_shade` | bare lips, brows of the hair's colour |
+| `eyebrow_density` | 1: brows as full as their style is drawn |
+| `skin.blemishes`, `skin.vessels`, `skin.scars`, `skin.pores` | 0: a skin without that flaw |
+| `skin.seed` (32-bit integer: places the moles, freckles, lines, scars, and decides how the face moves) | the one its shape gave before: every mark stays where it was |
+
 | Version | What changed |
 |---|---|
 | 1 | First version: one `outfit` (a MakeHuman suit and its shoes). |
@@ -106,7 +115,7 @@ A direct mode (read and write through the API with an admin token) can be added 
 | | Sheet / document (this file) | Replicated string |
 |---|---|---|
 | Where | Backend, export and import | Network, Horizon's saved player |
-| Form | JSON, named | About 200 characters of base64url, positions in `human_catalogue.json` |
+| Form | JSON, named | About 290 characters of base64url (512 at most, Horizon's limit for a string), positions in `human_catalogue.json` |
 | Versioning | `version` + `CharacterMigrations` | Byte 0, read back to v2 by `CharacterAppearance.from_bytes` |
 
 Because the replicated string stores positions, `human_catalogue.json` is **append-only**:

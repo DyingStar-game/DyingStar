@@ -41,6 +41,8 @@ func _ready() -> void:
 
 		if railing and not railing_json_path.is_empty():
 			VehicleLift.generate_railings(railing, railing_json_path)
+	elif not GameOrchestrator.is_server() and has_node(^"Railing") and not railing_json_path.is_empty():
+		VehicleLift.add_handrails(get_node(^"Railing"), railing_json_path)
 
 
 func _process(_delta: float) -> void:

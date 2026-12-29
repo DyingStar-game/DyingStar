@@ -1,25 +1,22 @@
 class_name FaceFit
 extends RefCounted
 
-## A face's shape from photos, in the game (no Python): MediaPipe's 478 landmarks on one or more photos of the same
-## face (FaceDetectNative) -> the weights of FLAME's identity directions and a few creator sliders that make our
-## head's landmarks land on them (FaceFitNative.cs solves), over the player's own base head (gender, age, height,
-## origins: their face sliders left out). The method of tools/character/face_survey/fit.py.
+## A face's shape from photos, in the game (no Python): MediaPipe's 478 landmarks on one or more photos of the same face
+## (FaceDetectNative) -> the likeliest head, over the player's own base body (gender, age, height, origins) wearing the mean face of
+## people like it: the ways real heads differ from it (FacePopulation: how much each does between people, and how they go together,
+## measured on 256 heads filmed in 3D) that put our head's landmarks where a reader has them on the photos (FaceFitNative.cs solves).
 ##
-## MediaPipe's landmarks are too loose for that alone to find a face (on our renders of known faces, the fit was
-## no nearer the truth than the base head). So the front photo's landmarks first go through a linear map learned on
-## those renders (FaceFitData's shape regression, regress.py): it predicts the face's dense shape, the keys are fitted
-## to that shape, and the landmark fit then only refines about those weights (and finds the photo's expression and
-## pose, the side photos' depth).
+## Where a reader has them is not where they are: a whole brow, a jaw, a cheek's edge are read some 2 mm off together, more so on
+## an unusual face, which it draws back to a usual one. How it errs is learnt on people whose heads are known (FaceFitData.usual,
+## ways, unsure) and looked for with the head's shape. What the picture itself shows of that shape (PhotoShape) counts beside
+## them, each as it is sure. And a photo tells nothing of what is towards it, so it is seen from as near as it was taken -- a face
+## at arm's length shows a larger nose and hides its ears. MediaPipe's own depth is not used: guessed from the photo, not seen
+## there, it drew every nose out.
+##
+## Then what a head at rest may do and one photo cannot tell from an expression, its brows and its lids: REST_KEYS. These alone are then
+## put right by what the character shows once it is drawn (at_rest(), PhotoMirror).
 
 const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/FaceFitNative.cs"
-const FLAME_KEYS: int = 50
-## Creator sliders fitted beside FLAME's directions: what they miss, the jaw (photo_fit --extra).
-const EXTRA_KEYS: Array[String] = ["Jaw_Mandible", "Jaw_Mandible_GonialAngle", "Jaw_Definition", "Chin_Width"]
-## The creator's nose sliders, fitted too: FLAME's directions alone left the nose the worst-made part of real faces
-## (NoW's scans, the sliders fitted straight to them: the nose 0.89 mm, 0.73 with these, the face 0.80 -> 0.75).
-const NOSE_KEYS: Array[String] = ["Nose_NasalBone", "Nose_NasalBone_AnteriorNasalAperature", "Nose_NasalBone_AnteriorNasalSpine",
-	"Nose_Potrusion", "Nose_NasalAngle", "Nose_NostrilSize", "Nose_Tip_Potrusion", "Nose_BottomFlatness", "Nose_BridgeProminence"]
 ## The bridge's two shapes measured on real faces (tools/character/face_survey/ava/ava_dorsum.py): only a profile shows
 ## them, so neither the front nor the 45-degree sides read them (learnt from those on Ava-256: no better from the front,
 ## worse with the sides, NoW 1.59 -> 1.64 mm); a true profile does (NoW, fitted to the scan's own outline: the nose
@@ -34,107 +31,164 @@ const PROFILE_SUBDIVISIONS: int = 4
 const PROFILE_RIDGE: float = 0.1
 const PROFILE_ROUNDS: int = 5
 ## Expressions fitted alongside and left out of the look: a photo's slight smile or raised brows must not be taken
-## for the face's shape (tools/character/face_survey/fit.py EXPRESSION_KEYS). Their weights tell how neutral it was.
-const EXPRESSION_KEYS: Array[String] = ["FACS_Happy", "FACS_Smile_Lips_Closed", "FACS_Mouth_Large_Opened", "FACS_Jaw_Lower",
+## for the face's shape (tools/character/face_survey/fit.py EXPRESSION_KEYS). Their weights tell how neutral it was. The bank's own,
+## but for the smiles: those are FaceFitData's.
+const EXPRESSION_KEYS: Array[String] = ["FACS_Mouth_Large_Opened", "FACS_Jaw_Lower",
 	"FACS_aa_02", "FACS_Eyes_Squint", "FACS_Lower_Eyelid_Squint", "FACS_Eyebrows_Raised_Left", "FACS_Eyebrows_Raised_Right",
 	"FACS_Eyebrows_Frown_Left", "FACS_Eyebrows_Frown_Right", "FACS_Cheeks_Raised_Left", "FACS_Cheeks_Raised_Right",
-	"FACS_Lips_Up_Raised_M", "FACS_Lips_Dn_Lower_M", "FACS_Lips_Up_Corner_Wide_Left", "FACS_Lips_Up_Corner_Wide_Right",
+	"FACS_Lips_Up_Raised_M", "FACS_Lips_Dn_Lower_M",
 	"FACS_Kiss", "FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right", "FACS_Sad", "FACS_Angry"]
-## Ridge of a key, per unit of landmark weight (m^2 a unit of weight squared): how far a key moves for the
-## landmarks' sake. FLAME's directions are each one deviation of real faces; the sliders' units are larger.
-const FLAME_PRIOR: float = 2e-7
-const EXTRA_PRIOR: float = 1e-7
-const EXPRESSION_PRIOR: float = 1e-7
-## The face's outline slides along the cheek in MediaPipe's mesh: its landmarks count for less.
-const OVAL_WEIGHT: float = 0.3
+## The smiles a photo's is told by (FaceFitData.SMILES, learnt over real faces) and how far they go (1: an ordinary smile). A
+## smile widens the nose and leaves the jaw as wide as it was; the bank's (FACS_Happy, FACS_Smile_Lips_Closed) leave the nose and
+## draw the jaw in by a tenth: told by those, a smiling photo gave a face whose mouth, nose and jaw were all too wide. What a
+## smile still left in the landmarks' face, and in the one PhotoShape reads, is learnt over people at rest and smiling
+## (tools/character/face_survey/smile_seen.py). On 33 people of NoW's photographed both ways, who taught none of it, the faces
+## made of one's two photos lie 1.30 mm apart (1.62 before that, 2026-12-27), for 2.62 between two people: a smile is hardly ever
+## somebody's shape.
+const SMILE: String = "Smile_Shut"
+const SMILE_MOST: float = 2.5
+## What is usual of an expression on a photo, of the most it may be.
+const EXPRESSION_SPREAD: float = 0.33
+## What a face's look at rest is made of, and a photo's expression looks like as much: brows low or raised, lids heavy or wide.
+## One photo cannot tell which it is. The fit called it an expression, and the look, made without it, lost it: two men with low
+## straight brows and narrowed eyes came out with raised brows and round eyes (2026-12-25: FACS_Sad at 0.64 and 0.50, the brows
+## 0.08 of the eyes' distance too high). at_rest() gives it to the face instead, whose photo it is judged by.
+const REST_EXPRESSIONS: Array[String] = ["FACS_Eyes_Squint", "FACS_Lower_Eyelid_Squint", "FACS_Eyebrows_Raised_Left",
+	"FACS_Eyebrows_Raised_Right", "FACS_Eyebrows_Frown_Left", "FACS_Eyebrows_Frown_Right", "FACS_Eyes_Closed_Left",
+	"FACS_Eyes_Closed_Right", "FACS_Sad", "FACS_Angry"]
+## Those of them a smile makes: a smiling photo keeps them.
+const SMILE_EXPRESSIONS: Array[String] = ["FACS_Eyes_Squint", "FACS_Lower_Eyelid_Squint", "FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right"]
+## The creator's sliders that set it, and how far each goes for one deviation of real faces (the first two are not in the survey; the
+## brows' tail: 2.4 mm, 3 119 people of FFHQ).
+const REST_KEYS: Dictionary = {"Eyes_EyebrowsHeight": 0.45, "Eyes_EyelidsOpening": 0.8, "Eyes_EyebrowsAngle": 0.8,
+	"Eyes_EyebrowsDroop": 0.8, "Eyes_EyebrowsTail": 0.45, "Eye_Size": 0.47}
+## A smile this strong keeps the lids it narrows; none, and they are the face's. It is one, too: of 150 people whom the reader finds at
+## rest, one has as much.
+const REST_SMILE: float = 0.4
+## The smile that bares the teeth, beside SMILE, and from how much of it on they show: all of 45 smiles that did had more, none of 45 that
+## did not.
+const SMILE_ON_TEETH: String = "Smile_Teeth"
+const TEETH_SHOW: float = 0.3
+## How far a smile of SMILE's weight 1 takes the corners of the mouth up (m, on our head).
+const SMILE_LIFTS: float = 0.0132
+## The landmarks those sliders are told by: the brows', the lids', the irises'. What is read of them there and not explained by the head's
+## shape is no error of the reader's: 2 mm of the brows' height is one person's from another.
+const REST_MARKS: Array[int] = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276,
+	33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7,
+	263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477]
+## The expressions that lower the chin, and by how much at weight 1 (m, on our head). A mouth shut on the photo shuts
+## them, one ajar bounds them by its gap: free, they took a long lower face for a lowered jaw -- on 184 neutral photos
+## (2026-12-25) FACS_Jaw_Lower came out at 0.14 with the lips shut as with them parted, 0.25 past 60 years -- and the
+## look, made without the photo's expression, lost it: its face too short, an old one's by 4 %.
+const JAW_DROPS: Dictionary = {"FACS_Jaw_Lower": 0.006, "FACS_aa_02": 0.021, "FACS_Mouth_Large_Opened": 0.039}
+## Lips no further apart than this, over the face's width, are shut (the detector reads 0.001 to 0.005 between shut ones).
+const LIPS_SHUT: float = 0.006
+const LIPS_INSIDE: Array[int] = [13, 14]
+const CHEEKS: Array[int] = [234, 454]
+## The landmarks of the face's outline in MediaPipe's mesh.
 const FACE_OVAL: Array[int] = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148,
 	176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
-const ROUNDS: int = 8
-## The dense shape fit's ridge, per unit of a key's landmark prior (_prior): 2.4e-5 for FLAME's (6 x regress.py's).
-## On our renders, from three views: 1.24 mm (x1: 1.25 mm, x30: 1.31 mm); it keeps the weights nearer real faces'.
-const SHAPE_RIDGE: float = 120.0
-## Rounds of the dense shape fit (align the predicted shape on our head, then solve).
-const SHAPE_ROUNDS: int = 3
-## How much firmer the landmark fit holds the shape keys about the learned shape than about the base head: on our
-## renders of known faces, any freer and the loose landmarks pull it away (x1: 2.36 mm off, x100: 1.81 mm, as the
-## learned shape alone); the landmark fit then finds the photo's expression and pose.
-const LEARNED_HOLD: float = 100.0
-## The learned shape's furthest spread, in deviations of the training faces' (rms over its components): beyond, a
-## photo unlike our renders makes the map extrapolate (a real face gave 1.3, our renders 0.6 median) and its fitted
-## FLAME directions went to 2.6 deviations, a face of dents across the cheeks.
-const MAX_SHAPE_SPREAD: float = 1.0
-## A photo counts as turned to a side past this turn() (the nose's offset over the cheeks' span).
-const TURNED: float = 0.2
-## The turn() of the reader's side photos (Ava-256's cameras about 45 degrees off the face): the side photo nearest
-## it is the one read.
-const SIDE_TURN: float = 0.75
-
+## The chin's landmarks. (They count as they are sure, like the others: at four times that, 47 photos' chins and NoW's scans came out no
+## nearer.)
+const CHIN: Array[int] = [152, 148, 176, 377, 400, 175, 171, 396, 199, 208, 428, 200, 201, 421, 18, 83, 313]
+## A landmark's neighbours err with it even once the usual ways are told: this many count as one. (On the 256 people, each told by what the
+## others taught, their head is found the nearest from 4 to 40: 2.26 mm.)
+const ALIKE: float = 16.0
+## A photo is read as one of a face at rest up to this much of an ordinary smile (x), as one of a face that smiles from y on, as both in
+## between.
+const SMILING := Vector2(0.2, 0.6)
+## How far the heads were turned (turn()) on the photos that taught what a reader gets wrong: of faces from the front, turned a little,
+## turned aside. A photo in between is read as both of those it lies between: the more a head is turned, the more a cheek, a jaw or a nose
+## is misread, and otherwise. (Read as one from the front, a photo at 45 degrees gave a head further from its own than the mean face,
+## 2026-12-29.)
+const TURNS := Vector3(0.03, 0.295, 0.76)
+## How many times more is misread of a face that smiles than of one at rest (its square): what the photos from the front say, for those of
+## a head turned.
+const SMILE_COSTS: float = 2.2
+const ROUNDS: int = 6
+## How much of the creator's budget the fit may use: a character past its budget is shown with all its sliders shrunk, and in the creator
+## none of them could be raised.
+const BUDGET_USED: float = 0.9
 static var _native: Object = null
+static var _model: Dictionary = {}  # model()'s last, and the look it is of
+static var _model_of: String = ""
+static var _mutex := Mutex.new()
 
 
 ## The solver (C#), or null when the C# assembly is not there (the feature is then off).
 static func native() -> Object:
 	if _native == null:
-		var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Fit"])
+		var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Fit", "FitProfile", "Pose", "Lay", "Mixed", "Retold", "Kin"])
 		if script != null:
 			_native = script.new()
 	return _native
 
 
+## What a face is fitted with: the ways real heads differ (all of FacePopulation's but the first, which is what every face takes), then
+## the smiles (FaceFitData's), as PhotoShape tells of both, the sliders of a face at rest, the expressions of the bank.
 static func keys() -> Array[String]:
 	var out: Array[String] = []
-	for i in FLAME_KEYS:
-		out.append("%s%02d" % [CharacterAppearance.FLAME_PREFIX, i])
-	out.append_array(EXTRA_KEYS)
-	out.append_array(NOSE_KEYS)
-	for key: String in _survey_sliders():
-		if not out.has(key):
-			out.append(key)
+	out.append_array(FacePopulation.keys().slice(1))
+	out.append_array(FaceFitData.SMILES)
+	out.append_array(REST_KEYS.keys())
 	out.append_array(EXPRESSION_KEYS)
 	return out
 
 
-## The creator's sliders that landmarks tell on photos (the face survey's, face_stats.json: eyes, nose's height,
-## lips, mouth's width, brows, chin...), with their spread over real faces: FLAME's few directions, held by
-## their prior, made the lips too thin, the mouth too narrow.
-static func _survey_sliders() -> Dictionary:
-	var out: Dictionary = {}
-	var stats: Dictionary = CharacterAppearance.face_stats()  # already its "sliders": { key: {range, sd, ...} }
-	for key: String in stats:
-		if not key.is_empty() and (stats[key] as Dictionary).has("sd"):
-			out[key] = stats[key]
+static func is_expression(key: String) -> bool:
+	return key.begins_with("FACS_") or FaceFitData.SMILES.has(key)
+
+
+## The furthest [param key] goes, as a weight.
+static func _most(key: String) -> float:
+	if is_expression(key):
+		return SMILE_MOST if FaceFitData.SMILES.has(key) else 1.0
+	return CharacterAppearance.slider_range(key)
+
+
+## What is usual of [param key]'s weight, one deviation. (The ways real heads differ are each one: _model_over.)
+static func _usual(key: String) -> float:
+	if is_expression(key):
+		return EXPRESSION_SPREAD * _most(key)
+	return float(REST_KEYS[key]) * CharacterAppearance.slider_range(key) if REST_KEYS.has(key) else 1.0
+
+
+## [param look] with no face of its own: its body's sliders, and the mean face of people of its origins, its sex and its age
+## (FacePopulation). What a photo's face is fitted over.
+static func faceless(look: CharacterAppearance) -> CharacterAppearance:
+	var out: CharacterAppearance = look.duplicate_appearance()
+	out.modifiers = look.body_modifiers()
+	var mean: Dictionary = FacePopulation.mean_face(look.origins, float(look.macros["gender"]), look.years())
+	for key: String in mean:
+		out.modifiers[CharacterAppearance.modifier_id(key)] = mean[key]
 	return out
 
 
-## A key's ridge: FLAME's directions each one deviation of real faces; a surveyed slider by its own spread.
-static func _prior(key: String) -> float:
-	if is_expression(key):
-		return EXPRESSION_PRIOR
-	if key.begins_with(CharacterAppearance.FLAME_PREFIX):
-		return FLAME_PRIOR
-	var survey: Dictionary = _survey_sliders()
-	if survey.has(key):
-		var spread: float = float(survey[key]["sd"]) * CharacterAppearance.slider_range(key)
-		return FLAME_PRIOR / maxf(spread * spread, 1e-4)
-	return EXTRA_PRIOR
-
-
-static func is_expression(key: String) -> bool:
-	return key.begins_with("FACS_")
-
-
-## The landmarks' model over [param look]'s body, its face sliders left out: { "base": PackedVector3Array (478, m),
-## "normals": their skin's normals,
-## "deltas": PackedFloat32Array (K x 478 x 3, each key at weight 1), "keys": Array[String] (the bank's ones),
-## "shape_base" / "shape_deltas": the same at the shape regression's vertices, for the shape keys (no expression;
-## empty without the regression) }.
+## The landmarks' model over [param look]'s body with no face of its own (faceless()): { "base": PackedVector3Array (478, m),
+## "normals": their skin's normals, "deltas": PackedFloat32Array (K x 478 x 3, each key at weight 1), "keys": Array[String] (keys(), but
+## those the bank lacks), "law": how many of them, the first ones, are the ways of FacePopulation: not the bank's own there, but
+## as they go together in people, each one deviation of them and telling nothing of the others (its "spread") }.
+##
+## The last one is kept: a character is fitted, then its bridge and its brows are set, over the same body.
 static func model(look: CharacterAppearance) -> Dictionary:
+	var key: String = look.encode()
+	_mutex.lock()
+	var kept: Dictionary = _model if _model_of == key else {}
+	_mutex.unlock()
+	if kept.is_empty():
+		kept = _model_over(look)
+		_mutex.lock()
+		_model = kept
+		_model_of = key
+		_mutex.unlock()
+	return kept
+
+
+static func _model_over(look: CharacterAppearance) -> Dictionary:
 	var data: FaceFitData = FaceFitData.load_shared()
 	var morph: HumanMorph = HumanBuilder.prepare()
 	var bank: HumanBank = morph.bank
-	var plain: CharacterAppearance = look.duplicate_appearance()
-	plain.modifiers = look.body_modifiers()
-	var order: HumanBuilder.Order = HumanBuilder.order_for(plain, false)
+	var order: HumanBuilder.Order = HumanBuilder.order_for(faceless(look), false)
 	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
 	# The scale of the body the look is worn with, its sliders counted: they change its height.
 	var stature: float = HumanBuilder.stature_of(HumanBuilder.order_for(look, false))
@@ -144,10 +198,12 @@ static func model(look: CharacterAppearance) -> Dictionary:
 	var normals: PackedVector3Array = data.normals(points)
 	var deltas := PackedFloat32Array()
 	var used: Array[String] = []
-	var dense: bool = data.has_shape_model()
-	var shape_base: PackedVector3Array = data.shape_points(points) if dense else PackedVector3Array()
-	var shape_deltas := PackedFloat32Array()
 	for key in keys():
+		if FaceFitData.SMILES.has(key):
+			for d in data.smile_moves(base, {key: 1.0}):
+				deltas.append_array([d.x, d.y, d.z])
+			used.append(key)
+			continue
 		var slot: int = bank.target_index(key)
 		if slot == -1:
 			continue
@@ -157,178 +213,277 @@ static func model(look: CharacterAppearance) -> Dictionary:
 			var d: Vector3 = (moved[i] * stature) - base[i]
 			deltas.append_array([d.x, d.y, d.z])
 		used.append(key)
-		if dense and not is_expression(key):  # the shape's keys come first in keys(), the expressions last
-			var shape: PackedVector3Array = data.shape_points(body)
-			for i in shape.size():
-				var d: Vector3 = (shape[i] - shape_base[i]) * stature
-				shape_deltas.append_array([d.x, d.y, d.z])
-	for i in shape_base.size():
-		shape_base[i] *= stature
-	return {"base": base, "normals": normals, "deltas": deltas, "keys": used, "shape_base": shape_base, "shape_deltas": shape_deltas}
+	# The ways real heads differ as they go together: one standard deviation of people each, none telling of another.
+	deltas = native().call("Mixed", deltas, used.size(), 0, FacePopulation.root())
+	return {"base": base, "normals": normals, "deltas": deltas, "keys": used, "law": FacePopulation.keys().size() - 1}
 
 
-## Per landmark, how much it counts: 0 where our head has no match, OVAL_WEIGHT on the outline.
-static func landmark_weights() -> PackedFloat32Array:
+## As which of the photos that taught a reader's errors (TURNS) one that has its landmarks at [param points] (none: one from the front) is
+## read: { FaceFitData.Reading: its share }.
+static func turned_as(points: PackedVector3Array) -> Dictionary:
+	var turned: float = absf(turn(points)) if points.size() == FaceFitData.LANDMARKS else 0.0
+	if turned >= TURNS.z:
+		return {FaceFitData.Reading.ASIDE: 1.0}
+	if turned <= TURNS.x:
+		return {FaceFitData.Reading.PHOTO: 1.0}
+	var before: FaceFitData.Reading = FaceFitData.Reading.PHOTO if turned < TURNS.y else FaceFitData.Reading.TURNED
+	var after: FaceFitData.Reading = FaceFitData.Reading.TURNED if turned < TURNS.y else FaceFitData.Reading.ASIDE
+	var share: float = inverse_lerp(TURNS.x, TURNS.y, turned) if turned < TURNS.y else inverse_lerp(TURNS.y, TURNS.z, turned)
+	return {before: 1.0 - share, after: share}
+
+
+## How far off its place each landmark is read, as a rule, on a photo that has them at [param points] (m on the head): as those kinds of
+## photos that tell it say.
+static func usually_off(points: PackedVector3Array) -> PackedVector3Array:
 	var data: FaceFitData = FaceFitData.load_shared()
-	var out := PackedFloat32Array()
+	var shares: Dictionary = turned_as(points)
+	var out := PackedVector3Array()
+	var told := PackedFloat32Array()
 	out.resize(FaceFitData.LANDMARKS)
-	for i in FaceFitData.LANDMARKS:
-		out[i] = 1.0 if data.valid[i] else 0.0
-	for i in FACE_OVAL:
-		out[i] *= OVAL_WEIGHT
+	told.resize(FaceFitData.LANDMARKS)
+	for reading: FaceFitData.Reading in shares:
+		var mirrored: bool = reading != FaceFitData.Reading.PHOTO and turn(points) < 0.0
+		var off: PackedVector3Array = data.usual_of(reading, mirrored)
+		var sure: PackedFloat32Array = data.sureness(reading, mirrored)
+		for i in out.size():
+			if sure[i] > 0.0:
+				out[i] += off[i] * shares[reading]
+				told[i] += shares[reading]
+	for i in out.size():
+		out[i] /= maxf(told[i], 1e-6)
 	return out
 
 
+## Per landmark, how surely it is read on a photo of a face at rest that has them at [param points] (none: one from the front): 1 over the
+## square of how far off it is (m); 0 where our head has no match.
+static func landmark_weights(points := PackedVector3Array()) -> PackedFloat32Array:
+	return _counts(turned_as(points), points, 0.0)
+
+
+## landmark_weights(), of a photo read as its [param shares] say (_view()'s) whose face smiles by [param smiling] (0..1: SMILING).
+static func _counts(shares: Dictionary, points: PackedVector3Array, smiling: float) -> PackedFloat32Array:
+	var off := PackedFloat32Array()  # (its square; how much of it is told)
+	var told := PackedFloat32Array()
+	off.resize(FaceFitData.LANDMARKS)
+	told.resize(FaceFitData.LANDMARKS)
+	for reading: FaceFitData.Reading in shares:
+		var sure: PackedFloat32Array = FaceFitData.load_shared().sureness(reading, _turned(reading) and turn(points) < 0.0)
+		for i in sure.size():
+			if sure[i] > 0.0:
+				off[i] += shares[reading] * _wrong(reading, smiling) / sure[i]
+				told[i] += shares[reading]
+	var out := PackedFloat32Array()
+	for i in off.size():
+		out.append(told[i] * told[i] / (off[i] * ALIKE) if off[i] > 0.0 else 0.0)
+	return out
+
+
+static func _turned(reading: FaceFitData.Reading) -> bool:
+	return reading == FaceFitData.Reading.ASIDE or reading == FaceFitData.Reading.TURNED
+
+
+## How many times more than [param reading]'s own errors a face that smiles by [param smiling] is read with (their squares).
+static func _wrong(reading: FaceFitData.Reading, smiling: float) -> float:
+	return lerpf(1.0, SMILE_COSTS, smiling) if _turned(reading) else 1.0
+
+
+## A photo whose landmarks are [param points] as FaceFitNative.Fit takes it: how it errs as the photos it is like do, each kind for its
+## share (turned_as(), SMILING). [param smile]: how much its face smiles (1: an ordinary smile): the more it does, the less sure its shape.
+static func _view(points: PackedVector3Array, near: float, smile: float = 0.0) -> Dictionary:
+	var data: FaceFitData = FaceFitData.load_shared()
+	var smiling: float = clampf(inverse_lerp(SMILING.x, SMILING.y, smile), 0.0, 1.0)
+	var shares: Dictionary = turned_as(points)
+	if shares.has(FaceFitData.Reading.PHOTO) and smiling > 0.0:
+		var front: float = shares[FaceFitData.Reading.PHOTO]
+		shares.erase(FaceFitData.Reading.PHOTO)
+		if smiling < 1.0:
+			shares[FaceFitData.Reading.PHOTO] = front * (1.0 - smiling)
+		shares[FaceFitData.Reading.SMILING] = front * smiling
+	var ways := PackedFloat32Array()
+	for reading: FaceFitData.Reading in shares:
+		var these: PackedFloat32Array = data.ways_of(reading, _turned(reading) and turn(points) < 0.0)
+		var wrong: float = sqrt(shares[reading] * _wrong(reading, smiling))
+		if wrong != 1.0:
+			for i in these.size():
+				these[i] *= wrong
+		ways.append_array(these)
+	return {"points": points, "counts": _counts(shares, points, smiling), "off": usually_off(points), "ways": ways, "near": near}
+
+
+## Adds to [param word] (FaceFitNative.Retold's) what [param other], of another photo, says of the [param law] first ways, the face's: each
+## photo has its own smile.
+static func _say_too(word: Dictionary, other: Dictionary, law: int) -> void:
+	var says: PackedFloat32Array = word["says"]
+	var sure: PackedFloat32Array = word["sure"]
+	var more: PackedFloat32Array = other["says"]
+	var surer: PackedFloat32Array = other["sure"]
+	var each: int = says.size()
+	for j in law:
+		says[j] += more[j]
+		for at in range(j * each, j * each + law):
+			sure[at] += surer[at]
+	word["says"] = says
+	word["sure"] = sure
+
+
 ## Fits the face of [param look] (its body as the player chose it) to [param views]: per photo, its 478 landmarks
-## (FaceDetectNative "points": pixels, MediaPipe's depth), the front photo first. Returns { "look": the fitted
-## CharacterAppearance, "weights": { key: weight }, "rms": the landmarks' residual (m), "poses": per photo }; {}
-## without the solver. [param learn]: start from the learned shape (when packed); [param refine]: then fit the
-## landmarks about it (also what finds the expression and the poses). [param centre]: { key: weight } the fit starts
-## from and its ridge pulls towards, in place of the base face (the keys it leaves out: 0); not with [param learn].
-## [param prior_scale]: the ridge's strength over its own (under 1 follows the landmarks closer).
-static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
-		view_weights: PackedFloat32Array = PackedFloat32Array(), prior_scale: float = 1.0, learn: bool = true,
-		refine: bool = true, centre: Dictionary = {}) -> Dictionary:
+## (FaceDetectNative "points"), the front photo first, the others turned aside. [param nears]: per photo, 1 over the metres it was taken
+## from, looked for where it is under 0 or missing. [param shown]: the face as the front one's picture shows it (PhotoShape.read()'s); {}:
+## their landmarks alone tell; [param besides]: as the others' do. Returns {} without the solver, else:
+##   "look": the fitted CharacterAppearance, "weights": { key: weight }, its expression as it is worn once the brows and lids are the face's
+##   "expression": the whole of it as the photo first looked ({ key: weight }; FacePhotoCheck)
+##   "stood": how the head stands on the front photo (pose_on()'s, without its body), "nears": per photo, as [param nears]
+##   "read": per landmark, how far off the front photo has it (m, on the head)
+##   "rms": what is left between the front photo's landmarks and the head's (m)
+##   "front", "model": the front photo and the body (model()), for at_rest()
+static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nears := PackedFloat32Array(),
+		shown: Dictionary = {}, besides: Array[Dictionary] = []) -> Dictionary:
 	var solver: Object = native()
 	if solver == null or FaceFitData.load_shared() == null or views.is_empty():
 		return {}
 	var m: Dictionary = model(look)
 	var used: Array[String] = m["keys"]
-	learn = learn and not (m["shape_base"] as PackedVector3Array).is_empty()
-	var hold: float = LEARNED_HOLD if learn else 1.0
+	var law: int = m["law"]
+	var usual: PackedFloat32Array = FacePopulation.mean(look.origins, float(look.macros["gender"]), look.years())
+	var word: Dictionary = {}
+	if not shown.is_empty():
+		word = solver.call("Retold", shown["ways"], shown["sure"], usual.slice(1), FacePopulation.root())
+		for other in besides:
+			_say_too(word, solver.call("Retold", other["ways"], other["sure"], usual.slice(1), FacePopulation.root()), law)
+	var solved: Dictionary = solve(m, views, nears, word, PhotoShape.smile(shown))
+	var found: PackedFloat32Array = solved["weights"]
+	var expression: Dictionary = {}
+	for j in range(law, used.size()):
+		if is_expression(used[j]):
+			expression[used[j]] = found[j]
+	var worn: PackedFloat32Array = FacePopulation.away(usual, found.slice(0, law))
+	var weights: Dictionary = {}
+	for k in law:
+		weights[used[k]] = worn[k + 1]
+	# The model was the body without its face sliders: the fitted face replaces them, the body's stay (emptied with
+	# them, a heavy or a muscular character came out of its photo with the default body).
+	return at_rest({"look": with_weights(faceless(look), weights), "weights": weights, "expression": expression, "nears": solved["nears"],
+			"read": solved["read"][0], "front": views[0], "model": m})
+
+
+## FaceFitNative.Fit's answer for fit()'s [param views] and [param nears] over [param m] (model()'s), and its [param word] on what the
+## pictures show of the face and of its smile ("sure" and "says", FaceFitNative.Retold's; {}: nothing). [param smile]: how much the
+## front one smiles. With [param how_sure], how surely the ways of the law of faces are then told too ("sure").
+static func solve(m: Dictionary, views: Array[PackedVector3Array], nears := PackedFloat32Array(), word: Dictionary = {},
+		smile: float = 0.0, how_sure: bool = false) -> Dictionary:
+	var photos: Array = []
+	for v in views.size():
+		photos.append(_view(views[v], nears[v] if v < nears.size() else -1.0, smile))
+	var used: Array[String] = m["keys"]
+	var bounds: Array[PackedFloat32Array] = _bounds(m, views[0])
+	for j in used.size():
+		if REST_KEYS.has(used[j]):  # (at_rest()'s: until then what looks like them is an expression)
+			bounds[0][j] = 0.0
+			bounds[1][j] = 0.0
+	var none := PackedFloat32Array()
+	return native().call("Fit", m["base"], m["normals"], m["deltas"], bounds[0], bounds[1], bounds[2], photos, ROUNDS,
+			m["law"] if how_sure else 0, none, none, 0.0, word.get("sure", none), word.get("says", none))
+
+
+## The face [param face] (fit()'s, whose "look" a profile may have moved since) with the brows, the lids and the expression its front
+## photo then shows: the expressions that look like the first two gone (REST_EXPRESSIONS), within the creator's budget.
+## [param drawn]: how far off its landmarks the character is read where the game draws it (PhotoMirror: m, on the head), which
+## tells where its REST_MARKS must be for it to show them where the photo does; without it, they are off as a photo's are as a
+## rule. [param brows]: the brows' sliders ({ key: weight }), where their hairs told them (PhotoBrows.laid()): the landmarks, which follow
+## a brow's curve by half, then say nothing of them.
+static func at_rest(face: Dictionary, drawn := PackedVector3Array(), brows: Dictionary = {}) -> Dictionary:
+	var m: Dictionary = face["model"]
+	var law: int = m["law"]
+	var others: Array[String] = (m["keys"] as Array[String]).slice(law)
+	var bounds: Array[PackedFloat32Array] = _bounds(m, face["front"])
+	for i in bounds.size():
+		bounds[i] = bounds[i].slice(law)
+	var expression: Dictionary = face["expression"]
+	var smiles: float = clampf(float(expression[SMILE]) / REST_SMILE, 0.0, 1.0)
+	for j in others.size():
+		if REST_EXPRESSIONS.has(others[j]):
+			bounds[1][j] = float(expression[others[j]]) * smiles if SMILE_EXPRESSIONS.has(others[j]) else 0.0
+		elif brows.has(others[j]):
+			bounds[0][j] = brows[others[j]]
+			bounds[1][j] = brows[others[j]]
+	var look: CharacterAppearance = (face["look"] as CharacterAppearance).duplicate_appearance()
+	for key: String in REST_KEYS:
+		look.modifiers.erase(CharacterAppearance.modifier_id(key))
+	var off: PackedVector3Array = drawn if not drawn.is_empty() else usually_off(face["front"])
+	var read: PackedVector3Array = (face["read"] as PackedVector3Array).duplicate()
+	for i in REST_MARKS:
+		read[i] = off[i]
+	var counts: PackedFloat32Array = landmark_weights(face["front"])
+	if not brows.is_empty():
+		for brow: Array in PhotoBrows.BROWS:
+			for edge: Array in brow:
+				for i: int in edge:
+					counts[i] = 0.0
+	var loads: Array[PackedFloat32Array] = _loads(others)
+	var budget: float = CreatorLimits.budget() * BUDGET_USED
+	var solved: Dictionary = native().call("Fit", marks_of(look), m["normals"],
+			(m["deltas"] as PackedFloat32Array).slice(law * FaceFitData.LANDMARKS * 3), bounds[0], bounds[1], bounds[2],
+			[{"points": face["front"], "counts": counts, "off": read, "near": face["nears"][0]}], ROUNDS, 0,
+			loads[0], loads[1], 0.0 if is_inf(budget) else budget, PackedFloat32Array(), PackedFloat32Array())
+	var found: Dictionary = {}
+	for j in others.size():
+		found[others[j]] = solved["weights"][j]
+	var out: Dictionary = face.duplicate()
+	out["look"] = with_weights(look, found)
+	out["weights"] = (face["weights"] as Dictionary).merged(found, true)
+	out["stood"] = solved["poses"][0]
+	out["read"] = read
+	out["rms"] = solved["rms"]
+	return out
+
+
+## How far each of the keys of [param m] (model()'s) may go, below and above, and how sure it is, before any photo, that it does not: as
+## weights. [param front]: the front photo's landmarks, whose lips tell how far the jaw may have dropped.
+static func _bounds(m: Dictionary, front: PackedVector3Array) -> Array[PackedFloat32Array]:
+	var head: PackedVector3Array = m["base"]
+	var parted: float = lips_parted(front) * head[CHEEKS[0]].distance_to(head[CHEEKS[1]])
 	var lower := PackedFloat32Array()
 	var upper := PackedFloat32Array()
 	var prior := PackedFloat32Array()
-	for key in used:
-		if is_expression(key):
-			lower.append(0.0)
-			upper.append(1.0)
-			prior.append(EXPRESSION_PRIOR)
-			continue
-		var reach: float = CharacterAppearance.slider_range(key)
-		lower.append(-reach)
-		upper.append(reach)
-		prior.append(_prior(key) * prior_scale * hold)
-	var learned: PackedFloat32Array = _learned_weights(solver, m, views, lower, upper) if learn else PackedFloat32Array()
-	if not learn and not centre.is_empty():
-		for j in used.size():
-			learned.append(0.0 if is_expression(used[j]) else clampf(float(centre.get(used[j], 0.0)), lower[j], upper[j]))
-	var view_list: Array = []
-	for v in views.size():
-		view_list.append({"points": views[v], "weight": view_weights[v] if v < view_weights.size() else 1.0})
-	var result: Dictionary = {"weights": learned, "rms": 0.0, "poses": []}
-	if refine or learned.is_empty():
-		result = solver.call("Fit", m["base"], m["normals"], m["deltas"], lower, upper, prior, landmark_weights(), view_list, ROUNDS,
-				learned)
-	var weights: PackedFloat32Array = result["weights"]
-	weights.resize(used.size())  # the learned weights alone stop before the expressions: 0
-	var fitted: CharacterAppearance = look.duplicate_appearance()
-	# The model was the body without its face sliders: the fitted face replaces them, the body's stay (emptied with
-	# them, a heavy or a muscular character came out of its photo with the default body).
-	fitted.modifiers = look.body_modifiers()
-	var by_key: Dictionary = {}
-	for j in used.size():
-		by_key[used[j]] = weights[j]
-		if is_expression(used[j]):
-			continue  # the photo's expression, not the face's shape
-		var id: int = CharacterAppearance.modifier_id(used[j])
-		if id != -1:
-			fitted.modifiers[id] = clampf(weights[j] / CharacterAppearance.slider_range(used[j]), -1.0, 1.0)
-	fitted.canonicalise()
-	return {"look": fitted, "weights": by_key, "rms": result["rms"], "poses": result["poses"]}
+	for key: String in m["keys"]:
+		var most: float = _most(key)
+		lower.append(0.0 if is_expression(key) else -most)
+		upper.append(clampf(parted / float(JAW_DROPS[key]), 0.0, 1.0) if JAW_DROPS.has(key) else most)
+		prior.append(1.0 / _usual(key) ** 2)
+	return [lower, upper, prior]
 
 
-## The shape keys' weights (the expressions' 0, after them) whose head is nearest the shape the learned map predicts
-## from the photos' landmarks [param views] (the front first): the starting point, and the ridge's centre, of the
-## landmark fit.
-static func _learned_weights(solver: Object, m: Dictionary, views: Array[PackedVector3Array], lower: PackedFloat32Array,
-		upper: PackedFloat32Array) -> PackedFloat32Array:
-	var data: FaceFitData = FaceFitData.load_shared()
-	var slots: Dictionary = view_slots(views)
-	var mask: int = 0
-	for view: int in slots:
-		mask |= 1 << view
-	var regression: Dictionary = data.regression(mask)
-	var picked: Array = []
-	var means := PackedFloat32Array()
-	for view in data.shape_view_turn.size():
-		if int(regression["mask"]) & (1 << view):
-			picked.append(views[slots[view]])
-			means.append_array(data.view_landmarks(view))
-	var target: PackedVector3Array = solver.call("Predict", picked, means, regression["feature_mean"], regression["feature_std"],
-			regression["beta"], data.shape_mean, data.shape_components, data.shape_component_std, MAX_SHAPE_SPREAD)
-	var shape_base: PackedVector3Array = m["shape_base"]
-	var k: int = (m["shape_deltas"] as PackedFloat32Array).size() / (shape_base.size() * 3)
-	var ridge := PackedFloat32Array()
-	for j in k:
-		ridge.append(_prior(m["keys"][j]) * SHAPE_RIDGE)
-	var result: Dictionary = solver.call("FitShape", shape_base, m["shape_deltas"], lower.slice(0, k), upper.slice(0, k), ridge, target,
-			SHAPE_ROUNDS)
-	var weights: PackedFloat32Array = result["weights"]
-	weights.resize(lower.size())
-	return weights
-
-
-## Which photo of [param views] stands for each view the regressions know: { view: index into views }. The first
-## photo is the front (view 0); a turned one (past TURNED) goes to the view of its side nearest its turn(), one
-## photo a side (the one nearest its view when two are).
-static func view_slots(views: Array[PackedVector3Array]) -> Dictionary:
-	var data: FaceFitData = FaceFitData.load_shared()
-	var slots: Dictionary = {0: 0}
-	var by_side: Dictionary = {}  # side (+1 / -1) -> [view, photo, distance]
-	for i in range(1, views.size()):
-		var t: float = turn(views[i])
-		if absf(t) < TURNED:
-			continue
-		for view in range(1, data.shape_view_turn.size()):
-			var typical: float = data.shape_view_turn[view]
-			if signf(typical) != signf(t):
-				continue
-			var off: float = absf(t - typical)
-			var side: int = int(signf(t))
-			if not by_side.has(side) or off < float(by_side[side][2]):
-				by_side[side] = [view, i, off]
-	for side: int in by_side:
-		slots[by_side[side][0]] = by_side[side][1]
-	return slots
-
-
-## The creator's shape sliders read from photos by the reader learnt on real faces (FaceFitData's reader_*, from
-## Ava-256's people): [param front] the front photo's landmarks, [param sides] the side ones' (any order: each goes
-## to its side by turn(), the one nearest SIDE_TURN kept per side, those outside FacePhotoCheck's MIN_SIDE_TURN ..
-## MAX_SIDE_TURN left out), for a [param female] or male base. { key: weight }, {} without a reader.
-static func read(front: PackedVector3Array, sides: Array[PackedVector3Array], female: bool) -> Dictionary:
-	var data: FaceFitData = FaceFitData.load_shared()
-	var solver: Object = native()
-	if data == null or solver == null or not data.has_reader():
-		return {}
-	var by_bit: Dictionary = {}  # 2: turned > 0, 4: turned < 0 (the reader's view bits)
-	var off: Dictionary = {}
-	for points in sides:
-		var t: float = turn(points)
-		if absf(t) < FacePhotoCheck.MIN_SIDE_TURN or absf(t) > FacePhotoCheck.MAX_SIDE_TURN:
-			continue  # too little turned to tell more than the front, or more than the reader learnt
-		var bit: int = 2 if t > 0.0 else 4
-		var d: float = absf(absf(t) - SIDE_TURN)
-		if not off.has(bit) or d < float(off[bit]):
-			off[bit] = d
-			by_bit[bit] = points
-	var mask := 1
-	for bit: int in by_bit:
-		mask |= bit
-	var r: Dictionary = data.reader(mask, female)
-	if r.is_empty():
-		return {}
-	var views: Array = [front]
-	for bit in [2, 4]:
-		if int(r["mask"]) & bit:
-			views.append(by_bit[bit])
-	var weights: PackedFloat32Array = solver.call("Read", views, r["mean_landmarks"], r["feature_mean"], r["feature_std"], r["beta"],
-			r["weight_mean"])
-	var out: Dictionary = {}
-	for k in data.reader_keys.size():
-		out[data.reader_keys[k]] = weights[k]
+## The landmarks of [param look]'s head at rest, as tall as it stands (m).
+static func marks_of(look: CharacterAppearance) -> PackedVector3Array:
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+	var body: PackedVector3Array = HumanBuilder.prepare().morph(order.targets, order.weights)
+	var out: PackedVector3Array = FaceFitData.load_shared().landmarks(body)
+	var stature: float = HumanBuilder.stature_of(order, body)
+	for i in out.size():
+		out[i] *= stature
 	return out
+
+
+## What each of the keys [param used] loads a face by for the creator's limits (CreatorLimits), per unit of its weight squared: below 0,
+## above it. A face is shown within a budget of that load, every slider shrunk alike when it is past it: fitted without a word of it, the
+## faces of 24 photos (2026-12-25) lost half of all their sliders gave them, and the brows' height followed the photos' with
+## r = 0.75 for 0.91.
+static func _loads(used: Array[String]) -> Array[PackedFloat32Array]:
+	var down := PackedFloat32Array()
+	var up := PackedFloat32Array()
+	for key in used:
+		var id: int = CharacterAppearance.modifier_id(key)
+		var reach: float = CharacterAppearance.slider_range(key)
+		down.append(CreatorLimits.weight(id, -1.0) / (reach * reach) if id != -1 else 0.0)
+		up.append(CreatorLimits.weight(id, 1.0) / (reach * reach) if id != -1 else 0.0)
+	return [down, up]
+
+
+## How far apart the lips of a photo are (its landmarks [param points]), over the face's width: 0 for shut ones.
+static func lips_parted(points: PackedVector3Array) -> float:
+	var gap: Vector3 = points[LIPS_INSIDE[0]] - points[LIPS_INSIDE[1]]
+	var width: Vector3 = points[CHEEKS[0]] - points[CHEEKS[1]]
+	return maxf(Vector2(gap.x, gap.y).length() / maxf(Vector2(width.x, width.y).length(), 1e-6) - LIPS_SHUT, 0.0)
 
 
 ## [param look] with its face's shape sliders set from [param weights] ({ key: weight }, at fit()'s scale).
@@ -344,25 +499,68 @@ static func with_weights(look: CharacterAppearance, weights: Dictionary) -> Char
 	return out
 
 
-## Where [param look]'s own landmarks fall on the photo whose landmarks are [param points] (FaceDetectNative
+## How the head of [param look] stands on the photo whose landmarks are [param points] (FaceDetectNative "points"), as fit() poses
+## one: { "scale", "basis", "origin" } (seen from afar, photo = scale * basis * head + origin, in (x, -y, -z) pixels), "pivot" and "near":
+## how much more the photo, taken from near, enlarges what is nearer than the pivot (laid() has both), "body": its vertices at rest (m,
+## as tall as it stands), wearing [param expression] (fit()'s "weights": only its expression keys), but for its smile, which only
+## "marks" has: its landmarks }. {} without the solver.
+## [param near]: 1 over the metres the photo was taken from (fit()'s "nears"); under 0, as its landmarks tell for this head. [param read]:
+## how far off the photo has each landmark (fit()'s); as is usual of photos where there is none.
+static func pose_on(look: CharacterAppearance, points: PackedVector3Array, expression: Dictionary = {}, near: float = -1.0,
+		read := PackedVector3Array()) -> Dictionary:
+	var solver: Object = native()
+	var data: FaceFitData = FaceFitData.load_shared()
+	if solver == null or data == null or not solver.has_method("Pose"):
+		return {}
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+	var body: PackedVector3Array = _with_expression(order, expression)
+	var stature: float = HumanBuilder.stature_of(order)
+	var normals: PackedVector3Array = data.normals(body)
+	for i in body.size():
+		body[i] *= stature
+	var marks: PackedVector3Array = data.landmarks(body)
+	var smiled: PackedVector3Array = data.smile_moves(marks, expression)
+	for i in marks.size():
+		marks[i] += smiled[i]
+	var seen: PackedVector3Array = read.duplicate() if not read.is_empty() else usually_off(points)
+	for i in marks.size():
+		seen[i] += marks[i]
+	var out: Dictionary = solver.call("Pose", seen, normals, landmark_weights(points), points, near)
+	out["body"] = body
+	out["marks"] = marks
+	return out
+
+
+## Where [param points] of a head (m) fall on the photo it stands on as [param stood] says (pose_on()'s, fit()'s "poses"): its pixels.
+static func laid(points: PackedVector3Array, stood: Dictionary) -> PackedVector2Array:
+	return native().call("Lay", points, stood)
+
+
+## The body of [param order], wearing the expressions of [param weights] (fit()'s), before its height is set.
+static func _with_expression(order: HumanBuilder.Order, weights: Dictionary) -> PackedVector3Array:
+	var morph: HumanMorph = HumanBuilder.prepare()
+	var body: PackedVector3Array = morph.morph(order.targets, order.weights)
+	for key: String in weights:
+		var slot: int = morph.bank.target_index(key) if is_expression(key) else -1
+		if slot != -1 and absf(float(weights[key])) > 0.001:
+			body = morph.with_target(body, slot, float(weights[key]))
+	return body
+
+
+## Where a reader would have [param look]'s own landmarks on the photo whose landmarks are [param points] (FaceDetectNative
 ## "points"), the head posed on it as fit() poses one: 478 points in the photo's pixels; empty without the solver.
 ## [param expression]: the photo's (fit()'s "weights": only its expression keys are worn), without which a smile reads
 ## as a gap of the mouth's shape. What a look made from a photo still misses of it: both sets drawn over the photo
 ## (photo_pairs --overlay) tell a head that could not follow its photo (they part) from one that follows it and still
 ## looks like anyone (they meet: the keys lack reach, or what tells a face apart is not in the landmarks).
 static func placed(look: CharacterAppearance, points: PackedVector3Array, expression: Dictionary = {}) -> PackedVector2Array:
-	var solver: Object = native()
-	var data: FaceFitData = FaceFitData.load_shared()
-	if solver == null or data == null or not solver.has_method("Place"):
+	var stood: Dictionary = pose_on(look, points, expression)
+	if stood.is_empty():
 		return PackedVector2Array()
-	var morph: HumanMorph = HumanBuilder.prepare()
-	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
-	var body: PackedVector3Array = morph.morph(order.targets, order.weights)
-	for key: String in expression:
-		var slot: int = morph.bank.target_index(key) if is_expression(key) else -1
-		if slot != -1 and absf(float(expression[key])) > 0.001:
-			body = morph.with_target(body, slot, float(expression[key]))
-	return solver.call("Place", data.landmarks(body), data.normals(body), landmark_weights(), points)
+	var marks: PackedVector3Array = usually_off(points)
+	for i in marks.size():
+		marks[i] += stood["marks"][i]
+	return laid(marks, stood)
 
 
 ## The bridge's sliders (PROFILE_KEYS) read on a profile photo: our head as [param look] has it (the other photos'

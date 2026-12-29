@@ -255,6 +255,7 @@ func _ready() -> void:
 		var body: Variant = players_list.get(uuid)
 		return body as Node3D if is_instance_valid(body) else null
 	crowd_borrow.bodies = func() -> Array: return players_list.values().filter(func(b: Variant) -> bool: return is_instance_valid(b))
+	crowd_borrow.frame_of = _search_parent_node
 	add_child(crowd_borrow)
 	lava_eruptions.planets = func() -> Dictionary: return props_list["planets"]
 	lava_eruptions.viewers = func() -> Dictionary: return LavaEruptions.viewer_positions(players_list.values())
@@ -2408,7 +2409,7 @@ func _register_player(spawned_entity_instance: Node, player_uuid: String, adopte
 		if bool(spawned_entity_instance.get("owns_mining_tool")):
 			spawned_entity_instance.server_stow_tools()
 	# Updates wired and seat settled: the posture this server holds, sent even at its defaults.
-	spawned_entity_instance.server_publish_spawn_state()
+	spawned_entity_instance.server_publish_spawn_state(not arriving)
 	players_list_creationdate[player_uuid] = Time.get_ticks_msec() + 500
 	_stream_adopt_waiting(player_uuid)  # what they carry, if it arrived first
 
@@ -2514,6 +2515,8 @@ func activate_object(event: Dictionary) -> void:
 	node.remove_meta(DORMANT_META)
 	node.process_mode = Node.PROCESS_MODE_INHERIT
 	_register_player(node, player_uuid, adopted)
+	if bool(node.get("is_npc")) and od.get("lent") is Dictionary:
+		crowd_borrow.adopt(node, od["lent"])
 	print("[zone] player %s woken for the hand-over" % player_uuid)
 
 

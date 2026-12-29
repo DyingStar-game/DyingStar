@@ -435,7 +435,7 @@ func _own_tilt_deg(terrain: Node) -> float:
 func _tilt_drop_m(tilt_deg: float, rec: Dictionary) -> float:
 	if is_nan(tilt_deg):
 		return NAN
-	return tan(deg_to_rad(tilt_deg)) * maxf(float(rec["hx"]), float(rec["hy"]))
+	return PortableMath.tangent(deg_to_rad(tilt_deg)) * maxf(float(rec["hx"]), float(rec["hy"]))
 
 
 ## Stand the building square on the surface: its +Y along the local radial,
@@ -585,10 +585,11 @@ static func record_from(data, rel: Transform3D, box_size: Vector3, box_local: Tr
 	var lonlat := HEALPix.vec2lonlat(local_pos.normalized())
 	var lon_r := deg_to_rad(lonlat.x)
 	var lat_r := deg_to_rad(lonlat.y)
-	var east := Vector3(-sin(lon_r), 0.0, -cos(lon_r))
-	var north := Vector3(-sin(lat_r) * cos(lon_r), cos(lat_r), sin(lat_r) * sin(lon_r))
+	var east := Vector3(-PortableMath.sine(lon_r), 0.0, -PortableMath.cosine(lon_r))
+	var south := PortableMath.sine(lat_r)
+	var north := Vector3(-south * PortableMath.cosine(lon_r), PortableMath.cosine(lat_r), south * PortableMath.sine(lon_r))
 	var x_axis := box_rel.basis.x.normalized()
-	var yaw := atan2(x_axis.dot(north), x_axis.dot(east))
+	var yaw := PortableMath.arc_tangent2(x_axis.dot(north), x_axis.dot(east))
 	# Half the footprint across the box's X and Z, the scale it stands under included.
 	var sb := box_local.basis.get_scale()
 	var sr := rel.basis.get_scale()

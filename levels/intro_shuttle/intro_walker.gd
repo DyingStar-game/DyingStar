@@ -76,6 +76,7 @@ var _pitch: float = 0.0
 var _visual: Node3D = null
 var _anim: AnimationPlayer = null
 var _skeleton: Skeleton3D = null
+var _hands: BodyHands = null
 var _head_bone: int = -1
 var _neck_bone: int = -1
 var _clip: StringName = &""
@@ -292,6 +293,7 @@ func _build_body() -> void:
 	# After the clip has posed the skeleton, each frame: a clip that keys the head's scale would bring it back.
 	_anim.mixer_applied.connect(_hide_head)
 	_anim.mixer_applied.connect(_follow_seated_pose)
+	_anim.mixer_applied.connect(_drive_hands)
 	_show_clip(CLIP_SEATED if _seated else CLIP_IDLE, 1.0, 0.0)
 
 
@@ -310,6 +312,13 @@ func _follow_seated_pose() -> void:
 		_seated_eye = head + SEATED_EYE_FROM_HEAD
 
 
+## Seated, the hands on the thighs, which the clip has them inside of.
+func _drive_hands() -> void:
+	if _hands != null:
+		_hands.on_lap = _seated
+		_hands.drive(get_process_delta_time())
+
+
 func _find_bones() -> void:
 	_fit_left = SEATED_FIT_FRAMES if _seated else 0
 	_skeleton = null
@@ -320,6 +329,10 @@ func _find_bones() -> void:
 	if found.is_empty():
 		return
 	_skeleton = found[0] as Skeleton3D
+	if _hands == null:
+		_hands = BodyHands.attach(_skeleton)
+	else:
+		_hands.remeasure(_skeleton)
 	_head_bone = _bone([&"Head", &"head"])
 	_neck_bone = _bone([&"Neck", &"neck"])
 

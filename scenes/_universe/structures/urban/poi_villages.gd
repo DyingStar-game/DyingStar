@@ -641,8 +641,9 @@ func client_talk_to(player: Node, citizen: int) -> void:
 
 
 ## SERVER: tell the clients which citizens are lent to a talking NPC ([param wire]: CrowdBorrows.held_wire), when it changed.
-func server_set_crowd_held(wire: String) -> void:
-	if wire == crowd_held:
+## [param again]: even if it did not, the server that had the village before may have spoken since.
+func server_set_crowd_held(wire: String, again: bool = false) -> void:
+	if wire == crowd_held and not again:
 		return
 	var s := PropSync.of(self)
 	if s == null or s.uuid == "":

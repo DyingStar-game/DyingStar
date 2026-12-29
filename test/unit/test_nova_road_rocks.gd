@@ -99,7 +99,7 @@ func _laid(layer: Dictionary, fine: bool, zones := {}) -> Array[Transform3D]:
 	var chunk := _chunk()
 	var vid := PackedInt32Array()
 	vid.resize((RES + 1) * (RES + 1))
-	var ground := NovaScatter.Ground.new(RES, chunk.grid, vid, _center, chunk.fine if fine else {})
+	var ground := NovaScatter.Ground.new(RES, chunk.grid, vid, _center, chunk.fine if fine else [])
 	var out: Array[Transform3D] = []
 	for rows: PackedFloat32Array in NovaScatter.lay_chunk([layer], NSIDE, _ipix, ground, zones).values():
 		for at in range(0, rows.size(), NovaScatter.ROW):
@@ -138,10 +138,10 @@ func test_a_rock_stands_on_the_cutting_the_chunk_draws() -> void:
 ## height of the plateau over the floor of the canyon, 180 m up (tarsis_3, 39.6487 W 24.8685 N).
 func test_a_cell_slid_onto_the_rim_of_a_crack_is_left_out() -> void:
 	var chunk := _chunk()
-	var refined := (chunk.fine.of as PackedInt32Array)
+	var refined := (chunk.fine[0] as PackedByteArray)
 	var cell := -1
 	for i in refined.size():
-		if refined[i] >= 0 and i % RES > 2 and i % RES < RES - 2:
+		if refined[i] > 0 and i % RES > 2 and i % RES < RES - 2:
 			cell = i
 			break
 	assert_gt(cell, -1)
@@ -156,9 +156,12 @@ func test_a_cell_slid_onto_the_rim_of_a_crack_is_left_out() -> void:
 	var ref := GradeRefine.build(pd, NSIDE, _ipix,
 			GradeRefine.Grid.new(RES, chunk.dirs, chunk.heights, chunk.band, PackedByteArray(), world), chunk.ctx, _hill, true)
 	assert_eq(int(ref.quads[cell]), 1, "still drawn finer")
-	assert_eq(int(ref.fine.of[cell]), -1, "its nodes are not where the grid says")
-	assert_gt((ref.fine.of as PackedInt32Array).count(-1), refined.count(-1), "and the cells sharing that corner")
-	assert_lt((ref.fine.of as PackedInt32Array).count(-1), refined.count(-1) + 5, "but no other")
+	var out: int = GradeRefine.FINE_LEFT_OUT
+	var levels: PackedByteArray = ref.fine[0]
+	assert_eq(refined.count(out), 0)
+	assert_eq(levels[cell], out, "its nodes are not where the grid says")
+	assert_between(levels.count(out), 1, 4, "and the cells sharing that corner, but no other")
+	assert_eq(levels.count(0), refined.count(0))
 
 
 func test_no_half_of_a_boulder_hangs_over_a_cutting() -> void:

@@ -14,9 +14,7 @@ const USERS := {
 	"res://scenes/_universe/environment/medium.gdshader": "res://scenes/player/medium_pass.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair.gdshader":
 			"res://scenes/_universe/characters/human/character_materials.gd",
-	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader":
-			"res://scenes/_universe/characters/human/character_materials.gd",
-	"res://assets/_universe/characters/human/shaders/human_hair_shell.gdshader":
+	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshaderinc":
 			"res://scenes/_universe/characters/human/character_materials.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader":
 			"res://scenes/_universe/characters/human/character_materials.gd",
@@ -192,7 +190,7 @@ func test_the_effects_listed_before_keep_sharing_the_air() -> void:
 ## Tarsis 3 a head stayed crisp 1 km away in the sea that hid the body (PROD report, 2026-12).
 const SEA_FADED_HAIR: Array[String] = [
 	"res://assets/_universe/characters/human/shaders/human_hair.gdshader",
-	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader",
+	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshaderinc",
 	"res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader",
 ]
 
@@ -202,6 +200,21 @@ func test_see_through_hair_fades_in_the_dust_sea() -> void:
 		var code: String = FileAccess.get_file_as_string(shader_path)
 		assert_string_contains(code, "dust_sea_light.gdshaderinc", "%s includes the sea" % shader_path.get_file())
 		assert_string_contains(code, "sea_fog_near_eye(length(VERTEX))", "%s fades its alpha" % shader_path.get_file())
+
+
+## One file draws the hairs of a head from afar, its eyebrows and lashes, and those of the nearest heads and beards
+## (HAIR_PORTRAIT): the fade is all of theirs, under none of its #ifdef.
+func test_the_sea_fades_every_kind_of_hair() -> void:
+	var under: int = 0
+	var fades: Array[int] = []
+	for line: String in FileAccess.get_file_as_string(SEA_FADED_HAIR[1]).split("\n"):
+		if line.begins_with("#if"):
+			under += 1
+		elif line.begins_with("#endif"):
+			under -= 1
+		elif line.contains("sea_fog_near_eye(length(VERTEX))"):
+			fades.append(under)
+	assert_eq(fades, [0] as Array[int], "once, and whatever is drawn")
 
 
 ## The eye's altitude is the one value the sea's fog of an effect needs that the aerial pass has no uniform of.

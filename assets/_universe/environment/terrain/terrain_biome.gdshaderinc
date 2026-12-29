@@ -145,8 +145,14 @@ const float NOVA_GLINT_ROUGH = 0.25;
 // 3-4 and 5-6 = the second and third materials (4.w = close-up tile, 6.w = hex tiling); 7 = parallax depth,
 // texture contrast, grain tile (m), own colour; 8 = tint, sparkle strength; 9 and 10 = the second and third
 // materials' tints and roughness offsets; 11 = the slabs (size, joints, veins, gloss); 12 = sparkle density, the first
-// material's roughness offset, grain strength; 13 = the slabs near a shore cliff (as 11), 14 to 16 = their three tints.
+// material's roughness offset, grain strength; 13 = the slabs near a shore cliff (as 11), 14 to 16 = their three tints;
+// 19 to 21 = the corundum rock's light, dark and core tints, with how much of it, its gloss and its veins; 22 = its clarity;
+// 23 and 24 = the first two materials' tints when the star is low (a chameleon stone), 23.w how much of them, 24.w how
+// soft the second material's edge is.
 uniform sampler2D nova_params : filter_nearest, repeat_disable;
+// The sines of the star's height between which this body's air reddens its light (AtmosphereProfile.evening_sines, set by
+// PlanetTerrain): x full evening, y still day. A chameleon stone turns between the two (columns 23 and 24).
+uniform vec2 nova_evening = vec2(0.0, 0.01);
 // Dying Cliffs (ShoreSlabBand): a map round the viewer of how far inland (m) of the nearest shore cliff's lip the ground
 // is, its centre (body frame, m), axes and side (m). A rock plateau's ground (column 13) is slabs within
 // shore_band_full_m of the lip, fading out over shore_band_fade_m along a broken edge.
@@ -198,7 +204,11 @@ varying flat float detail_layer;
 varying float detail_scale;
 varying float cam_dist;  // camera -> fragment distance (m), for the far-distance radial normal blend
 varying vec3 planet_radial_world;  // true smooth sphere normal (world space): terminator + star NdotL
-varying float crack_w;  // CUSTOM0.w on a chunk that paints the crack network: the depth it keeps there (PlanetChunk)
+// CUSTOM0.w (PlanetChunk): on a chunk that paints the crack network, the depth it keeps there; on one that carves it, the
+// distance (m) to the nearest canal wall, < 0 in the canal, on the wall 0 at the rim and -0.05 at the foot.
+varying float crack_w;
+varying float crack_drop;  // metres under the ground, on a skirt
+varying float cor_alt;  // the altitude (m) over crack_body_radius, exact within a chunk (corundum_rock.gdshaderinc)
 varying vec3 body_pos;  // the surface point in the body's frame (chunk_center_local + surface): the painted cracks' lookup
 varying vec4 rock;  // CUSTOM1: rocky terrain intensity × envelope, small-block size (m), level + 8 × type, altitude (m)
 varying vec4 nova_w;  // CUSTOM3: Nova weight of each palette slot
@@ -215,6 +225,10 @@ varying vec3 nova_fine_pos;
 // Canyon strata by altitude (COLOR.a < 1 only on canyon ground): canyon_strata_albedo().
 #include "res://assets/_universe/environment/terrain/canyon_strata.gdshaderinc"
 #include "res://assets/_universe/environment/terrain/ground_slabs.gdshaderinc"
+#ifdef NOVA
+// The ground's zones blended into each other from an orbit: orbit_ground_share(), orbit_ground_colour().
+#include "res://assets/_universe/environment/terrain/orbit_colours.gdshaderinc"
+#endif
 
 
 // ── The crack network painted where it is not carved (2026-12-06) ──
@@ -362,7 +376,9 @@ float crack_edge_m(vec3 dir, float eff, out vec3 edge_n) {
 }
 
 
-// The painted crack's light. The section is the carved one (ArideDesertCorundumPlateauTerrain.crack_offset_from_edge):
+#include "res://assets/_universe/environment/terrain/crack_view.gdshaderinc"
+
+// The painted crack's light, on a ground without the corundum's own rock. The section is the carved one (ArideDesertCorundumPlateauTerrain.crack_offset_from_edge):
 // vertical walls crack_depth_m high, a flat floor crack_width_m wide. Across the crack, u runs from the near cell's rim
 // (-w/2) to the far one's (+w/2) along the edge normal n. With the star at height e over the ground and its
 // horizontal share l along n, the wall on the star's side shades the floor over depth * |l| / e; the wall facing the
@@ -370,7 +386,7 @@ float crack_edge_m(vec3 dir, float eff, out vec3 edge_n) {
 // part is lit here from the real star direction, so the cracks turn with the day like the carved ones.
 // Returns the albedo factor over the crack (1 = the ground as it is) and its coverage of the pixel in .y.
 vec2 crack_paint_light(vec3 bp, float pixel_m, vec3 up_w, vec3 sun_w, vec3 eye_w, mat3 body_to_world, float slope) {
-	if (crack_paint <= 0.0 || chunk_pitch_m < crack_width_m * 0.5) {
+	if (crack_paint <= 0.0 || chunk_pitch_m < crack_width_m * CRACK_CARVE_PITCH) {
 		return vec2(1.0, 0.0);  // off, or this chunk carves the network itself
 	}
 	vec3 dir = normalize(bp);
@@ -620,6 +636,13 @@ vec3 shore_wall_rock(vec3 p, vec3 dx, vec3 dy, vec3 n, vec3 mod, vec4 tint, floa
 	bend = dn;
 	return hue * clamp(lum, 0.4, 1.8);
 }
+
+// The corundum plateaus' rock (Nova "ground/corundum*"): corundum_rock().
+#include "res://assets/_universe/environment/terrain/corundum_rock.gdshaderinc"
+#ifdef NOVA
+// The rock laid bare by a canyon, the ground's own: canyon_rock().
+#include "res://assets/_universe/environment/terrain/canyon_rock.gdshaderinc"
+#endif
 
 // Triplanar read of a Nova texture array at tiling s (planes: X → zy, Y → xz, Z → xy), each projection at
 // its own position (the columns of pm: steep parallax), over the projections weighing more than
@@ -1001,7 +1024,8 @@ vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept) {
 				+ nova_noise(p * sp * 2.0 + off, WRAP * sp * 2.0) * 0.35;
 		// A blend of noises gathers around 0.5: stretched so pa.w is about the share it covers.
 		where = clamp((where - 0.5) * 1.8 + 0.5, 0.0, 1.0) + (0.5 - h) * 0.35;
-		float c = smoothstep(1.0 - pa.w - 0.07, 1.0 - pa.w + 0.07, where);
+		float soft = k == 0 ? nova_param(id, 24).w : 0.07;
+		float c = smoothstep(1.0 - pa.w - soft, 1.0 - pa.w + soft, where);
 		if (k == 0) {
 			cover.x = c;
 		} else {
@@ -1057,6 +1081,13 @@ void vertex() {
 	planet_radial_world = far_light_radial(MODEL_MATRIX, VERTEX + CUSTOM0.xyz);
 	body_pos = chunk_center_local + VERTEX + CUSTOM0.xyz;
 	crack_w = CUSTOM0.w;
+	crack_drop = max(dot(CUSTOM0.xyz, normalize(body_pos)), 0.0);
+	{
+		vec3 v = VERTEX + CUSTOM0.xyz;
+		float l = length(chunk_center_local);
+		float r = dot(v, normalize(body_pos));
+		cor_alt = r - max(dot(v, v) - r * r, 0.0) / (2.0 * l) + (l - crack_body_radius);
+	}
 	detail_layer = UV2.x;    // integer layer index (0 = blank)
 	detail_scale = UV2.y;    // per-biome tiling scale (world-space)
 	nova_w     = CUSTOM3;
@@ -1066,6 +1097,18 @@ void vertex() {
 	// VERTEX already stores the final geometry position (dropped for
 	// skirt vertices, surface for terrain) — no displacement needed.
 }
+
+// The view whose depth pass is being drawn (GroundPassFlag): its camera's back axis, its projection's vertical scale. Zero, the
+// default: none is.
+uniform sampler2D depth_pass_view : filter_nearest, repeat_disable, hint_default_transparent;
+
+
+// Whether this is that pass of that view: a mirror or a reflection probe never recognises itself in it.
+bool in_depth_pass(mat4 inv_view, mat4 projection) {
+	vec4 view = texelFetch(depth_pass_view, ivec2(0), 0);
+	return view.w > 0.0 && distance(view.xyz, inv_view[2].xyz) < 1e-4 && abs(abs(projection[1][1]) - view.w) < 1e-3;
+}
+
 
 void fragment() {
 	// ── Base biome colour from vertex color ─────────────────────────
@@ -1214,6 +1257,7 @@ void fragment() {
 	}
 
 	// Cliff face tint (applied regardless of layer swap — greys/roughens steep rock).
+	vec3 own_color = biome_color;
 	biome_color = mix(biome_color, cliff_tint.rgb, cliff_factor * cliff_tint_strength);
 
 	// Blend: detail 0.5 = no change, <0.5 darkens, >0.5 brightens.
@@ -1225,13 +1269,30 @@ void fragment() {
 	// weights sharpened against the texture's own brightness (a height blend: the transition follows
 	// the grain of the ground instead of the triangles).
 	// A variant with no texture keeps this shader's own detail (mod, sn_m) under its other settings.
-	float st_sum = nova_on ? dot(nova_w, vec4(1.0)) : 0.0;
+	// In the depth pass of the game's view, the mesh's normal is enough: its rock is worked out once, with the colours.
+	float st_sum = nova_on && !in_depth_pass(INV_VIEW_MATRIX, PROJECTION_MATRIX) ? dot(nova_w, vec4(1.0)) : 0.0;
 	vec3 st_col = vec3(1.0);
 	float st_rough = roughness;
 	// How much of the fragment is a glinting grain (sparkle, below).
 	float glint_on = 0.0;
+	// The corundum rock's share of the fragment and its specular.
+	float cor_w = 0.0;
+	float cor_spec = 0.0;
+	vec3 cor_col = vec3(0.0);
+	float cor_glow = 0.0;
+	float crack_day = 1.0;  // how much of the sun comes down to a point of a canal
 	float mod_detail = mod;
 	vec3 sn_detail = sn_m;
+	// A canyon's rock (canyon_rock.gdshaderinc): how much of the fragment it is, then what it is worked out from and gives.
+	float cy_w = canyon_pack_range.z > 0.5 && (rock.w > 0.5 * CANYON_PACK_FLAG || crack_w > 15000.0) ? canyon_weights(COLOR.a).x : 0.0;
+	float cy_sum = 0.0;
+	float cy_cor = 0.0;
+	vec3 cy_light = vec3(0.0);
+	vec3 cy_deep = vec3(0.0);
+	float cy_rough = 0.0;
+	float cy_bed = 0.0;
+	float cy_flat = 0.0;  // how much of the canyon's flat ground it is: floor, scree, benches
+	float cy_steep = 0.0;
 	if (st_sum > 0.004) {
 		// A sharp choice between the three projections: the planet's ground faces no axis over most of its
 		// surface, and a wide blend lays two stretched copies of every stone over each other.
@@ -1268,6 +1329,65 @@ void fragment() {
 		float shore_wall_w = shore_in.y < 1e8
 				? shore_band_edge(shore_in.y, tri_pos) * (1.0 - smoothstep(0.55, 0.75, dot(geo_n, slab_up))) : 0.0;
 		shore_w *= smoothstep(0.82, 0.93, dot(nrm_m, slab_up));
+		// A chunk that paints the canals instead of carving them (crack_view).
+		bool crack_painted = chunk_pitch_m >= crack_width_m * CRACK_CARVE_PITCH;
+		float crack_cover = 0.0;
+		float crack_past_m = 1000.0;
+		vec3 crack_hit;
+		float crack_fall;
+		float crack_into;
+		vec3 crack_wall_n;
+		vec3 crack_dx = tri_dx;
+		vec3 crack_dy = tri_dy;
+		if (crack_paint > 0.0) {
+			vec3 sun_m = w2m * star_dir_world;
+			if (crack_painted) {
+				if (crack_w > 0.01) {
+					vec3 ray = -normalize(nova_view);
+					crack_cover = crack_view(body_pos, slab_up, ray, crack_drop, tri_dx, tri_dy, crack_past_m, crack_hit, crack_fall,
+							crack_into, crack_wall_n) * clamp(crack_w * 2.0, 0.0, 1.0) * crack_paint;
+					if (crack_cover > 0.0) {
+						if (crack_into <= 0.0) {
+							// On the wall a pixel is as long as the ray makes it.
+							float facing = min(dot(ray, crack_wall_n), -0.12);
+							crack_dx -= ray * (dot(tri_dx, crack_wall_n) / facing);
+							crack_dy -= ray * (dot(tri_dy, crack_wall_n) / facing);
+						}
+						float lit = crack_sunlit(body_pos + crack_hit, slab_up, sun_m, crack_fall,
+								max(min(slab_pix_m, sqrt(length(crack_dx) * length(crack_dy))), 2.0));
+						if (crack_into <= 0.0) {
+							lit *= crack_faces(crack_wall_n, sun_m);
+						}
+						crack_day = mix(1.0, lit, crack_cover);
+						// Past radial_blend_far the light is the smooth ground's: what the wall takes of it is said here.
+						if (crack_into <= 0.0) {
+							crack_day *= mix(1.0, clamp(dot(sun_m, crack_wall_n) / max(dot(sun_m, slab_up), 0.15), 0.0, 1.4),
+									far_light_blend(cam_dist) * crack_cover);
+						}
+					}
+				}
+			} else if (crack_w <= 0.0 && cam_dist > 380.0) {
+				// Carved, past the reach of the cast shadows: the same shade.
+				float fall = crack_depth_m * (crack_w < -1.5 && crack_w > -3.5 && dot(geo_n, slab_up) < 0.7 ? clamp(-crack_w - 2.0, 0.0, 1.0)
+						: dot(geo_n, slab_up) < 0.5 ? clamp(crack_w / -0.05, 0.0, 1.0) : 1.0);
+				float lit = crack_sunlit(body_pos, slab_up, sun_m, fall, max(slab_pix_m, 2.0));
+				if (dot(geo_n, slab_up) < 0.5) {
+					lit *= crack_faces(geo_n, sun_m);
+				}
+				crack_day = mix(1.0, lit, smoothstep(380.0, 490.0, cam_dist));
+			}
+		}
+#ifdef NOVA
+		if (cy_w > 0.003 && crack_w < 15000.0) {
+			float stands = dot(nrm_m, slab_up);
+			float face_up = canyon_face_up(tri_dx, tri_dy, slab_up, stands);
+			cy_bed = smoothstep(0.47, 1.0, canyon_weights(COLOR.a).y) * smoothstep(0.80, 0.95, face_up);
+			cy_steep = 1.0 - canyon_flat(stands, face_up);
+			cy_flat = max(1.0 - cy_steep, cy_bed);
+		}
+#endif
+		// How far the evening is here, 0 by day and 1 from the full evening to the end of the night.
+		float night = 1.0 - smoothstep(nova_evening.x, nova_evening.y, dot(star_dir_world, planet_radial_world));
 		for (int i = 0; i < 4; i++) {
 			cols[i] = vec3(1.0);
 			nrms[i] = sn_detail;
@@ -1291,6 +1411,29 @@ void fragment() {
 			// Slabs near enough to be the whole look (ground_slabs.gdshaderinc): the ground's own textures, its overlays
 			// and its relief are not read at all (they would only be thrown away under the slabs).
 			vec4 p11 = nova_param(id, 11);
+			vec4 p19 = nova_param(id, 19);
+			if (cy_w > 0.003) {
+				// The mean of this ground as it is drawn, which its rock is: its image's, its gain, its tint.
+				vec3 tone = own_color;
+				vec3 dark = pow(max(tone, vec3(0.0)), vec3(1.40)) * 0.50;
+				if (p19.a > 0.0) {
+					dark = mix(dark, nova_param(id, 20).rgb * 0.95, 0.22);
+				} else {
+					vec4 dusk = night > 0.0 ? nova_param(id, 23) : vec4(0.0);
+					vec3 mean = p0.x >= 0.0 ? textureLod(nova_albedo, vec3(0.5, 0.5, p0.x), 16.0).rgb * p1.x : vec3(1.0);
+					tone = mix(vec3(1.0), mean, p0.w) * mix(p8.rgb, dusk.rgb, dusk.w * night) * mix(own_color, vec3(1.0), p7.w) / 0.72;
+					// Its dark is a deeper hue of it: greyer, a pale ground's walls were a grey rock from elsewhere.
+					float lum = dot(tone, vec3(0.2126, 0.7152, 0.0722));
+					dark = max(mix(vec3(lum), tone, 2.0), vec3(0.0)) * pow(lum, 0.40) * 0.50;
+				}
+				cy_sum += wi;
+				cy_light += wi * tone * 0.72;
+				cy_deep += wi * dark;
+				cy_cor += p19.a > 0.0 ? wi : 0.0;
+				if (cy_w > 0.99 && (cy_flat <= 0.0 || p19.a > 0.0)) {
+					continue;  // nothing of the ground itself shows
+				}
+			}
 			// The shore cliff's slabs (column 13, their tints in 14 to 16, the colour itself: own colour 1), where the
 			// variant has none of its own.
 			bool shore_slab = p11.x <= 0.0 && shore_w > 0.0 && nova_param(id, 13).x > 0.0;
@@ -1304,6 +1447,68 @@ void fragment() {
 				rgh[i] = 0.84;
 				wts[i] = pow(max(wi, 1e-4), p1.w);
 				wsum += wts[i];
+				continue;
+			}
+			// A corundum plateau's rock (corundum_rock.gdshaderinc) is the whole look: none of the ground's textures is read.
+			if (p19.a > 0.0 && !(shore_slab && shore_w > 0.999)) {
+				vec4 p20 = nova_param(id, 20);
+				vec4 p21 = nova_param(id, 21);
+				vec3 cb;
+				vec3 ca;
+				float cr;
+				float cs;
+				float cg;
+				// A chunk that paints the canals instead of carving them paints the plateau's blocks too.
+				float rim_d = !crack_painted ? crack_w : crack_w > 0.95 ? 4000.0 : 3000.0;
+				vec3 rock_prm = vec3(p20.a, p21.a, nova_param(id, 22).x);
+				vec3 rock_n = nrm_m;
+				vec3 rich = pow(p20.rgb, vec3(1.0 / 2.2));  // the rock's dark tint as the vertices' colours are written
+				if (crack_cover < 1.0) {
+					// Along a canal the rock is richer (RockImpurity), as the carved chunk's vertices say.
+					vec3 tone = crack_painted ? mix(own_color, rich, crack_richness(0.0) * (1.0 - clamp(crack_past_m / 22.0, 0.0, 1.0))) : own_color;
+					corundum_rock(tri_pos, cor_alt, slab_up, rim_d > COR_BLOCK ? nrm_m : geo_n, tri_dx, tri_dy, normalize(nova_view), rim_d,
+							UV, tone, p20.rgb, rock_prm, cam_dist, slab_pix_m, ca, cb, cr, cs, cg);
+				}
+				if (crack_cover > 0.0) {
+					vec3 cna = crack_into > 0.0 ? slab_up : crack_wall_n;
+					float down = clamp(crack_fall / crack_depth_m, 0.0, 1.0);
+					vec3 cna_a;
+					vec3 cna_b;
+					float cna_r;
+					float cna_s;
+					float cna_g;
+					corundum_rock(tri_pos + crack_hit, cor_alt - crack_fall, slab_up, cna, crack_dx, crack_dy, normalize(nova_view),
+							crack_into > 0.0 ? -max(crack_into, 0.06) : -0.05 * down, vec2(0.0),
+							mix(own_color, rich, crack_richness(down)), p20.rgb, rock_prm, cam_dist, slab_pix_m,
+							cna_a, cna_b, cna_r, cna_s, cna_g);
+					ca = crack_cover < 1.0 ? mix(ca, cna_a, crack_cover) : cna_a;
+					cb = crack_cover < 1.0 ? mix(cb, cna_b, crack_cover) : cna_b;
+					cr = crack_cover < 1.0 ? mix(cr, cna_r, crack_cover) : cna_r;
+					cs = crack_cover < 1.0 ? mix(cs, cna_s, crack_cover) : cna_s;
+					cg = crack_cover < 1.0 ? mix(cg, cna_g, crack_cover) : cna_g;
+					rock_n = normalize(mix(nrm_m, cna, crack_cover));
+				}
+				cor_glow += pow(max(wi, 1e-4), p1.w) * cg;
+				if (shore_slab) {
+					float sj;
+					vec3 sb;
+					vec3 slab = ground_slab(tri_pos, slab_up, tri_dx, tri_dy, nova_param(id, 13), nova_param(id, 14).rgb,
+							nova_param(id, 15).rgb, nova_param(id, 16).rgb, cam_dist, slab_pix_m, sj, sb);
+					ca = mix(ca, slab * shore_light_comp, shore_w);
+					cb = mix(cb, sb, shore_w);
+				}
+				cor_col += pow(max(wi, 1e-4), p1.w) * ca;  // whole at the end: a tint without blue cannot be divided out
+				cols[i] = ca / max(biome_color, vec3(0.02));
+				nrms[i] = normalize((dot(geo_n, slab_up) < 0.5 && rim_d > -1.5 && rim_d < COR_PAINT ? geo_n : rock_n) + cb);
+				rgh[i] = cr;
+				grain_s[i] = 0.0;
+				grain_t[i] = 0.2;
+				glint_s[i] = p8.a;
+				glint_d[i] = p12.x;
+				wts[i] = pow(max(wi, 1e-4), p1.w);
+				wsum += wts[i];
+				cor_w += wts[i];
+				cor_spec += wts[i] * cs;
 				continue;
 			}
 			if ((p11.x > 0.0 || (shore_slab && shore_w > 0.999)) && cam_dist < 4500.0) {
@@ -1400,14 +1605,16 @@ void fragment() {
 			// The second and third materials (sand, gravel, dust…), in patches, one over the other (nova_overlay_cover).
 			// Columns 3-4 of the parameters hold the second, 5-6 the third, laid out alike.
 			vec4 over_a[2] = vec4[](nova_param(id, 3), nova_param(id, 5));
+			// The first material again (same images, same tile) is only another tint: no texture is read for it.
+			bool again[2] = bool[](p0.x >= 0.0 && over_a[0].xyz == p0.xyz, p0.x >= 0.0 && over_a[1].xyz == p0.xyz);
 			vec2 cover = vec2(-1.0);
 			if (late) {
 				cover = nova_overlay_cover(id, pp, hex_orh.b, vec2(where_kept[0], where_kept[1]));
 			}
 			// An overlay at full cover that has its own normal (or no relief asked at all) leaves nothing of what
 			// lies under it.
-			bool hid0 = plain && cover.x >= 1.0 && (over_a[0].y >= 0.0 || p1.y <= 0.0);
-			bool hid1 = plain && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
+			bool hid0 = plain && !again[0] && cover.x >= 1.0 && (over_a[0].y >= 0.0 || p1.y <= 0.0);
+			bool hid1 = plain && !again[0] && !again[1] && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
 			bool shown = !(hid0 || hid1);
 			if (hex) {
 				if (shown) {
@@ -1448,7 +1655,8 @@ void fragment() {
 				tex = nova_contrast(tex, p0.x, contrast);
 			}
 			cols[i] = p0.x >= 0.0 ? mix(vec3(1.0), tex * p1.x, p0.w) : vec3(mod_detail);
-			cols[i] *= p8.rgb;
+			vec4 p23 = night > 0.0 ? nova_param(id, 23) : vec4(0.0);
+			cols[i] *= mix(p8.rgb, p23.rgb, p23.w * night);
 			// Occlusion, roughness and height of the ground, when it has the image for them: the hollows
 			// darken, the surface shines or not point by point, and "low" is a real height instead of a
 			// dark texel. Without the image: no occlusion, the one roughness, the texel's brightness.
@@ -1466,7 +1674,7 @@ void fragment() {
 			}
 			if (!late) {
 				cover = nova_overlay_cover(id, pp, orh.b, vec2(where_kept[0], where_kept[1]));
-				hid1 = plain && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
+				hid1 = plain && !again[0] && !again[1] && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
 			}
 			float over[2] = float[](cover.x, cover.y);
 			// The second material whole under the third, which sets the roughness too: not read either.
@@ -1481,7 +1689,10 @@ void fragment() {
 					float sb = snap_scale(1.0 / max(pa.z, 0.01));
 					vec3 tex_b;
 					vec3 orh_b = vec3(1.0, 1.0, 0.5);
-					if (hex) {
+					if (again[k]) {
+						tex_b = tex;
+						orh_b = orh;
+					} else if (hex) {
 						nova_hex_tri(pm, tri_dx, tri_dy, sb, tw, vec3(pa.x, pa.y, pb.z), p1.y, nrm_m,
 								tex_b, orh_b, over_n[k]);
 					} else {
@@ -1490,9 +1701,14 @@ void fragment() {
 							orh_b = nova_tri_orh(pb.z, pm, sb, tw, tri_dx, tri_dy);
 						}
 					}
-					tex_b = nova_contrast(tex_b, pa.x, contrast);
+					if (!again[k]) {
+						tex_b = nova_contrast(tex_b, pa.x, contrast);
+					}
 					// Its tint and roughness offset (column 9 for the second, 10 for the third).
 					vec4 pt = nova_param(id, 9 + k);
+					if (k == 0 && p23.w > 0.0) {
+						pt.rgb = mix(pt.rgb, nova_param(id, 24).rgb, p23.w * night);
+					}
 					vec3 col_b = mix(vec3(1.0), tex_b * pb.y, p0.w) * pt.rgb;
 					if (pb.z >= 0.0) {
 						col_b *= mix(1.0, orh_b.r, NOVA_AO);
@@ -1547,7 +1763,7 @@ void fragment() {
 				}
 			}
 			for (int k = 0; k < 2; k++) {
-				if (over[k] > 0.0 && over_a[k].y >= 0.0 && p1.y > 0.0) {
+				if (over[k] > 0.0 && !again[k] && over_a[k].y >= 0.0 && p1.y > 0.0) {
 					float sb = snap_scale(1.0 / max(over_a[k].z, 0.01));
 					nrms[i] = normalize(mix(nrms[i], hex ? over_n[k]
 							: nova_tri_normal(over_a[k].y, pm, sb, tw, nrm_m, p1.y, tri_dx, tri_dy), over[k]));
@@ -1595,6 +1811,10 @@ void fragment() {
 					gt = grain_t[i];
 				}
 			}
+			cor_spec /= max(cor_w, 1e-6);
+			cor_col /= max(cor_w, 1e-6);
+			cor_glow /= max(cor_w, 1e-6);
+			cor_w = cor_w / wsum * clamp(st_sum, 0.0, 1.0);
 			st_sum = clamp(st_sum, 0.0, 1.0);
 			st_col = mix(vec3(1.0), c, st_sum);
 			st_rough = r;
@@ -1626,6 +1846,29 @@ void fragment() {
 		} else {
 			st_sum = 0.0;
 		}
+#ifdef NOVA
+		if (cy_sum > 0.0) {
+			cy_light /= cy_sum;
+			cy_deep /= cy_sum;
+			cy_cor /= cy_sum;
+			if (cy_w < 0.99) {
+				// Past the rim the ground takes over in tongues, not along the line; what is steep is rock as long as it climbs.
+				cy_w = max(smoothstep(0.30, 0.70, cy_w + (cor_n(tri_pos.xz + tri_pos.yy, 9.0).x - 0.5) * 0.7
+						+ (cor_n(tri_pos.zx + tri_pos.yy, 2.3).x - 0.5) * 0.4), cy_steep * smoothstep(0.004, 0.03, cy_w));
+			}
+			vec3 cy_bend;
+			float cy_wall;
+			canyon_rock(tri_pos, cor_alt, slab_up, nrm_m, tri_dx, tri_dy, crack_w, vec3(UV, detail_scale), cy_bed, cy_flat,
+					cy_cor > 0.01, cy_light, cy_deep, cam_dist, slab_pix_m, cy_light, cy_bend, cy_rough, cy_wall);
+			// The flat ground of a canyon is its biome's own; only a corundum plateau's is drawn with the rock.
+			cy_w *= 1.0 - cy_flat * (1.0 - cy_cor);
+			sn_m = normalize(mix(sn_m, normalize(nrm_m + cy_bend), cy_w));
+			cor_glow = cor_w * (1.0 - cy_w) * cor_glow + cy_w * cy_cor * mix(0.35, 1.0, cy_wall);
+			cor_w *= 1.0 - cy_w;
+		} else {
+			cor_glow *= cor_w;
+		}
+#endif
 	} else {
 		st_sum = 0.0;
 	}
@@ -1635,27 +1878,58 @@ void fragment() {
 	mod *= rock_blocks(rock, tri_pos, nrm_m, w2m * planet_up, cam_dist, sn_m);
 	shaded_normal = normalize(m2w * sn_m);
 	ALBEDO = clamp(biome_color * st_col * mod * albedo_multiplier, vec3(0.0), vec3(1.0));
-	// Canyon strata (canyon_strata.gdshaderinc): the layer's colour in place of the zone's tint, on canyon ground only,
-	// at the vertex's altitude (CUSTOM1.w); its rubble rougher than its cliffs.
-	float cy_rough = 0.0;
-	ALBEDO = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, slope,
-			canyon_face_up(tri_dx, tri_dy, w2m * planet_up, slope), cam_dist, cy_rough);
+	if (cor_w > 0.0) {
+		ALBEDO = mix(ALBEDO, clamp(cor_col, vec3(0.0), vec3(1.0)), cor_w);
+	}
+	// From an orbit, the zones' blended colours (orbit_colours.gdshaderinc); the canals' shade over them is then the painted
+	// network's, whose cracks thinner than a pixel average (crack_view takes one of its points a pixel: grain).
+	float from_orbit = 0.0;
+#ifdef NOVA
+	from_orbit = orbit_ground_share(cam_dist) * COLOR.a;
+	if (from_orbit > 0.0) {
+		ALBEDO = orbit_ground_colour(ALBEDO, body_pos, cam_dist, from_orbit);
+	}
+#endif
+	// A canyon's rock in place of the ground's; on a body without Nova, its beds' colours (canyon_strata.gdshaderinc) at the
+	// vertex's altitude (CUSTOM1.w), its rubble rougher than its cliffs.
+	float strata_rough = 0.0;
+	if (cy_sum > 0.0) {
+		ALBEDO = mix(ALBEDO, clamp(cy_light, vec3(0.0), vec3(1.0)), cy_w * (1.0 - from_orbit));
+	} else {
+		cy_w = 0.0;
+	}
+	if (cor_w > 0.0) {
+		// In a canal's shade: the sky's light only, a little bluer.
+		ALBEDO *= mix(vec3(1.0), mix(crack_paint_shade * vec3(0.87, 0.91, 1.0), vec3(1.0), min(crack_day, 1.0)) * max(crack_day, 1.0), cor_w * (1.0 - from_orbit));
+	}
+	if (cor_glow > 0.0) {
+		// The walls are translucent: a little of the day comes through the rock, into their shade too.
+		EMISSION += ALBEDO * star_light_color * star_light_energy * COR_GLOW * cor_glow * (1.0 - from_orbit)
+				* smoothstep(-0.02, 0.3, dot(star_dir_world, planet_radial_world));
+	}
+	if (cy_sum <= 0.0) {
+		ALBEDO = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, slope,
+				canyon_face_up(tri_dx, tri_dy, w2m * planet_up, slope), cam_dist, strata_rough);
+	}
 	// The crack network painted where this chunk is too coarse to carve it, lit by the star (crack_paint_light).
-	if (crack_paint > 0.0) {
+	if (crack_paint > 0.0 && (cor_w < 1.0 || from_orbit > 0.0)) {
 		float pixel_m = length(fwidth(body_pos));
 		vec3 eye_w = normalize((INV_VIEW_MATRIX * vec4(-VERTEX, 0.0)).xyz);
 		vec2 ck = crack_paint_light(body_pos, pixel_m, planet_radial_world, star_dir_world, eye_w,
 				mat3(MODEL_MATRIX), dot(normalize(world_normal), planet_radial_world));
 		// The shade is the sky's: a little bluer than the ground's own colour.
 		vec3 tint = mix(vec3(0.82, 0.88, 1.0), vec3(1.0), clamp(ck.x, 0.0, 1.0));
-		ALBEDO = mix(ALBEDO, clamp(ALBEDO * ck.x * tint, vec3(0.0), vec3(1.0)), ck.y);
+		ALBEDO = mix(ALBEDO, clamp(ALBEDO * ck.x * tint, vec3(0.0), vec3(1.0)), ck.y * max(1.0 - max(cor_w, cy_w), from_orbit));
 	}
 
 	// Increase roughness on steep cliff faces for a more matte rock look.
 	ROUGHNESS = mix(mix(roughness, st_rough, st_sum), min(roughness + 0.1, 1.0), cliff_factor);
-	ROUGHNESS = clamp(ROUGHNESS + cy_rough, 0.0, 1.0);
+	ROUGHNESS = clamp(ROUGHNESS + strata_rough, 0.0, 1.0);
 	METALLIC  = metallic;
-	SPECULAR  = 0.5 + 0.5 * glint_on;
+	ROUGHNESS = mix(ROUGHNESS, st_rough, cor_w);  // its walls are polished too
+	SPECULAR  = mix(0.5 + 0.5 * glint_on, cor_spec, cor_w);
+	ROUGHNESS = mix(ROUGHNESS, cy_rough, cy_w);
+	SPECULAR  = mix(SPECULAR, mix(0.45, 0.6, cy_cor), cy_w);
 
 	// Far terrain: shade on the TRUE smooth planet radial (world space) so distant coarse chunks light on
 	// a clean sphere normal (crisp great-circle terminator) instead of their wandering vertex normals (the
@@ -1665,6 +1939,7 @@ void fragment() {
 	// Distant chunks live on the celestial layer where NO Godot light reaches them: they emit the star's
 	// light themselves (terrain_far_light), faded in so near terrain keeps the per-player sun.
 	EMISSION += far_light_emission(ALBEDO, planet_radial_world, cam_dist, VIEW_MATRIX, VERTEX);
+	ALBEDO *= far_light_sun_share(cam_dist);
 
 	// Output the detail-derived surface normal (converted to view space).
 	// Replaces the old equirectangular normal_map lookup, which spanned the

@@ -1,0 +1,3 @@
+Discord - ddurieux - 456525763215228948
+NVIDIA - Flickr-Faces-HQ (FFHQ) - https://github.com/NVlabs/ffhq-dataset - CC BY-NC-SA 4.0
+Hanyang University (labhai) - FFHQ-Wrinkle - https://github.com/labhai/ffhq-wrinkle-dataset - CC BY-NC-SA 4.0

@@ -133,6 +133,12 @@ personne ne voit sa place du plan (ou après 2 min).
 - **Parleurs** : les PNJ dont le nom commence par `Parleur` (`CrowdBorrowServer.PARLEUR_PREFIX`). Dans le client du cluster :
   une définition nommée `Parleur` avec `count: N` et `numbered: true` (N = réglage ; un parleur coûte une session NPC et du LLM). Un parleur ne
   sert que les villages de **son** serveur.
+- **Changement de serveur** (un village passe à un autre serveur, server meshing) : le parleur et les PNJ installés pour de bon
+  passent avec lui ; leur propriété `lent` dit au nouveau serveur qui ils remplacent (`n` : place dans la foule, `x` : d'où vient le parleur)
+  et il reprend la conversation (`CrowdBorrowServer.adopt`). Les citoyens cachés dont personne ne prend la place réapparaissent après 5 s.
+  Essayé avec deux serveurs simulés (`test_crowd_servers.gd`), pas encore avec le vrai Horizon. Limites : un serveur sans parleur refuse
+  de parler (`no_parleur`) ; un parleur dont la maison est restée sur l'autre serveur reste où il est ; Horizon évite de couper un village,
+  mais s'il doit le faire, le joueur qui est de l'autre côté n'a pas les corps solides des citoyens.
 - **À faire** : touche/visée dans le client (`PoiVillages.crowd_citizen_at` + `client_talk_to` existent, rien ne les appelle),
   affichage du refus (`crowd_talk.why` : `too_far`, `no_parleur`, `player_limit`, `ending`, `unknown`), nom au-dessus de la tête
   (le parleur affiche encore son propre nom), orientation du parleur, fichier `poi_village_def.json` côté Horizon

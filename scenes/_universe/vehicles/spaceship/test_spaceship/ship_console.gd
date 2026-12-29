@@ -23,6 +23,10 @@ func interact(interactor: Node = null):
 func usable_by(_player: Node) -> bool:
 	return true
 
+## Does a hand go to it as it is used (BodyHands), a button or a handle? Not for what the whole body uses, a bed.
+func worked_by_hand() -> bool:
+	return true
+
 ## Why [param _player] may not use it, shown in red in place of its prompt (a translation key), or ""
 ## when nothing forbids it.
 func refusal(_player: Node) -> String:

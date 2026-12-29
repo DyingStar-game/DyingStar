@@ -43,7 +43,7 @@ public partial class MountainRidgeNative : RefCounted
             if (i > 0)
             {
                 // MountainRelief._seg_len_m
-                double latScale = Math.Cos(MountainNoiseCore.DegToRad(
+                double latScale = CanyonMath.Cos(MountainNoiseCore.DegToRad(
                     MountainNoiseCore.Clamp((_cy[i - 1] + _cy[i]) * 0.5, -89.5, 89.5)));
                 double dx = (_cx[i] - _cx[i - 1]) * latScale;
                 double dy = _cy[i] - _cy[i - 1];
@@ -54,7 +54,7 @@ public partial class MountainRidgeNative : RefCounted
         _length = acc;
         if (n >= 2)
         {
-            double latC = Math.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(_cy[0], -89.5, 89.5)));
+            double latC = CanyonMath.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(_cy[0], -89.5, 89.5)));
             double pad = Reach() / mPerDeg / Math.Max(latC, 0.05);
             _bx0 = _by0 = double.PositiveInfinity;
             _bx1 = _by1 = double.NegativeInfinity;
@@ -129,7 +129,7 @@ public partial class MountainRidgeNative : RefCounted
             MountainNoiseCore.ToLonLat(dx, dy, dz, out lon, out lat);
         if (lon < _bx0 || lat < _by0 || lon >= _bx1 || lat >= _by1) return false;
         double mPerDeg = radius * Math.PI / 180.0;
-        double latScale = Math.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5)));
+        double latScale = CanyonMath.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5)));
         if (latScale < 1e-6) latScale = 1e-6;
         double bestSq = double.PositiveInfinity;
         int bestI = 0;

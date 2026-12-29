@@ -79,6 +79,7 @@ void fragment() {
 	ROUGHNESS = orm.g * roughness;
 	METALLIC  = orm.b * metallic;
 	EMISSION += far_light_emission(ALBEDO, far_radial, far_cam_dist, VIEW_MATRIX, VERTEX);
+	ALBEDO *= far_light_sun_share(far_cam_dist);
 
 	// Normal mapping disabled — the mesh lacks tangent data, so
 	// NORMAL_MAP produces incorrect lighting on skirt geometry

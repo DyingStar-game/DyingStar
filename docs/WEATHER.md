@@ -249,7 +249,7 @@ portent les données dont cette physique aura besoin.
 ## Mer de poussière (rendu) et sonde Alt+J
 
 Sur un corps dont le profil d'atmosphère a une couche de corindon (Sandbox), la passe de perspective aérienne
-dessine la **mer de poussière blanche** (`DustSea`, `dust_sea.gdshaderinc`) : sommet en bosses vers 3 300 m,
+dessine la **mer de poussière** (`DustSea`, `dust_sea.gdshaderinc`) : sommet mouvant vers 3 300 m,
 base à 500 m (dessous, un dixième de sa poussière : ~10 km de visibilité au fond des bassins, dans la pénombre
 de la mer), visibilité ~1 km dedans, réglée sur le modèle d'atmosphère du service (`sandbox.toml`, `[sea]`,
 `below_share`). Le dessus ensoleillé montre la **gloire** (anneaux colorés autour de l'ombre de l'œil) et ses
@@ -262,6 +262,25 @@ côté opposé au soleil était presque noir, avec un trait sombre à l'horizon.
 au-dessus d'elle, atténue le soleil sous elle et éclaire le monde de son ciel couvert ; son épaisseur suit le
 `dust_tau` du champ du service quand il en publie un. Les murs, tourbillons et éclairs y sont éclairés et noyés
 de la même façon (`dust_sea_light.gdshaderinc`). `client.ini` `debug_no_dust_sea=true` l'éteint.
+
+Son dessus **coule** autour de l'œil (`DustSeaFlow`) : le relief affiché, vu du ciel, donne le fond ; une couche de
+poussière lourde poussée par le vent y est simulée sur la carte graphique, sur trois plans emboîtés de 2, 8 et 32 km
+(pas fixes de 0,05 / 0,1 / 0,2 s, un plan au plus par image, 0,1 à 0,3 ms). Elle s'empile contre les falaises de rive et
+se creuse derrière. Elle s'arrête à la côte : elle entre d'environ un kilomètre dans les canaux qui y débouchent, en
+descendant vers leur fond, et ceux de l'intérieur restent secs même sous 3 300 m (`INLAND_GLSL`, le chemin depuis la mer
+ouverte ; `DustSea.in_sea` pour la visibilité). Un dernier calcul donne l'ombre des falaises sur elle. Au-delà des plans,
+la même houle sans relief (`dust_sea_pattern.gdshaderinc`, commune à la simulation et au dessin). Vue
+d'au-dessus la mer est crème et modelée par le soleil (`DustSea.TOP_*`) ; dessous, et de 4 à 30 km de haut
+(`TOP_FAR_FROM_M`, `TOP_FAR_FULL_M`), elle retrouve le blanc des réglages communs. `client.ini` `debug_no_sea_flow=true` éteint
+la simulation seule.
+
+Vue **d'orbite** (`OrbitView`), la mer montre des courants de poussière sombre et claire au lieu d'un blanc uni, une fine
+poussière voile les plateaux, les côtes s'effilochent, le bord de la planète redevient bleu et les zones de couleur du sol se
+fondent les unes dans les autres au lieu d'être coupées droit. Tout vient avec la distance (`FAR_FROM_M`, `FAR_FULL_M` pour la
+mer ; de 20 à 90 km d'altitude pour le sol) : près du sol et en vol rien ne change, et ni le relief, ni les biomes, ni les
+données de l'atmosphère ne sont touchés. Deux cartes de la planète entière portent ce dessin
+(`assets/planets/<planète>/environment/orbit/`) ; elles sont tirées de la carte publiée : **à refaire si ses zones ou ses côtes
+changent**. Une planète sans ces cartes garde la vue d'avant.
 
 **Sonde Alt+J** (outil de développement, versions debug et éditeur seulement) : un appui écrit dans
 `user://dust_sea_probe/` (chemin affiché dans la sortie) un JSON de tout ce qui est réellement envoyé au rendu

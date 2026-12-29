@@ -2,7 +2,9 @@ class_name LookFields
 extends RefCounted
 
 ## Every field of a look the character creator edits, by a stable key, and the creator's random draws over them:
-## a line's die, a menu's "Random", "All random" and "Vary", each leaving the LOCKED fields as they are.
+## a line's die, a menu's "Random", "All random" and "Vary", each leaving the LOCKED fields as they are. (A locked face is
+## the same person's: where the sex, the age or the origins change, it goes along as when the creator's own sliders move
+## them, FacePopulation.)
 ##
 ## Keys: "macro:gender|age|height", "origin:<i>", "mod:<catalogue key>" (a slider), "axis:<id>" (an overall shape
 ## axis, FaceAxes: kept by its position, its sliders moved back along it), "prop:<property>" (skin, hair colour,
@@ -10,12 +12,15 @@ extends RefCounted
 ## "cut:<field>" / "beard_cut:<field>", "garment:<zone>:<layer>" (an outfit picker's garments).
 ##
 ## Coherent draws: a draw that does not touch the sex nor the origins takes its values from a random look of the
-## same sex and main origin (random_like), so a skin, a head of hair or a face drawn goes with the character.
+## same sex and main origin (random_like), and of the same age unless that is drawn too, so a skin, a head of hair or a
+## face drawn goes with the character.
 
 const FACE_TABS: Array = ["head", "eyes", "nose", "mouth", "jaw", "ears"]
 const FLAME_TAB: String = "flame"
-const SKIN_PROPS: Array = ["skin_tone", "skin_warmth", "freckles", "moles", "wrinkles", "redness", "eye_bags", "unevenness",
-	"dimples", "lip_colour"]
+const SKIN_PROPS: Array = ["skin_tone", "skin_warmth", "skin_rose", "freckles", "moles", "wrinkles", "redness", "eye_bags", "unevenness",
+	"dimples", "blemishes", "vessels", "scars", "pores", "skin_seed", "foundation", "blush", "lip_colour"]
+## The make-up of the eyes: colours of the skin too, but set beside the eyes' own.
+const EYE_PROPS: Array = ["eye_colour", "eye_shadow", "shadow_colour", "eye_liner", "eye_under", "eyelashes"]
 const HAIR_COLOUR_PROPS: Array = ["hair_eumelanin", "hair_pheomelanin", "hair_grey"]
 const CUT_FIELDS: Array = ["length", "sides", "volume", "curl", "density", "fringe", "recession", "crown_bald", "low_line",
 	"flyaways", "part", "tie"]
@@ -67,9 +72,11 @@ static func menu_keys(tab: StringName, subtab: StringName) -> Array:
 			keys.append("beard_style")
 			for f: String in BEARD_FIELDS:
 				keys.append("beard_cut:" + f)
-			keys.append_array(["prop:eyebrows", "prop:brow_shade", "prop:eyelashes"])
+			keys.append_array(["prop:beard_grey", "prop:eyebrows", "prop:brow_shade", "prop:brow_grey", "prop:brow_density",
+					"prop:brow_thickness"])
 		&"eyes":
-			keys.append("prop:eye_colour")
+			for p: String in EYE_PROPS:
+				keys.append("prop:" + p)
 		&"outfit":
 			for zone: Array in CharacterCreator.GARMENT_ZONES:
 				for layer in CharacterCreator.GARMENT_LAYERS.size():
@@ -117,7 +124,7 @@ static func value(look: CharacterAppearance, key: String) -> Variant:
 		"mod":
 			return float(look.modifiers.get(CharacterAppearance.modifier_id(name), 0.0))
 		"axis":
-			return FaceAxes.value_of(look, _axis_shares(name))
+			return FaceAxes.value_of(look, _axis(name))
 		"prop":
 			return look.get(name)
 		"cut":
@@ -155,9 +162,9 @@ static func copy(from: CharacterAppearance, to: CharacterAppearance, key: String
 			else:
 				to.modifiers.erase(id)
 		"axis":
-			var shares: Dictionary = _axis_shares(name)
-			for i in 3:  # the axes overlap: what another axis moved is taken back again
-				FaceAxes.move(to, shares, FaceAxes.value_of(from, shares) - FaceAxes.value_of(to, shares))
+			var axis: Array = _axis(name)
+			for i in 3:  # (a slider may stop at the end of its travel)
+				FaceAxes.move(to, axis, FaceAxes.value_of(from, axis) - FaceAxes.value_of(to, axis))
 		"prop":
 			to.set(name, from.get(name))
 		"cut":
@@ -167,11 +174,9 @@ static func copy(from: CharacterAppearance, to: CharacterAppearance, key: String
 		"hair_style":
 			to.hair = from.hair
 			to.cut = HairCut.from_bytes(from.cut.to_bytes())
-			to.hair_length = from.hair_length
 		"beard_style":
 			to.beard = from.beard
 			to.beard_cut = BeardCut.from_bytes(from.beard_cut.to_bytes())
-			to.beard_length = from.beard_length
 		"garment":
 			var choices: Array[int] = garment_choices(name.get_slice(":", 0), int(name.get_slice(":", 1)))
 			var kept: Array = to.garments.filter(func(g: Array) -> bool: return not choices.has(int(g[0])))
@@ -186,15 +191,16 @@ static func copy(from: CharacterAppearance, to: CharacterAppearance, key: String
 static func draw(current: CharacterAppearance, keys: Array, locks: Dictionary, seed_value: int) -> CharacterAppearance:
 	var free: Array = keys.filter(func(k: String) -> bool: return not locks.get(k, false))
 	var identity: bool = free.any(func(k: String) -> bool: return k == "macro:gender" or k.begins_with("origin:"))
+	var age: float = -1.0 if free.has("macro:age") else float(current.macros["age"])
 	var drawn: CharacterAppearance
 	if identity:
-		drawn = CharacterAppearance.random(seed_value)
+		drawn = CharacterAppearance.random(seed_value, age)
 		# what of the sex and the origins is locked is the character's: drawn again with them
 		if locks.get("macro:gender", false) or _origins_locked(locks):
 			drawn = random_like(seed_value, int(current.is_female()) if locks.get("macro:gender", false) else -1,
-					main_origin(current) if _origins_locked(locks) else -1)
+					current.main_origin() if _origins_locked(locks) else -1, age)
 	else:
-		drawn = random_like(seed_value, int(current.is_female()), main_origin(current))
+		drawn = random_like(seed_value, int(current.is_female()), current.main_origin(), age)
 	var whole: bool = keys.size() >= all_keys().size()
 	var out: CharacterAppearance = drawn.duplicate_appearance() if whole else current.duplicate_appearance()
 	if not whole:
@@ -205,7 +211,12 @@ static func draw(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 		for k: String in free:
 			if k.begins_with("mod:") and _is_face_slider(k):
 				_draw_face_slider(current, out, k, rng)
-	_restore(current, out, locks, keys if not whole else all_keys())
+	_restore(current, out, locks, keys)
+	if not whole:
+		_carry_face(current, out, free, drawn)
+	elif out.macros != drawn.macros or out.origins != drawn.origins or _is_face_locked(locks):
+		FacePopulation.wear(out, FacePopulation.own(current if _is_face_locked(locks) else drawn))
+	_restore_axes(current, out, locks, keys)
 	_finish(out)
 	return out
 
@@ -223,6 +234,8 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 		var name: String = k.substr(kind.length() + 1)
 		match kind:
 			"mod":
+				if name == FacePopulation.keys()[0]:  # what every face takes, whoever it is
+					continue
 				var id: int = CharacterAppearance.modifier_id(name)
 				var entry: Dictionary = CharacterAppearance.catalogue()["modifiers"][id]
 				var tab: String = String(entry["tab"])
@@ -232,37 +245,31 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 			"macro":
 				out.macros[name] = clampf(float(out.macros[name]) + rng.randfn(0.0, VARY_BODY * 0.5), 0.0, 1.0)
 			"prop":
-				if out.get(name) is float:
+				# (A skin without a flaw does not gain one, nor a bare face make-up.)
+				var none: bool = name in ["foundation", "blush"] or CharacterAppearance.SKIN_FLAWS.has(StringName(name))
+				if out.get(name) is float and not (none and is_zero_approx(out.get(name))):
 					out.set(name, clampf(float(out.get(name)) + rng.randfn(0.0, VARY_COLOUR), 0.0, 1.0))
 			"cut", "beard_cut":
 				var target: Object = out.cut if kind == "cut" else out.beard_cut
 				if target.get(name) is float:
 					target.set(name, clampf(float(target.get(name)) + rng.randfn(0.0, VARY_CUT), 0.0, 1.0))
 	_restore(current, out, locks, keys)
+	_carry_face(current, out, keys)
+	_restore_axes(current, out, locks, keys)
 	_finish(out)
 	return out
 
 
 ## The first look random() draws from [param seed_value] on (every LIKE_STRIDE) that is a woman when
-## [param female] is 1, a man when 0, and whose main origin is [param origin] (-1: any).
-static func random_like(seed_value: int, female: int, origin: int) -> CharacterAppearance:
+## [param female] is 1, a man when 0, and whose main origin is [param origin] (-1: any); of the age [param age] (random()).
+static func random_like(seed_value: int, female: int, origin: int, age: float = -1.0) -> CharacterAppearance:
 	var s: int = seed_value
-	var a: CharacterAppearance
 	for i in LIKE_TRIES:
-		a = CharacterAppearance.random(s)
-		if (female < 0 or int(a.is_female()) == female) and (origin < 0 or main_origin(a) == origin):
-			return a
+		var who: CharacterAppearance = RandomLook.person(s)
+		if (female < 0 or int(who.is_female()) == female) and (origin < 0 or who.main_origin() == origin):
+			break
 		s += LIKE_STRIDE
-	return a
-
-
-## The origin [param look] has most of.
-static func main_origin(look: CharacterAppearance) -> int:
-	var best: int = 0
-	for i in CharacterAppearance.ORIGINS:
-		if look.origins[i] > look.origins[best]:
-			best = i
-	return best
+	return CharacterAppearance.random(s, age)
 
 
 ## A catalogue face slider's spread in real faces (face_stats.json, stored value), else FACE_SPREAD.
@@ -284,11 +291,26 @@ static func _mod_keys(tab: String) -> Array:
 	return keys
 
 
-static func _axis_shares(id: String) -> Dictionary:
+static func _axis(id: String) -> Array:
 	for axis: Array in FaceAxes.axes():
 		if String(axis[0]) == id:
-			return axis[2]
-	return {}
+			return axis
+	return []
+
+
+static func _is_face_locked(locks: Dictionary) -> bool:
+	return locks.get("mod:" + FacePopulation.keys()[0], false)
+
+
+## The face of [param out] set among the people it is now of (FacePopulation; [param changed]: the keys that were changed). When its
+## sex, age or origins were and its face was not: [param current]'s, as the creator's own sliders carry it. When its face was drawn:
+## that of [param drawn], the person it comes from, whose mix of origins is another.
+static func _carry_face(current: CharacterAppearance, out: CharacterAppearance, changed: Array, drawn: CharacterAppearance = null) -> void:
+	var whose: bool = changed.any(func(k: String) -> bool: return k in ["macro:gender", "macro:age"] or k.begins_with("origin:"))
+	if drawn != null and changed.has("mod:" + FacePopulation.keys()[0]):
+		FacePopulation.wear(out, FacePopulation.own(drawn))
+	elif whose and not changed.any(func(k: String) -> bool: return k.begins_with("mod:" + FacePopulation.PREFIX + "Real")):
+		FacePopulation.wear(out, FacePopulation.own(current))
 
 
 static func _origins_locked(locks: Dictionary) -> bool:
@@ -330,18 +352,20 @@ static func _set_slider(out: CharacterAppearance, id: int, v: float, from: float
 		out.modifiers[id] = v
 
 
-## The locked keys among [param keys] (and every locked key, for all of them) taken back from [param current]:
-## after a style, a garment row or an axis moved them along with what was drawn.
+## The locked keys among [param keys] taken back from [param current], after a style, a garment row or an axis moved them
+## along with what was drawn; but the axes (_restore_axes).
 static func _restore(current: CharacterAppearance, out: CharacterAppearance, locks: Dictionary, keys: Array) -> void:
-	var axes: Array = []
 	for k: String in keys:
-		if locks.get(k, false):
-			if k.begins_with("axis:"):
-				axes.append(k)  # last: on the sliders as the other keys left them
-			else:
+		if locks.get(k, false) and not k.begins_with("axis:"):
+			copy(current, out, k)
+
+
+## The locked axes among [param keys], last: on the sliders as everything else left them.
+static func _restore_axes(current: CharacterAppearance, out: CharacterAppearance, locks: Dictionary, keys: Array) -> void:
+	for i in 3:  # they overlap: what one moves of another is taken back again
+		for k: String in keys:
+			if locks.get(k, false) and k.begins_with("axis:"):
 				copy(current, out, k)
-	for k: String in axes:
-		copy(current, out, k)
 
 
 static func _finish(out: CharacterAppearance) -> void:

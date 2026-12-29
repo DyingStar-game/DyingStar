@@ -9,6 +9,9 @@
          none (NixOS through appimage-run, minimal distributions; 2026-10-25). The C# code formats and
          compares nothing by culture, and Godot does the game's translations. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Optimised in Debug too, the build the editor, Nova and the headless tests run: without it the terrain's C# takes several
+         times as long there as in an exported game. -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
  <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />

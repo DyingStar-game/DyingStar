@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/character/real_heads/looks.gd" id="1"]
+
+[node name="Looks" type="Node"]
+script = ExtResource("1")

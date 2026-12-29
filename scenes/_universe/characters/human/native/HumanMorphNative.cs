@@ -126,6 +126,39 @@ public partial class HumanMorphNative : RefCounted
         return result;
     }
 
+    /// <summary>
+    /// The eyelashes on a face that moved: each vertex rides the skin its lash grows from, turned about the eyeball
+    /// (centre left for x > 0, right else) by the angle that skin went round it. Returns [positions, tangents].
+    /// </summary>
+    public Godot.Collections.Array FitTurned(Vector3[] body, Vector3[] moved, int[] refs, float[] weights, Vector3[] offsets,
+                                             float[] tangents, Vector3 left, Vector3 right)
+    {
+        var positions = new Vector3[offsets.Length];
+        var turned = (float[])tangents.Clone();
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            int r = i * 3;
+            Vector3 at = body[refs[r]] * weights[r] + body[refs[r + 1]] * weights[r + 1] + body[refs[r + 2]] * weights[r + 2];
+            Vector3 to = moved[refs[r]] * weights[r] + moved[refs[r + 1]] * weights[r + 1] + moved[refs[r + 2]] * weights[r + 2];
+            Vector3 eye = at.X > 0.0f ? left : right;
+            Vector3 a = (at - eye).Normalized(), b = (to - eye).Normalized();
+            Vector3 axis = a.Cross(b);
+            double sin = axis.Length();
+            if (sin < 1e-6)
+            {
+                positions[i] = to + offsets[i];
+                continue;
+            }
+            var turn = new Basis(axis / (float)sin, (float)Math.Atan2(sin, a.Dot(b)));
+            positions[i] = to + turn * offsets[i];
+            Vector3 along = turn * new Vector3(tangents[i * 4], tangents[i * 4 + 1], tangents[i * 4 + 2]);
+            turned[i * 4] = (float)along.X;
+            turned[i * 4 + 1] = (float)along.Y;
+            turned[i * 4 + 2] = (float)along.Z;
+        }
+        return new Godot.Collections.Array { positions, turned };
+    }
+
     private static double AxisSize(Vector3[] body, int[] pairs, float[] reference, int axis)
     {
         int a = pairs[axis * 2], b = pairs[axis * 2 + 1];

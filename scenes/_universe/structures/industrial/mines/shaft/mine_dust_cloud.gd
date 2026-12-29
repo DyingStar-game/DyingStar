@@ -12,8 +12,9 @@ const SHADER := preload("res://scenes/_universe/structures/industrial/mines/shaf
 const MAX_SEGMENTS := 16
 ## Length (m) of a segment, unless the reach needs longer ones to fit MAX_SEGMENTS.
 const SEGMENT_M := 5.0
-## Time (s) the dust takes to thicken to its peak.
-const RISE_S := 1.0
+## Time (s) the dust takes to thicken to its peak: slowly at first, so one sees the face break up and its blocks drop
+## before the dust swallows them.
+const RISE_S := 1.6
 ## Optical depth at which a thing counts as hidden (98 % of it): the visibility is this over the density.
 const HIDDEN_DEPTH := 3.912
 ## How far (m) the noise pushes the front forward or holds it back (the shader's front_ragged_m).
@@ -49,7 +50,8 @@ static func density_at(age: float, clear_after_s: float, thickest_m: float) -> f
     if age >= clear_after_s or age < 0.0:
         return 0.0
     var left := 1.0 - age / clear_after_s
-    return HIDDEN_DEPTH / maxf(thickest_m, 0.01) * minf(age / RISE_S, 1.0) * left * left
+    var risen := minf(age / RISE_S, 1.0)
+    return HIDDEN_DEPTH / maxf(thickest_m, 0.01) * risen * risen * risen * left * left
 
 
 ## How far (m) up the gallery the dust has gone [param age] s after the fall, on a path [param length_m] long: fast

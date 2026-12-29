@@ -17,6 +17,8 @@ const LEFT_AT_DEFAULT := {
 	"cubemap_light_steps": "same",
 	"star_wash": "the game does not push it either",
 	"transmittance_lut": "no table in the editor: use_transmittance_lut is off",
+	"orbit_haze": "whole by default: OrbitView alone lowers it, over a body seen from an orbit",
+	"orbit_bounce": "same",
 }
 
 

@@ -10,7 +10,7 @@ internal static class SurfaceNoiseCore
     /// <summary>SurfaceNoise.hash1 at the lattice point (x, y, z).</summary>
     private static double Hash1(double x, double y, double z)
     {
-        double v = Math.Sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+        double v = CanyonMath.Sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
         return v - Math.Floor(v);
     }
 

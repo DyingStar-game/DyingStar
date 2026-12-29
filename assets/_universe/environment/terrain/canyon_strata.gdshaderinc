@@ -7,7 +7,7 @@
 // other ground, body and mesh is drawn exactly as before. A canyon vertex carries its altitude plus CANYON_PACK_FLAG
 // (CanyonLines.SHADER_FLAG) in CUSTOM1.w: no altitude of a body comes near it.
 // canyon_pack_range: x, y = the LUT's altitudes (m), z = 1 while a body carves canyon lines (a uniform branch:
-// nothing read otherwise), w = how much of the strata the flat faces keep.
+// nothing read otherwise), w = the mean light of its colours (canyon_rock.gdshaderinc).
 // canyon_bed_color: the pale alluvium of a canyon's floor.
 global uniform vec4 canyon_bed_color;
 global uniform sampler2D canyon_pack_lut;
@@ -26,6 +26,16 @@ vec3 canyon_lut(float alt) {
 	float pspan = max(canyon_pack_range.y - canyon_pack_range.x, 1.0);
 	float pa = alt - CANYON_PACK_FLAG;
 	return texture(canyon_pack_lut, vec2(clamp((pa - canyon_pack_range.x) / pspan, 0.0, 1.0), 0.5)).rgb;
+}
+
+// COLOR.a carries two SMOOTH weights (CanyonLines.encode_pack_alpha): x, 0..1, how much of it is canyon (1 from the floor to
+// the top of the walls, fading past the rim); y, 0..2, how much floor. The floor's comes LINEAR across the walls' foot
+// (CanyonPackSetNative.FootRamp: 1/3 at the foot, 1 where the sand is full; past it the wash's extra paleness): its edge is
+// shaped per pixel. Shaped at the vertices it followed the mesh's cells, large beside small along a wall's foot, as a row
+// of teeth.
+vec2 canyon_weights(float a) {
+	float s = a >= 0.5 ? (1.0 - a) / 0.49 : 1.0 + (0.49 - a) / 0.49;
+	return vec2(clamp(s, 0.0, 1.0), 2.0 * clamp(s - 1.0, 0.0, 1.0));
 }
 
 float canyon_hash(vec3 p) {
@@ -66,19 +76,13 @@ vec3 canyon_strata_albedo(vec3 albedo, vec4 vcol, float alt, vec3 p, float up_do
 	}
 	const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
 	float grain = dot(albedo, LUM) / max(dot(vcol.rgb, LUM), 0.03);
-	// COLOR.a carries two SMOOTH weights, s in [0, 2] (CanyonLines.encode_pack_alpha):
-	// 0..1 how much of it is canyon (1 from the floor to the top of the walls, fading past the rim), 1..2 how much floor
-	// (sand, wash). What a pixel shows is decided HERE, from its own slope: the beds on the steep pixels, the sand on the
-	// flat pixels of the floor, the plateau's rubble on the flat pixels of benches and platforms — the colour's edges
-	// follow the relief pixel by pixel, not the triangles.
-	float s_w = a >= 0.5 ? (1.0 - a) / 0.49 : 1.0 + (0.49 - a) / 0.49;
+	// What a pixel shows is decided HERE, from its own slope: the beds on the steep pixels, the sand on the flat pixels of
+	// the floor, the plateau's rubble on the flat pixels of benches and platforms — the colour's edges follow the relief
+	// pixel by pixel, not the triangles.
+	vec2 w = canyon_weights(a);
 	float flat_floor = smoothstep(0.80, 0.95, face_up);
-	// The floor's weight comes LINEAR across the walls' foot (CanyonPackSetNative.FootRamp: 1/3 at the foot, 1 where
-	// the sand is full; past it the wash's extra paleness): its edge is shaped here, per pixel. Shaped at the vertices
-	// it followed the mesh's cells, large beside small along a wall's foot, as a row of teeth.
-	float fw2 = 2.0 * clamp(s_w - 1.0, 0.0, 1.0);
-	float pack_fl = (0.22 * smoothstep(0.47, 1.0, fw2) + 0.73 * clamp(fw2 - 1.0, 0.0, 1.0)) * flat_floor;
-	float m = clamp(s_w, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.15, pack_fl));
+	float pack_fl = (0.22 * smoothstep(0.47, 1.0, w.y) + 0.73 * clamp(w.y - 1.0, 0.0, 1.0)) * flat_floor;
+	float m = w.x * (1.0 - smoothstep(0.0, 0.15, pack_fl));
 	// Bedding is never ruled: a small undulation (the dip and the slow warp are in alt already).
 	float warp = 0.7 * sin(p.x * 0.0131 + p.z * 0.0097) + 0.35 * sin(p.x * 0.067 - p.y * 0.049 + p.z * 0.031);
 	float steep = 1.0 - smoothstep(0.42, 0.72, up_dot);

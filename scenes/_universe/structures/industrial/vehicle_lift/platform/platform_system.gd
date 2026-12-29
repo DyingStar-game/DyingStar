@@ -17,7 +17,8 @@ const PLATFORM_INITIAL_POSITION: Vector3 = Vector3(0.0,0.0,2.425)
 @export var platform_scene_path: String = PLATFORM_SCENE_PATH
 ## Where the platform hangs from this system (m, in its frame): its spring holds it there.
 @export var platform_offset: Vector3 = PLATFORM_INITIAL_POSITION
-## Railing layout generated on the platform in the editor (VehicleLift.generate_railings); empty = none.
+## Railing layout generated on the platform in the editor (VehicleLift.generate_railings), and where hands rest on it in game
+## (platform.gd); empty = none.
 @export_file("*.json") var platform_railing_json: String = \
 		"res://scenes/_universe/structures/industrial/vehicle_lift/platform/railing_datas.json"
 

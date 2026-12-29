@@ -28,6 +28,9 @@ static func of(player: Node) -> MirrorDouble:
 		return existing
 	var double := MirrorDouble.new()
 	double.name = NODE_NAME
+	for node in player.find_children("HumanAppearance", "", true, false):
+		if node is HumanAppearance:
+			double.looks = node
 	double._copy_from(source)
 	source.get_parent().add_child(double)
 	var camera := player.get("camera") as Camera3D
@@ -49,9 +52,14 @@ static func _posed_skeleton(player: Node) -> Skeleton3D:
 
 ## Per-avatar colours of the character shaders (HumanAppearance), copied onto the double's meshes.
 const INSTANCE_PARAMETERS: Array[StringName] = [&"skin_look", &"hair_colour", &"eye_colour", &"hair_look", &"skin_detail", &"skin_marks",
-		&"hair_motion", &"brow_colour", &"lip_paint"]
+		&"hair_motion", &"brow_colour", &"lip_paint", &"face_motion", &"beard_zones", &"beard_look", &"complexion",
+		&"face_lines", &"skin_flaws", &"skin_hue", &"garment_dye"]
+
+## The look of the body it doubles (null: the imported one's).
+var looks: HumanAppearance = null
 
 var _faces: Array = []  # [source MeshInstance3D, copy] of the meshes with blend shapes (the face units)
+var _beard: Array = []  # [source MeshInstance3D, copy] of the beard drawn hair by hair, if it is
 
 
 ## The body changed (HumanAppearance): copy the skeleton's new rests and its new meshes again.
@@ -66,6 +74,7 @@ func refresh() -> void:
 		set_bone_rest(i, _source.get_bone_rest(i))
 	motion_scale = _source.motion_scale
 	_faces.clear()
+	_beard.clear()
 	_copy_meshes()
 
 
@@ -93,16 +102,26 @@ func _copy_meshes() -> void:
 		# on the Head bone, unskinned: HumanAppearance).
 		if child is BoneAttachment3D and child.name == HumanAppearance.HAIR_ATTACHMENT_NAME:
 			var carrier := BoneAttachment3D.new()
+			carrier.name = HumanAppearance.HAIR_ATTACHMENT_NAME
 			add_child(carrier)
 			carrier.bone_name = (child as BoneAttachment3D).bone_name
-			for hair in child.get_children():
-				if hair is MeshInstance3D:
-					carrier.add_child(_copy_of(hair as MeshInstance3D))
+			# Drawn hair by hair when it can be, else its shared mesh: never both.
+			var hair := child.get_node_or_null(NodePath(HumanAppearance.PORTRAIT_NODE_NAME)) as MeshInstance3D
+			if hair == null:
+				hair = child.get_node_or_null(NodePath(HumanAppearance.HAIR_NODE_NAME)) as MeshInstance3D
+			if hair != null:
+				carrier.add_child(_copy_of(hair))
+			var beard := child.get_node_or_null(NodePath(HumanAppearance.BEARD_NODE_NAME)) as MeshInstance3D
+			if beard != null:
+				_beard = [beard, _copy_of(beard)]
+				carrier.add_child(_beard[1])
 			continue
 		var mesh := child as MeshInstance3D
 		if mesh == null or mesh.skin == null:
 			continue
 		var copy: MeshInstance3D = _copy_of(mesh)
+		if looks != null:
+			looks.dress_double(copy, mesh, self)
 		copy.skin = mesh.skin
 		add_child(copy)
 		copy.skeleton = copy.get_path_to(self)
@@ -115,6 +134,8 @@ func _copy_of(mesh: MeshInstance3D) -> MeshInstance3D:
 	var copy := MeshInstance3D.new()
 	copy.mesh = mesh.mesh
 	copy.transform = mesh.transform
+	copy.material_override = mesh.material_override
+	copy.custom_aabb = mesh.custom_aabb
 	copy.layers = Globals.RENDER_MASK_MIRROR_DOUBLE
 	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # our body already casts
 	for s in mesh.get_surface_override_material_count():
@@ -144,3 +165,15 @@ func _follow() -> void:
 			continue
 		for k in (source.mesh as ArrayMesh).get_blend_shape_count():
 			(pair[1] as MeshInstance3D).set_blend_shape_value(k, source.get_blend_shape_value(k))
+		_follow_parameter(pair, &"face_motion")  # the folds of its smile
+		_follow_parameter(pair, &"face_lines")
+		_follow_parameter(pair, &"hair_motion")  # a long beard's swing
+	if not _beard.is_empty() and is_instance_valid(_beard[0]):
+		_follow_parameter(_beard, &"hair_motion")
+
+
+## The instance parameter [param of] of a mesh on its copy ([param pair]: [mesh, copy]).
+func _follow_parameter(pair: Array, of: StringName) -> void:
+	var value: Variant = (pair[0] as MeshInstance3D).get_instance_shader_parameter(of)
+	if value != null:
+		(pair[1] as MeshInstance3D).set_instance_shader_parameter(of, value)

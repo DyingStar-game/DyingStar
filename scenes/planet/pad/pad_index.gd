@@ -164,7 +164,7 @@ func pixels_of(rec: Dictionary) -> Dictionary:
 		var rr := reach * float(r) / float(rings)
 		for k in steps:
 			var a := TAU * float(k) / float(steps)
-			var d := _offset_dir(rec, rr * cos(a), rr * sin(a), radius_m)
+			var d := _offset_dir(rec, rr * PortableMath.cosine(a), rr * PortableMath.sine(a), radius_m)
 			out[HEALPix.vec2pix_nest(_finest, d)] = true
 	return out
 
@@ -188,7 +188,7 @@ func _offset_dir(rec: Dictionary, east_m: float, north_m: float,
 		radius_m: float) -> Vector3:
 	var m_per_deg := radius_m * PI / 180.0
 	var lat0: float = float(rec["lat"])
-	var ls := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
 	return HEALPix.lonlat2vec(float(rec["lon"]) + east_m / (ls * m_per_deg),
 			clampf(lat0 + north_m / m_per_deg, -90.0, 90.0))
 

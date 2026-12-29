@@ -93,6 +93,9 @@ const SPEED_LOD_EXIT := 0.8
 ## ...and only once the speed has stayed there this long (ms): a ship easing off for a moment
 ## does not rebuild the fine ring just to drop it again.
 const SPEED_LOD_HOLD_MS := 2000
+## Then the detail comes back little by little, twice as far in this long (s). At once, every ring out to the horizon was
+## cut again in the same update: 400 chunks to build and the whole landscape changing together (2026-12-22).
+const SPEED_LOD_FINER_S := 8.0
 ## The LOD update's steps run under a time budget each (ms), so a leaf set that changes wholesale — the
 ## fast-flight scale switching, coming back to full detail after it — spreads over a few updates
 ## instead of one long frame: 30-60 ms frames for ~3 s on take-off, 105-135 ms on stopping (2026-10-02).
@@ -105,6 +108,9 @@ const ADMIT_BUDGET_MS := 1.5
 ## of the ground, all in the disk cache, waited 6-14 s in admission behind 1.5 ms of it a frame (2026-12-04).
 ## Spending the same share of a long frame changes nothing at 60 fps.
 const SLOW_FRAME_BUDGET_MAX_SCALE := 4.0
+## Only past this frame time (ms), a loading's: raised for any frame over 16.7 ms, the budgets held a flight over new
+## ground at 25-35 fps, each slow frame giving the next one more to do (2026-12-22).
+const SLOW_FRAME_MS := 60.0
 ## Chunks read or read and waiting for assembly at once, beyond which admission waits: what it admits
 ## faster than the assembly takes would only pile up, and go stale there if the camera moves on.
 const ADMIT_MAX_UNASSEMBLED := 96
@@ -160,6 +166,10 @@ const _CACHE_GEOM_TOLERANCE_M := 1500.0
 ## dupliquer les valeurs.
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
 const FAR_GROUND := preload("res://scenes/planet/far_ground.gd")
+const PLATEAU_BLOCKS := preload("res://scenes/planet/plateau_blocks.gd")
+const CANAL_WALLS := preload("res://scenes/planet/canal_walls.gd")
+const CANYON_BLOCKS := preload("res://scenes/planet/canyon_blocks.gd")
+const CHUNK_WORK := preload("res://scenes/planet/chunk_work.gd")
 
 ## ── Editor ────────────────────────────────────────────────────────
 ## L'éditeur affiche EXACTEMENT les mêmes chunks que le jeu : même quadtree, mêmes LOD,
@@ -251,6 +261,8 @@ var _speed_lod_scale: float = 1.0
 ## clears the folder.
 var mesh_cache_base: String = ChunkDiskCache.BASE_DIR
 var _speed_lod_finer_since: int = -1
+## When the finer mult last moved (ms).
+var _speed_lod_finer_at: int = 0
 ## client.ini debug_no_speed_lod, read once: -1 not read yet, 0 on, 1 off.
 var _speed_lod_off: int = -1
 ## Chunks the last LOD update wanted on screen (see desired_chunk_count).
@@ -408,9 +420,15 @@ var _pinned_chunks: Dictionary = {}
 ## set_pinned_chunks() can recompute the effective resident set without
 ## requiring server.gd to re-push the zone keys every tick.
 var _last_desired_keys: PackedStringArray = PackedStringArray()
+## SERVER: when the tiles of each missing chunk were asked for last (TileResidency.prefetch_due), and the worker task asking
+## for the last ones (_prefetch_zone), -1 when none.
+var _prefetch_asked: Dictionary = {}
+var _prefetch_task := -1
 ## zone ∪ pins as of the last _apply_residency, BEFORE the coarse chunks under fine pins are dropped:
 ## the items on a coarse tile are still wanted when finer collision replaces its ground.
 var _residency_keys: Dictionary = {}
+## How far (m) from its own chunk a block of the plateau may stand: its cell (PlateauBlocksNative.CellM).
+const OVERHANG_M := 182.0
 
 ## ── Async recipe generation ──────────────────────────────────────
 ## Tracks WorkerThreadPool tasks for recipe heightmap generation.
@@ -498,6 +516,12 @@ var _initial_ready_emitted: bool = false
 ## body) rather than the LOCAL layer (near = lit by the per-player sun). Tracked so the switch only
 ## re-tags chunks on a transition.
 var _chunks_on_celestial: bool = false
+## How much of Godot's sun the chunks take, the rest of the star's light being emitted by themselves: eased over SUNLIGHT_MS
+## when the body leaves the celestial layer or before it goes there (_ease_sunlight).
+var _sun_taken := 1.0
+var _sun_eased_at := 0
+var _leaving_sun := false
+const SUNLIGHT_MS := 1800.0
 ## Editor: build the ground alone — no vegetation, rails, point-biome props, fumaroles, scree or bridges.
 ## Set by the Nova dock ("Aperçu léger"); applies to the chunks assembled from then on. Those spawns run on
 ## the main thread and were the editor's last long frames while the camera travels (up to 284 ms).
@@ -516,6 +540,7 @@ var _nova_scatter_tasks := {}
 ## beside them (2026-11-27: session logs, [CPerfW] nova:scatter_chunk=400%). The nearest chunk goes first.
 const NOVA_SCATTER_MAX_TASKS := 2
 ## How old (s) the urgency order of the waiting layings may be before it is made again (_nova_pick_order).
+## A queue of thousands (in flight) is looked at up to four times less often: 13 ms for 7 600 of them.
 const NOVA_PICK_REFRESH_S := 0.25
 ## How many of the most urgent waiting layings the order keeps: two run at a time, a few start in a refresh.
 const NOVA_PICK_KEEP := 32
@@ -548,8 +573,25 @@ const NOVA_NODES_MS := 2.0
 const NOVA_NODES_MIN := 3
 ## Time given in one frame to looking at the chunks again after the camera moved a step, milliseconds.
 const NOVA_RELAY_MS := 1.5
-## Chunk meshes (instance ids) whose blocks near the camera still wait for their nodes.
-var _nova_show_queue: Array[int] = []
+## Seen from higher than this (m), the scatter leaves its time to the ground coming in the same frame
+## (nova_share): what it lays is still far below, and the two together made 25-40 ms of a frame (2026-12-22).
+const NOVA_YIELDS_ABOVE_M := 120.0
+const NOVA_LEAST_SHARE := 0.25
+## Nearer than this share of its view distance, a block's rocks come out of the ground rather than all at once.
+const NOVA_GROW_WITHIN := 0.8
+## A block gets its nodes from this share of its view distance on: a layer is laid as far as its biggest model is
+## seen, and the nodes of the smaller ones, still out of sight, kept those in front of the camera waiting.
+const NOVA_NODE_WITHIN := 1.15
+## Added to an object's distance when it is weighed against how far it is seen (nova_urgency), metres: with the
+## camera inside several layers' blocks, the big rocks come before the pebbles.
+const NOVA_NEAR_M := 20.0
+## Scatter blocks laid whose node is not made yet: number -> [the chunk's MeshInstance3D id, the block's key
+## (NovaScatter.lay_chunk), its box (chunk frame), how far it is seen, the chunk's "nova_epoch"].
+var _nova_owed := {}
+## The most urgent of them, the most urgent LAST, and when the order was made (as _nova_pick_order).
+var _nova_owed_order: Array[int] = []
+var _nova_owed_at_usec: int = 0
+var _nova_owed_seq: int = 0
 var _nova_node_budget := 0
 var _nova_node_deadline := 0  # ticks (usec) the frame's nodes are made until
 ## The chunks still to look at since the camera last moved a step (their info dictionaries).
@@ -565,6 +607,9 @@ var _nova_diag_msec := 0
 ## no Godot light on the celestial layer — light themselves from the REAL star direction. Refreshed each
 ## terrain update; ~static while the planet does not orbit.
 var _star_dir_world: Vector3 = Vector3.UP
+## The sines of the star's height between which this body's light reddens (AtmosphereProfile.evening_sines), for the stones whose
+## colour turns with it. Without a profile: as the star sets.
+var _nova_evening := Vector2(0.0, 0.01)
 
 ## How much of this body's air the client draws, from how big it looks (client only, null without air).
 var _atmosphere_lod: AtmosphereLod = null
@@ -679,10 +724,8 @@ var _volcano_grounds: Dictionary = {}
 var _dm_chain_nodes: Dictionary = {}
 ## Client: the shore cliffs' slabs band round the viewer (shore_slab_band.gd), made with the first shore field.
 var _shore_band: Node3D = null
-## Server: the fine collision tiles of the Dying Mountain volcanoes and chains (_dm_collision_acquire),
-## tile key -> {"body": StaticBody3D or null, "chunks": {chunk key: true}, "dead": bool}, and chunk key -> its tile keys.
-var _dm_collision_tiles: Dictionary = {}
-var _dm_collision_of_chunk: Dictionary = {}
+## Server: the fine collision tiles of the Dying Mountain reliefs and of the shore cliffs (dm_collision.gd), null where there are none.
+var _dm_collision: RefCounted = null
 ## Canonical, bounded lava patches installed by authority; independent of chunk LOD.
 var lava_runtime: Node3D
 ## A volcano's lake and plume show on chunks of this LOD or finer.
@@ -746,7 +789,7 @@ var _pending_desired_keys: PackedStringArray = PackedStringArray()
 ##          ipix: int, col_res: int, cached_shape: Variant, evicted: bool }
 var _server_chunk_tasks: Dictionary = {}
 ## Never-stepped, empty physics space in which the chunk tasks build their shapes' Jolt meshes
-## (see [method _prebuild_jolt_shape]). Invalid until the first server chunk task.
+## (see [method prebuild_jolt_shape]). Invalid until the first server chunk task.
 var _prebuild_space: RID = RID()
 ## Chunks waiting for a free task slot (bounded by MAX_SERVER_CHUNK_TASKS).
 ## Each entry: { key: String, ipix: int, col_res: int }
@@ -1094,10 +1137,28 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# turned a few degrees apart opened a wedge across the road (tarsis_3, 39.5643 W 24.8320 N).
 		# v74 → v75: a tunnel ring on a piece's end runs along the whole line too (GradeTunnel.build_piece,
 		# GradeGeom.with_tangent): the tube had the same wedge at a tile seam.
+		# v75 → v76: a chunk that carves the corundum's canals carries the distance to their walls in CUSTOM0.w, and the
+		# finest ones the rims their walls hang from (CanalWalls).
+		# v76 → v90: only the finest chunks carve them (CARVE_PITCH), their steps to the parent's shape leave the canals
+		# carved, and the plateau's blocks are kept with the mesh (PlateauBlocks.keep); a chunk's fifth variant and
+		# beyond weigh nothing instead of wearing the first one's look (PlanetChunk.nova_palette); a canal's
+		# wall goes on past its chunk's border (PlanetChunk.canal_wall_ends).
+		# v90 → v91: the ground reaches the chunk's border where the rim snap drew its edge in (PlanetChunk.border_fill).
+		# v91 → v92: the plateau's blocks climb the foot of a massif of its own rock (MassifCrystals).
+		# v92 → v93: their height at the edge of the corundum follows that massif's (DmCrystalNative.Over); the ground's sines and
+		# angles are CanyonMath's (PortableMath), the same bits on Linux and on Windows; a small crystal hanging over a tile's edge
+		# is whole; the blocks' collision is closer to what is drawn, and a refined road no longer takes it away.
+		# v93 → v95: the same, past the chunks kept while v93 was being written (v94 is another change's).
 		# v75 → v96: a chunk waits for the lines of the chunks around it, and what was laid out before all its tiles were here (a
 		# line, a bridge that is not one) is no longer kept (TileResidency, PlanetData; v76 to v95 are another change's).
+		# v95, v96 → v97: the two together. The chunks kept as v96 were built without what v76 to v95 brought.
 		# v96 → v100: mesh and shape keep the heights of the cells a road's cutting refines, for the scattered rocks to
 		# stand on ("nova_fine", GradeRefine; v97 to v99 are other changes').
+		# v97, v100 → v101: the two together. A chunk kept as v100 has no canal walls nor plateau blocks, one kept as v97 no
+		# "nova_fine".
+		# v97 → v105: a canyon's walls break into blocks, kept with the mesh and in the collision, and the scatter stands on their
+		# finer ground (CanyonBlocks; v98 to v104 are other changes').
+		# v101, v105 → v106: the two together, "nova_fine" in one form for both.
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1106,7 +1167,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v100%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v106%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -1419,7 +1480,29 @@ func has_collision_under(world_pos: Vector3) -> bool:
 	if not _server_collision_loaded:
 		return false
 	var key: String = collision_chunk_key(world_pos)
-	return key != "" and (_server_collision_chunks.has(key) or _server_stale_chunks.has(key))
+	if key == "" or not (_server_collision_chunks.has(key) or _server_stale_chunks.has(key)):
+		return false
+	var dir := (get_parent() as Planet).local_dir_of(world_pos)
+	# On a massif the ground is its fine tile: the chunk under it is the plain it stands on.
+	return next_chunks_here(key, dir) and (_dm_collision == null or _dm_collision.ready_at(key, dir))
+
+
+## Is each chunk near enough for a block of its plateau to stand over [param dir], in chunk [param key], built too? Let go
+## before that block came, a body was under it, 50 m down (tarsis_3, 39.16885 W 24.68325 N, 2026-12-22). Only the chunks
+## wanted here are waited for: the others never come.
+func next_chunks_here(key: String, dir: Vector3) -> bool:
+	if not planet_data.corundum_default_biome:
+		return true
+	var axes: Array = Planet.local_axes(dir)
+	var nside := planet_data.collision_detail_nside()
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			var off := ((axes[0] as Vector3) * x + (axes[1] as Vector3) * y) * OVERHANG_M / planet_data.radius
+			var other := "hp_n%d_p%d" % [nside, HEALPix.vec2pix_nest(nside, (dir + off).normalized())]
+			if other != key and _residency_keys.has(other) and not _server_collision_chunks.has(other) \
+					and not _server_stale_chunks.has(other):
+				return false
+	return true
 
 
 ## Replace the pinned-chunk set and re-apply residency.  Pinned chunks
@@ -1502,11 +1585,26 @@ func _apply_residency() -> void:
 	# Le garde n'examine que quatre chunks par frame : sans cette passe, une zone neuve
 	# demanderait ses tuiles au compte-gouttes et mettrait des minutes à devenir solide.
 	# Non bloquant, et sans effet sur une planète qui ne streame pas.
-	TileResidency.prefetch_chunks(planet_data, missing)
+	_prefetch_zone(missing)
 
 	# Bridges outlive the chunks that reference them; collect the ones nothing
 	# has claimed back, after the load pass has had its chance to.
 	_sweep_orphan_bridges()
+
+
+## SERVER: asks for the tiles of the chunks of [param missing] that are due, on a worker, one task at a time: looking at a tile
+## reads it when it is on the disk, and the first look at a zone held the main thread up to 0.8 s (Tarsis 3, 2026-12-24).
+func _prefetch_zone(missing: Array) -> void:
+	if _prefetch_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_prefetch_task):
+			return  # the others at the next sweep, an eighth of a second later
+		PerfTasks.wait(_prefetch_task, "planet_terrain")
+		_prefetch_task = -1
+	var due := TileResidency.prefetch_due(_prefetch_asked, missing, Time.get_ticks_msec())
+	if due.is_empty() or (planet_data.remote_source == null and planet_data.remote_modifiers == null):
+		return
+	var data := planet_data
+	_prefetch_task = PerfTasks.add_task("residency:prefetch", func() -> void: TileResidency.prefetch_chunks(data, due))
 
 
 ## SERVER: the chunk keys currently wanted (zone ∪ pins), as a set. Do not modify it.
@@ -1618,8 +1716,9 @@ func _load_chunk(key: String) -> void:
 	for entry in _server_chunk_queue:
 		if (entry as Dictionary).get("key", "") == key:
 			return
+	# Left to the next physics frame (_server_poll_chunk_tasks). Drained here, a zone that arrives had each of its 25
+	# chunks look at eight of them, their tiles still on their way: 300 ms in one sweep (Tarsis 3, 2026-12-24).
 	_server_chunk_queue.append({ "key": key, "ipix": ipix, "col_res": col_res })
-	_server_drain_chunk_queue()
 
 
 ## Free the collision shape and any spawned feature nodes for [param key].
@@ -1642,7 +1741,8 @@ func _unload_chunk(key: String) -> void:
 			if is_instance_valid(n):
 				(n as Node).queue_free()
 		_server_feature_nodes.erase(key)
-	_dm_collision_release(key)
+	if _dm_collision != null:
+		_dm_collision.release(key)
 	if _server_chunk_tasks.has(key):
 		_server_chunk_tasks[key]["evicted"] = true
 
@@ -1674,8 +1774,8 @@ func _drop_stale_chunk(key: String) -> void:
 # ------------------------------------------------------------------
 
 ## Promote entries from _server_chunk_queue into active tasks up to
-## MAX_SERVER_CHUNK_TASKS.  Called after every task completion and after
-## every _load_chunk() enqueue so the pipeline self-drains each frame.
+## MAX_SERVER_CHUNK_TASKS.  Called every physics frame (_server_poll_chunk_tasks),
+## after the completed tasks are taken.
 func _server_drain_chunk_queue() -> void:
 	# Un chunk différé retourne en fin de file. Sans borne, le drain le ressortirait
 	# aussitôt et tournerait sur la file entière à chaque appel — c'est ce motif exact
@@ -1873,7 +1973,7 @@ func _server_continue_chunk_load(key: String, ipix: int, col_res: int,
 	return true
 
 
-## Submit a phase-3 task that builds [param shape]'s Jolt mesh on a worker (see [method _prebuild_jolt_shape]);
+## Submit a phase-3 task that builds [param shape]'s Jolt mesh on a worker (see [method prebuild_jolt_shape]);
 ## [method _server_poll_chunk_tasks] assembles the chunk once it is done. [param shape] comes from a chunk
 ## task (generated or read from the disk cache) and was prepared there (see [method prepare_chunk_shape]).
 func _server_submit_jolt_build(key: String, ipix: int, col_res: int, shape: ConcavePolygonShape3D) -> void:
@@ -1893,7 +1993,7 @@ func _server_submit_jolt_build(key: String, ipix: int, col_res: int, shape: Conc
 	}
 	_server_chunk_tasks[key] = task_entry
 	task_entry["task_id"] = PerfTasks.add_task("terrain:srv_jolt", func():
-		_prebuild_jolt_shape(shape, state)
+		prebuild_jolt_shape(shape, state)
 	)
 
 
@@ -2087,7 +2187,7 @@ func _chunk_collision_origin(nside: int, ipix: int) -> Vector3:
 
 ## Make [param shape] solid from both sides, wind its faces CLOCKWISE-front and give it its debug colour.
 ## Idempotent, and safe on a worker thread: the server runs it in its chunk tasks, before
-## [method _prebuild_jolt_shape], because each of these changes drops the Jolt shape already built
+## [method prebuild_jolt_shape], because each of these changes drops the Jolt shape already built
 ## (JoltConcavePolygonShape3D::set_data destroys it, even for an unchanged backface_collision) — made after
 ## the build, the whole build came back in add_child on the main thread.
 ##
@@ -2107,10 +2207,7 @@ static func prepare_chunk_shape(shape: ConcavePolygonShape3D, nside: int, ipix: 
 	# a ConcavePolygonShape3D re-sends all its data for it — the third setter that drops the Jolt build
 	# (measured: 50 ms add_child left after a prebuild, 0.1 ms with this). A throwaway node does it here,
 	# once; the shape then counts as edited and the body's CollisionShape3D takes its colour, leaving it be.
-	if OS.is_debug_build():
-		var tint := CollisionShape3D.new()
-		tint.shape = shape
-		tint.free()
+	tint_in_debug(shape)
 	var faces := shape.get_faces()
 	var outward := HEALPix.pix2vec_nest(nside, ipix)
 	var probe := 0
@@ -2127,6 +2224,14 @@ static func prepare_chunk_shape(shape: ConcavePolygonShape3D, nside: int, ipix: 
 		probe += 3
 
 
+## Debug builds: [param shape]'s debug colour now, on this thread (see [method prepare_chunk_shape]).
+static func tint_in_debug(shape: ConcavePolygonShape3D) -> void:
+	if OS.is_debug_build():
+		var tint := CollisionShape3D.new()
+		tint.shape = shape
+		tint.free()
+
+
 ## Build [param shape]'s Jolt mesh (bounding-volume tree, active edges) on the CALLING thread — a server chunk
 ## task — instead of in add_child on the main thread: ~1.5 µs a triangle, 23-48 ms for the 15-30 k triangle
 ## chunks along roads and villages, 2.5-3.5 ms for a plain one (2026-11-07 measure). A shape query builds the
@@ -2134,7 +2239,7 @@ static func prepare_chunk_shape(shape: ConcavePolygonShape3D, nside: int, ipix: 
 ## body then reuses. [param state] is the direct state of a private space that holds nothing and is never
 ## stepped, so the query neither waits for nor races the physics step of the world; it is fetched on the main
 ## thread ([method _server_submit_jolt_build]). Returns the time spent, in µs.
-static func _prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3D) -> int:
+static func prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3D) -> int:
 	if shape == null or state == null:
 		return 0
 	var t0 := Time.get_ticks_usec()
@@ -2149,7 +2254,7 @@ static func _prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3
 	return Time.get_ticks_usec() - t0
 
 
-## The private physics space of [method _prebuild_jolt_shape], created on first use (main thread) and freed
+## The private physics space of [method prebuild_jolt_shape], created on first use (main thread) and freed
 ## in [method _exit_tree] once every chunk task has been joined.
 func _jolt_prebuild_space() -> RID:
 	if not _prebuild_space.is_valid():
@@ -2273,96 +2378,13 @@ static func _parse_nside_from_key(key: String) -> int:
 	return int(n_part.substr(1))
 
 
-## Server: the fine collision of the Dying Mountain volcanoes and chains under chunk [param key] — the tiles of
-## DmFineField its ground touches, each built once on a worker (the same C# arrays as the client's mesh), shared by
-## the chunks that touch it and freed with the last of them. Their terrain lies sunk under them
-## (DmVolcanRelief.sink) or flat (a chain): these tiles ARE the ground there.
+## Server: the fine tiles round a chunk that has just come (dm_collision.gd).
 func _dm_collision_acquire(key: String, nside: int, ipix: int) -> void:
-	if not planet_data.mountains_active() and not planet_data.has_shores():
-		return
-	var field: GDScript = load(_DM_FIELD)
-	var reliefs: Array = []
-	var dir := HEALPix.pix2vec_nest(nside, ipix)
-	# The shore cliffs (Dying Cliffs): their fine tiles are the ground along the wall too.
-	if planet_data.has_shores():
-		var sh_half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(nside)
-		for i in planet_data.shores_near(dir, sh_half):
-			var srel: RefCounted = field.relief_of_shore(planet_data, i)
-			if srel != null:
-				reliefs.append(_dm_massif_relief(srel))
-	if not planet_data.mountains_active() and reliefs.is_empty():
-		return
-	# The export tile under the chunk's centre lists every volcano and ridge whose reach touches it.
-	var etile := HEALPix.vec2pix_nest(planet_data.export_nside, dir)
-	for vv in planet_data.get_chunk_volcanoes(planet_data.export_nside, etile):
-		var vrel: RefCounted = field.relief_of_volcano(planet_data, vv)
-		if vrel != null:
-			reliefs.append(vrel)
-	for rr in planet_data.get_chunk_ridges(planet_data.export_nside, etile):
-		var crel: RefCounted = field.relief_of_chain(planet_data, rr)
-		if crel != null:
-			reliefs.append(crel)
-	for zz in planet_data.get_chunk_mountain_zones(planet_data.export_nside, etile):
-		var mrel: RefCounted = field.relief_of_massif(planet_data, zz)
-		if mrel != null:
-			reliefs.append(_dm_massif_relief(mrel))
-	if reliefs.is_empty():
-		return
-	var half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(nside)
-	var mine: Array = []
-	for rel in reliefs:
-		for t: Vector2i in field.tiles_near(rel, dir, half):
-			var tkey := "%s_%d_%d" % [rel.key, t.x, t.y]
-			var entry: Dictionary = _dm_collision_tiles.get(tkey, {})
-			if entry.is_empty():
-				entry = {"body": null, "chunks": {}, "dead": false}
-				_dm_collision_tiles[tkey] = entry
-				PerfTasks.add_task("dm:fine_collision", func() -> void:
-					var shape: ConcavePolygonShape3D = field.collision_shape(rel, t.x, t.y)
-					_dm_collision_built.call_deferred(entry, shape, rel.origin_of(t.x * field.TILE_M, t.y * field.TILE_M), tkey))
-			(entry["chunks"] as Dictionary)[key] = true
-			mine.append(tkey)
-	if not mine.is_empty():
-		_dm_collision_of_chunk[key] = mine
-
-
-## Server: one Relief a massif, whatever the chunk that asks (its touch cache is shared).
-var _dm_massif_reliefs: Dictionary = {}
-
-
-func _dm_massif_relief(rel: RefCounted) -> RefCounted:
-	var known: RefCounted = _dm_massif_reliefs.get(rel.key)
-	if known == null:
-		_dm_massif_reliefs[rel.key] = rel
-		known = rel
-	return known
-
-
-func _dm_collision_built(entry: Dictionary, shape: ConcavePolygonShape3D, at: Vector3, tkey: String) -> void:
-	if entry["dead"]:
-		return
-	var body := StaticBody3D.new()
-	body.name = "DmCol_" + tkey
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	body.add_child(cs)
-	body.position = at
-	add_child(body)
-	entry["body"] = body
-
-
-func _dm_collision_release(key: String) -> void:
-	for tkey: String in _dm_collision_of_chunk.get(key, []):
-		var entry: Dictionary = _dm_collision_tiles.get(tkey, {})
-		if entry.is_empty():
-			continue
-		(entry["chunks"] as Dictionary).erase(key)
-		if (entry["chunks"] as Dictionary).is_empty():
-			entry["dead"] = true
-			if entry["body"] != null and is_instance_valid(entry["body"]):
-				(entry["body"] as Node).queue_free()
-			_dm_collision_tiles.erase(tkey)
-	_dm_collision_of_chunk.erase(key)
+	if _dm_collision == null:
+		if not planet_data.mountains_active() and not planet_data.has_shores():
+			return
+		_dm_collision = load("res://scenes/planet/volcano/dm_collision.gd").new(self, planet_data)
+	_dm_collision.acquire(key, nside, ipix)
 
 
 ## Spawn cave/fumarole/volcano collision nodes from this chunk's populate
@@ -2572,6 +2594,8 @@ func _exit_tree() -> void:
 		join_task(_editor_ground_task)
 		_editor_ground_task = -1
 	_reap_volcano_grounds(true)
+	_assemble_queue.clear()
+	CHUNK_WORK.join_all()
 	for task_id: int in _nova_scatter_tasks:
 		var stop: Variant = _nova_scatter_tasks[task_id]
 		if stop is Array:
@@ -2590,6 +2614,8 @@ func _exit_tree() -> void:
 		stargrot_registry.retire()
 	_join_lod_task()
 	_join_worker_tasks()
+	if _dm_collision != null:
+		_dm_collision.join()
 	if _prebuild_space.is_valid():  # after the join: no chunk task queries it any more
 		PhysicsServer3D.free_rid(_prebuild_space)
 		_prebuild_space = RID()
@@ -2634,6 +2660,12 @@ func _join_worker_tasks() -> void:
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
 	_modifier_warm_tasks.clear()
+	for id in _forest_tasks:
+		join_task(id)
+	_forest_tasks.clear()
+	if _prefetch_task >= 0:
+		join_task(_prefetch_task)
+		_prefetch_task = -1
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
 		planet_data.join_line_merge()
@@ -2689,6 +2721,8 @@ func _physics_process(_delta: float) -> void:
 	# ── Server: poll async collision chunk loading ────────────────
 	if is_server:
 		planet_data.poll_line_merge()
+		if _dm_collision != null:
+			_dm_collision.poll(_jolt_prebuild_space)
 		if PropNet.prof_on:
 			var _t0: int = Time.get_ticks_usec()
 			_server_poll_chunk_tasks()
@@ -2731,7 +2765,9 @@ func _physics_process(_delta: float) -> void:
 	var _tkc := _perf_begin()
 	_poll_cache_loads()
 	_perf_end("asm:cache_poll", _tkc)
+	_tkc = _perf_begin()
 	_poll_mesh_tasks()
+	_perf_end("asm:poll", _tkc)
 	var _tb := Time.get_ticks_usec()
 	_process_assemble_queue()
 	_budgeted_us += Time.get_ticks_usec() - _tb
@@ -2739,6 +2775,7 @@ func _physics_process(_delta: float) -> void:
 	_tk = _perf_begin()
 	_drain_retired()
 	_advance_morphs()
+	_ease_sunlight()
 	_tb = Time.get_ticks_usec()
 	_admit_pending()
 	_budgeted_us += Time.get_ticks_usec() - _tb
@@ -2978,8 +3015,15 @@ func _update_terrain() -> void:
 		var star_dir_changed := not next_star_dir.is_equal_approx(_star_dir_world)
 		_star_dir_world = next_star_dir
 		var want_celestial: bool = planet_lod >= 3
+		if want_celestial and not _chunks_on_celestial and _sun_taken > 0.0 and not _active_chunks.is_empty():
+			_leaving_sun = true  # its ground lights itself first, then the layer changes (_ease_sunlight)
+			want_celestial = false
+		else:
+			_leaving_sun = false
 		var layer_changed := want_celestial != _chunks_on_celestial
 		if layer_changed or star_dir_changed:
+			if layer_changed:
+				_sun_taken = 0.0
 			_chunks_on_celestial = want_celestial
 			var layer: int = GlobalsDefs.RENDER_MASK_CELESTIAL if want_celestial else GlobalsDefs.RENDER_MASK_LOCAL
 			for ck in _active_chunks:
@@ -2991,6 +3035,7 @@ func _update_terrain() -> void:
 					cmi.set_instance_shader_parameter("star_dir_world", _star_dir_world)
 					if layer_changed:
 						FAR_GROUND.apply(cmi, want_celestial)  # native distant materials
+						cmi.set_instance_shader_parameter("chunk_sunlight", _sunlight())
 
 	# Update camera history ring-buffer for look-ahead prefetch.
 	_cam_history.append(local_cam)
@@ -4522,7 +4567,7 @@ func _lod_mult() -> float:
 
 
 ## Camera speed over the last second, from the history (one sample per UPDATE_INTERVAL), into
-## _speed_lod_scale. Coarser at once; finer only after SPEED_LOD_HOLD_MS below the step.
+## _speed_lod_scale. Coarser at once; finer only after SPEED_LOD_HOLD_MS below the step, over SPEED_LOD_FINER_S.
 func _update_speed_lod() -> void:
 	if _speed_lod_off < 0:
 		_speed_lod_off = 1 if ClientConfig.get_bool("debug_no_speed_lod", false) else 0
@@ -4539,12 +4584,30 @@ func _update_speed_lod() -> void:
 		_speed_lod_finer_since = -1
 	elif _speed_lod_finer_since < 0:
 		_speed_lod_finer_since = Time.get_ticks_msec()
-	elif Time.get_ticks_msec() - _speed_lod_finer_since >= SPEED_LOD_HOLD_MS:
-		_speed_lod_scale = want
-		_speed_lod_finer_since = -1
+		_speed_lod_finer_at = _speed_lod_finer_since + SPEED_LOD_HOLD_MS
+	elif Time.get_ticks_msec() > _speed_lod_finer_at:
+		var now := Time.get_ticks_msec()
+		_speed_lod_scale = speed_lod_finer(_speed_lod_scale, want, (now - _speed_lod_finer_at) / 1000.0)
+		_speed_lod_finer_at = now
+		if _speed_lod_scale >= want:
+			_speed_lod_finer_since = -1
 	if not Engine.is_editor_hint() and ClientPerf.enabled and get_parent() != null:
 		ClientPerf.gauge("terrain_speed_ms:" + str(get_parent().name), speed)
 		ClientPerf.gauge("terrain_speed_scale:" + str(get_parent().name), _speed_lod_scale)
+
+
+## The mult [param current] on its way to the finer [param want], [param seconds] later.
+static func speed_lod_finer(current: float, want: float, seconds: float) -> float:
+	return minf(want, current * pow(2.0, seconds / SPEED_LOD_FINER_S))
+
+
+## How far a chunk centred at [param centre] (the body's frame) is for the LOD now: what its cut is decided on, the fast
+## flight's mult included. The great blocks rise by it (PlateauBlocks).
+func lod_distance_of(centre: Vector3) -> float:
+	if _last_local_cam == Vector3.ZERO:
+		return 0.0
+	return _view_scaled(PlanetLod.distance(_last_local_cam.normalized(), centre.normalized(), planet_data.radius,
+			_cam_alt_above_surface), _lod_mult())
 
 
 ## The SPEED_LOD_STEPS mult for a camera at [param speed] m/s, [param current] being the one in
@@ -5238,6 +5301,20 @@ func _lod_morph_starts(info: Dictionary) -> bool:
 	return false
 
 
+## Is the ground on screen where this chunk comes a coarser one, that draws no great block (PlateauBlocks)?
+func _over_ground_without_blocks(info: Dictionary) -> bool:
+	var nside := int(info.nside) >> 1
+	var ipix := int(info.ipix) >> 2
+	while nside >= 1:
+		var on: Dictionary = _active_chunks.get(_chunk_key_hp(nside, ipix), {})
+		var mi: Variant = on.get("mesh_instance")
+		if is_instance_valid(mi):
+			return (mi as Node).get_node_or_null("PlateauBlocks") == null
+		nside >>= 1
+		ipix >>= 2
+	return false
+
+
 ## [edges, start]: the STITCH_* edges of this chunk that may move while it eases, and when its ease starts (ms).
 ## An edge moves unless the same-level neighbour across it is on screen and settled: that one keeps its border,
 ## and a border moving against it would open the seam. A neighbour easing too gives its start, so the two
@@ -5275,20 +5352,13 @@ static func _set_morph_param(mi: MeshInstance3D, param: StringName, value: Varia
 ## (so the same shadows) without the terrain shader in every shadow cascade — the refined chunks' shadows were 13 ms
 ## of the frame on the rim and 35 ms on the floor (RTX 4080), about 1 ms through their twins. Only canyon chunks: every
 ## other chunk of every body casts as it always did. Kept in mi's meta "canyon_shadow".
-const CANYON_SHADOW_SHADER := preload("res://scenes/planet/canyon/canyon_shadow.gdshader")
-static var _canyon_shadow_mat: ShaderMaterial = null
-
-
 func _canyon_shadow_twin(mi: MeshInstance3D, mesh: ArrayMesh) -> void:
 	if not bool(mesh.get_meta("canyon_refined", false)):
 		return
-	if _canyon_shadow_mat == null:
-		_canyon_shadow_mat = ShaderMaterial.new()
-		_canyon_shadow_mat.shader = CANYON_SHADOW_SHADER
 	var twin := MeshInstance3D.new()
 	twin.name = "canyon_shadow"
 	twin.mesh = mesh
-	twin.material_override = _canyon_shadow_mat
+	twin.material_override = CANYON_BLOCKS.shadow_material()
 	twin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	twin.layers = mi.layers
 	for p: StringName in [&"lod_morph", &"lod_morph_edges"]:
@@ -5298,6 +5368,25 @@ func _canyon_shadow_twin(mi: MeshInstance3D, mesh: ArrayMesh) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_child(twin)
 	mi.set_meta(&"canyon_shadow", twin)
+
+
+## What a chunk's shader is told of what lights it (chunk_sunlight).
+func _sunlight() -> Vector2:
+	return Vector2(1.0, 1.0) if _chunks_on_celestial else Vector2(_sun_taken, 1.0 - _sun_taken)
+
+
+## From the star's light its ground emits to Godot's sun, or back, over SUNLIGHT_MS.
+func _ease_sunlight() -> void:
+	var now := Time.get_ticks_msec()
+	var step := minf(now - _sun_eased_at, 100.0) / SUNLIGHT_MS
+	_sun_eased_at = now
+	if _chunks_on_celestial or _sun_taken == (0.0 if _leaving_sun else 1.0):
+		return
+	_sun_taken = clampf(_sun_taken + (-step if _leaving_sun else step), 0.0, 1.0)
+	for info: Dictionary in _active_chunks.values():
+		var mi: Variant = info.get("mesh_instance")
+		if is_instance_valid(mi):
+			(mi as MeshInstance3D).set_instance_shader_parameter("chunk_sunlight", _sunlight())
 
 
 ## Every easing chunk one step on: smoothstep from 1 to 0 over LOD_MORPH_MS.
@@ -5874,7 +5963,7 @@ func _poll_cache_loads() -> void:
 			_chunk_cache.trust(entry.path)
 			_chunk_cache.cache_hits += 1
 			info["_from_disk_cache"] = true
-			_queue_insert(_assemble_queue, {"info": info, "mesh": mesh}, info.center)
+			_queue_assembly(info, mesh)
 		else:
 			_chunk_cache.distrust(entry.path)
 			_stat_cache_rejected += 1
@@ -5917,10 +6006,12 @@ func _queue_mesh_task(info: Dictionary) -> void:
 		_backlog_push(info)
 		return
 
+	var _tkr := _perf_begin()
 	# Streaming : une tâche mesh ne peut pas attendre une socket, donc le chunk repart au
 	# backlog tant que ses tuiles manquent. Sans source distante, toujours true.
 	var tiles_ready := TileResidency.request_chunk_tiles(planet_data, info.nside, info.ipix,
-			int(info.get("stitch", 0)) != 0)
+			int(info.get("stitch", 0)) != 0, true)
+	_perf_end("asm:tiles", _tkr)
 	if not tiles_ready or not lines_ready:
 		if _arrival != null:
 			info["_ca_wait"] = "tuiles" if not tiles_ready else "lignes"
@@ -6223,18 +6314,24 @@ func _poll_mesh_tasks() -> void:
 		if mesh != null:
 			if not String(entry.result_ref[1]).is_empty():
 				entry.info["_cache_pending"] = entry.result_ref[1]
-			_queue_insert(_assemble_queue, {"info": entry.info, "mesh": mesh}, entry.info.center)
+			_queue_assembly(entry.info, mesh)
 		else:
 			push_warning("[PlanetTerrain] mesh task for '%s' returned null" % key)
 
 	# Drain backlog into the freed slots.
+	var _tk := _perf_begin()
 	_drain_backlog()
+	_perf_end("asm:drain", _tk)
 
 
 ## [param base_ms], a budget for a 60 fps frame, for the frame that just took _last_frame_ms: the same share of
-## it, up to SLOW_FRAME_BUDGET_MAX_SCALE times [param base_ms].
+## it from SLOW_FRAME_MS on, up to SLOW_FRAME_BUDGET_MAX_SCALE times [param base_ms].
 func _frame_budget_ms(base_ms: float) -> float:
-	return base_ms * clampf(_last_frame_ms / 16.7, 1.0, SLOW_FRAME_BUDGET_MAX_SCALE)
+	return budget_for(base_ms, _last_frame_ms)
+
+
+static func budget_for(base_ms: float, frame_ms: float) -> float:
+	return base_ms if frame_ms < SLOW_FRAME_MS else base_ms * minf(frame_ms / 16.7, SLOW_FRAME_BUDGET_MAX_SCALE)
 
 
 ## Decode on a worker the modifier-pack tile the assembly of [param info] will read (PlanetData.get_chunk_modifiers:
@@ -6256,13 +6353,25 @@ func _warm_modifier_tile(info: Dictionary) -> void:
 			func() -> void: pd.get_chunk_modifiers(nside, ip), false, "modifier tile")
 
 
-## Release the finished _warm_modifier_tile tasks.
+## Release the finished _warm_modifier_tile and _scatter_forest tasks.
 func _collect_modifier_warm_tasks() -> void:
+	for i in range(_forest_tasks.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_forest_tasks[i]):
+			PerfTasks.wait(_forest_tasks[i], "planet_terrain")
+			_forest_tasks.remove_at(i)
 	for key: String in _modifier_warm_tasks.keys():
 		var id: int = _modifier_warm_tasks[key]
 		if WorkerThreadPool.is_task_completed(id):
 			PerfTasks.wait(id, "planet_terrain")
 			_modifier_warm_tasks.erase(key)
+
+
+## Hands [param mesh] to the assembly, the great blocks standing on it started on a worker: it waits for them there.
+func _queue_assembly(info: Dictionary, mesh: ArrayMesh) -> void:
+	var _tk := _perf_begin()
+	var blocks: RefCounted = PLATEAU_BLOCKS.prepare(mesh, planet_data, int(info.get("nside", 0)), int(info.get("ipix", -1)), info.center)
+	_perf_end("asm:prepare", _tk)
+	_queue_insert(_assemble_queue, {"info": info, "mesh": mesh, "blocks": blocks}, info.center)
 
 
 ## Assemble up to MAX_ASSEMBLE_PER_FRAME chunks from _assemble_queue per call.
@@ -6276,7 +6385,7 @@ func _process_assemble_queue() -> void:
 	_queue_refresh(_assemble_queue, _assemble_rank_at)
 	_perf_end("asm:sort", _tks)
 	var assembled := 0
-	var waiting_caves: Array[Dictionary] = []
+	var waiting: Array[Dictionary] = []
 	var _batch_t0 := Time.get_ticks_usec()
 	var _budget_ms := _frame_budget_ms(ASSEMBLE_BUDGET_MS)
 	while assembled < MAX_ASSEMBLE_PER_FRAME and not _assemble_queue.is_empty():
@@ -6293,9 +6402,14 @@ func _process_assemble_queue() -> void:
 			# Keep the old ground visible until the cavity is ready. Reinsert after the drain so
 			# a nearby pending cave cannot keep us popping the same item or starve other chunks.
 			if _residency_keys.has(info.key):
-				waiting_caves.append(item)
+				waiting.append(item)
 			else:
 				_drop_cache_write(info)  # The visitor left: do not retain an unwanted mesh forever.
+			continue
+		# Its blocks are not ready: the ground already there stays, never a plateau bare for a moment.
+		var blocks: RefCounted = item.get("blocks")
+		if blocks != null and not blocks.done():
+			waiting.append(item)
 			continue
 		# Built before a line profile was born under it (the mesh has the
 		# terrain-hugging ribbon where the bed now goes), or before a pad
@@ -6339,7 +6453,9 @@ func _process_assemble_queue() -> void:
 			# pad): the replacement is ready, the old mesh can go.
 			_remove_chunk(info.key)
 			info.erase("_swap")
-		_assemble_visual_chunk(info, mesh)
+		var _tka := _perf_begin()
+		_assemble_visual_chunk(info, mesh, blocks)
+		_perf_end("asm:visual", _tka)
 		if _arrival != null:
 			_arrival.assembled(info, Time.get_ticks_msec())
 		_note_replaced(info)
@@ -6348,7 +6464,7 @@ func _process_assemble_queue() -> void:
 		if stale and _active_chunks.has(info.key):
 			_requeue_as_swap(_active_chunks[info.key])  # its ground as it is now, in place of this one
 		assembled += 1
-	for item: Dictionary in waiting_caves:
+	for item: Dictionary in waiting:
 		_queue_insert(_assemble_queue, item, item.info.center)
 
 
@@ -6482,6 +6598,8 @@ var _nova_rock_descs: Array = []
 var _nova_rock_jobs := {}
 ## Bumped on every scatter rebuild: a worker result of an older generation is dropped.
 var _nova_scatter_gen := 0
+## The blocks of rocks coming up out of the ground (NovaScatter.grown_at): node id → since when (ms).
+var _nova_growing := {}
 ## The longest view distance (m) of _nova_descs' layers: past it a chunk carries nothing.
 var _nova_farthest_m := 0.0
 
@@ -6515,6 +6633,9 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	# The crack network painted on the far ground (the chunks too coarse to carve it): on Nova's own material, the
 	# body's terrain material being one file every body shares.
 	data.apply_crack_paint(body.material)
+	if data.atmosphere_profile != null:
+		_nova_evening = data.atmosphere_profile.evening_sines()
+	body.material.set_shader_parameter("nova_evening", _nova_evening)
 	tk = _pl_mark("nova_material", tk)
 	data.nova = body
 	_nova_read_descs(data)
@@ -6577,7 +6698,7 @@ func _nova_rock_descs_read(slot: Array, descs: Array) -> void:
 
 ## SERVER: lays the colliders of the rocks of finest chunk [param key] on a worker, then adds their body
 ## beside the chunk's (a chunk feature: freed with it). [param shape]: the chunk's collision shape, whose grid
-## the rocks stand on (NovaRockCollision.chunk_grid), null to build it again.
+## the rocks stand on (NovaRockCollision.chunk_ground), null to build it again.
 func _nova_lay_rocks(key: String, nside: int, ipix: int, shape: ConcavePolygonShape3D) -> void:
 	if _nova_rock_descs.is_empty() or planet_data.nova_relief == null or ipix < 0 \
 			or nside != 1 << planet_data.max_quadtree_depth or not _server_collision_chunks.has(key):
@@ -6766,28 +6887,23 @@ func _nova_follow_camera() -> void:
 	var cam_parts := NovaScatter.fade_parts(_last_local_cam)
 	RenderingServer.global_shader_parameter_set("nova_cam_cell", cam_parts[0])
 	RenderingServer.global_shader_parameter_set("nova_cam_rest", cam_parts[1])
-	NovaScatter.turn_massif_rocks(global_transform.basis.orthonormalized().inverse())
+	# How far the evening is there (0 = day, 1 = evening and night), for the stones whose colour turns with the light, and
+	# the planet's turn, for the mounds that wear the ground's patches (crystal_field.gdshader).
+	var to_planet := global_transform.basis.orthonormalized().inverse()
+	var star_height := _star_dir_world.dot((global_transform.basis * _last_local_cam).normalized())
+	RenderingServer.global_shader_parameter_set("nova_evening_here",
+			1.0 - smoothstep(_nova_evening.x, _nova_evening.y, star_height))
+	RenderingServer.global_shader_parameter_set("nova_to_planet", to_planet)
+	NovaScatter.turn_massif_rocks(to_planet)
+	_nova_grow()
 	_nova_stop_unwanted()
 	if not Engine.is_editor_hint() and ClientPerf.enabled:
 		_nova_diag()
 	# And the nodes still owed, within the frame's budget.
-	_nova_node_budget = NOVA_NODES_MIN
-	_nova_node_deadline = Time.get_ticks_usec() + int(NOVA_NODES_MS * 1000.0)
-	if not _nova_show_queue.is_empty():
-		if _nova_show_queue.size() > 1:
-			var cam := _last_local_cam
-			_nova_show_queue.sort_custom(func(a: int, b: int) -> bool:
-				var ma := instance_from_id(a) as Node3D
-				var mb := instance_from_id(b) as Node3D
-				return ma != null and (mb == null
-						or cam.distance_squared_to(ma.position) < cam.distance_squared_to(mb.position)))
-		var owed: Array[int] = []
-		for id in _nova_show_queue:
-			var waiting := instance_from_id(id) as MeshInstance3D
-			if waiting != null and is_instance_valid(waiting) and waiting.is_inside_tree() \
-					and not _nova_show_blocks(waiting):
-				owed.append(id)
-		_nova_show_queue = owed
+	var share := nova_share(_budgeted_us / 1000.0, _cam_alt_above_surface)
+	_nova_node_budget = maxi(int(NOVA_NODES_MIN * share), 1)
+	_nova_node_deadline = Time.get_ticks_usec() + int(NOVA_NODES_MS * share * 1000.0)
+	_nova_make_nodes()
 	# The chunks are looked at again each time the camera has moved a step — a few a frame, within
 	# NOVA_RELAY_MS: all at once was a frame of 20 ms every 30 m of flight (2026-11-20).
 	# A new look starts once the last one is through: started over at every step, a fast flight would
@@ -6799,7 +6915,7 @@ func _nova_follow_camera() -> void:
 		_nova_relay = _active_chunks.values()
 		_nova_relay.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			return cam.distance_squared_to(a.center) > cam.distance_squared_to(b.center))
-	var until := Time.get_ticks_usec() + int(NOVA_RELAY_MS * 1000.0)
+	var until := Time.get_ticks_usec() + int(NOVA_RELAY_MS * share * 1000.0)
 	while not _nova_relay.is_empty() and Time.get_ticks_usec() < until:
 		var info: Dictionary = _nova_relay.pop_back()
 		var mi = info.get("mesh_instance")
@@ -6810,61 +6926,136 @@ func _nova_follow_camera() -> void:
 		_nova_scatter_chunk(info, mi.mesh, mi)
 
 
-## Shows the blocks laid on [param mi], and queues what the frame's budget left out.
+## The share of its time the scatter takes in a frame the ground has had [param ground_ms] of, [param height] m up.
+static func nova_share(ground_ms: float, height: float) -> float:
+	return 1.0 if height < NOVA_YIELDS_ABOVE_M else clampf(1.0 - ground_ms / ASSEMBLE_BUDGET_MS, NOVA_LEAST_SHARE, 1.0)
+
+
+## The blocks of rocks laid in plain view one step further out of the ground.
+func _nova_grow() -> void:
+	var now := Time.get_ticks_msec()
+	for id: int in _nova_growing.keys():
+		var node := instance_from_id(id) as GeometryInstance3D
+		var share := NovaScatter.grown_at(now - int(_nova_growing[id]))
+		if node != null:
+			node.set_instance_shader_parameter("grown", share)
+		if node == null or share >= 1.0:
+			_nova_growing.erase(id)
+
+
+## Frees the nodes of the scatter blocks dropped from chunk [param mi], and owes one to each block laid without:
+## _nova_make_nodes makes them, the most urgent of all the chunks first.
 func _nova_queue_blocks(mi: MeshInstance3D) -> void:
-	if not _nova_show_blocks(mi) and not _nova_show_queue.has(mi.get_instance_id()):
-		_nova_show_queue.append(mi.get_instance_id())
-
-
-## Makes the nodes of the scatter blocks laid on chunk [param mi] (only those the camera can see are laid:
-## _nova_wanted_blocks), and frees those of the blocks dropped since. False when the frame's budget ran out
-## before the end.
-func _nova_show_blocks(mi: MeshInstance3D) -> bool:
 	var laid: Dictionary = mi.get_meta("nova_laid", {})
 	var nodes: Dictionary = mi.get_meta("nova_nodes", {})
-	var done := true
+	var owed: Dictionary = mi.get_meta("nova_owed", {})
 	for key: Array in nodes.keys():
 		if not laid.has(key):
 			(nodes[key] as Node).queue_free()
 			nodes.erase(key)
-	if _nova_node_budget <= 0 and Time.get_ticks_usec() > _nova_node_deadline:
-		mi.set_meta("nova_nodes", nodes)
-		return nodes.size() >= laid.size()
-	# The most urgent first, as the layings (_nova_pump_scatter): the block nearest to coming into view —
-	# the rocks one is about to drive into before the pebbles a block away.
-	var _tk := _perf_begin()
-	var owed: Array = []  # [urgency, key]
-	var cam := Vector3(_last_local_cam - Vector3(mi.position))
+	mi.set_meta("nova_nodes", nodes)
 	var cuts := {}  # layer -> its blocks a side
 	for key: Array in laid:
-		if nodes.has(key):
+		if nodes.has(key) or owed.has(key):
 			continue
 		var layer := int(key[3])
-		var urgency := 0.0
+		var box := AABB()
 		if layer < _nova_descs.size() and mi.has_meta("nova_ipix"):
 			if not cuts.has(layer):
 				cuts[layer] = NovaScatter.layer_blocks(_nova_descs[layer], int(mi.get_meta("nova_nside")),
 						int(mi.get_meta("nova_ipix")))
 			var boxes := _nova_block_boxes(mi, int(cuts[layer]))
-			var box: AABB = boxes[clampi(int(key[1]), 0, boxes.size() - 1)]
-			urgency = cam.distance_to(cam.clamp(box.position, box.end)) \
-					- NovaScatter.view_of(key[0], float(key[2])) * _terrain_mult
-		owed.append([urgency, key])
-	owed.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
-	_perf_end("nshow:owed", _tk)
-	_tk = _perf_begin()
-	for entry: Array in owed:
+			box = boxes[clampi(int(key[1]), 0, boxes.size() - 1)]
+		_nova_owed_seq += 1
+		owed[key] = _nova_owed_seq
+		_nova_owed[_nova_owed_seq] = [mi.get_instance_id(), key, box, NovaScatter.view_of(key[0], float(key[2])),
+				int(mi.get_meta("nova_epoch", 0))]
+	mi.set_meta("nova_owed", owed)
+
+
+## Makes the nodes owed to the laid blocks (_nova_queue_blocks), the most urgent first, until the frame's budget
+## runs out.
+func _nova_make_nodes() -> void:
+	while not _nova_owed.is_empty() and (_nova_node_budget > 0 or Time.get_ticks_usec() <= _nova_node_deadline):
+		var _tk := _perf_begin()
+		var id := _nova_next_owed()
+		_perf_end("nshow:owed", _tk)
+		if id < 0:
+			return
+		var entry: Array = _nova_owed[id]
+		var urgency := _nova_owed_urgency(entry)
+		_nova_owed.erase(id)
+		var mi := instance_from_id(int(entry[0])) as MeshInstance3D
 		var key: Array = entry[1]
-		if _nova_node_budget <= 0 and Time.get_ticks_usec() > _nova_node_deadline:
-			done = false
-			break
+		(mi.get_meta("nova_owed") as Dictionary).erase(key)
 		_nova_node_budget -= 1
-		var node := NovaScatter.build_node(key, laid[key], mi.layers, mi.position, _terrain_mult, _nova_casts_shadow(key))
+		_tk = _perf_begin()
+		var rows: PackedFloat32Array = (mi.get_meta("nova_laid") as Dictionary)[key]
+		var node := NovaScatter.build_node(key, rows, mi.layers, mi.position, _terrain_mult, _nova_casts_shadow(key))
+		if not Engine.is_editor_hint() and urgency < NOVA_GROW_WITHIN:
+			node.set_instance_shader_parameter("grown", 0.0)
+			_nova_growing[node.get_instance_id()] = Time.get_ticks_msec()
 		mi.add_child(node)
-		nodes[key] = node
-	mi.set_meta("nova_nodes", nodes)
-	_perf_end("nshow:build", _tk)
-	return done
+		(mi.get_meta("nova_nodes") as Dictionary)[key] = node
+		_perf_end("nshow:build", _tk)
+
+
+## The most urgent block still owed a node, -1 when none in sight is (NOVA_NODE_WITHIN); those dropped since are forgotten.
+## The order is made again as _nova_next_job's: when it is old, or used up and blocks came since.
+func _nova_next_owed() -> int:
+	var now := Time.get_ticks_usec()
+	var late := now - _nova_owed_at_usec > int(NOVA_PICK_REFRESH_S * 1_000_000.0 * clampf(_nova_owed.size() / 1500.0, 1.0, 4.0))
+	for attempt in 2:
+		if late or _nova_owed_order.is_empty():
+			for id: int in _nova_owed.keys():
+				if not _nova_owed_stands(_nova_owed[id]):
+					_nova_owed.erase(id)
+			_nova_owed_order = nova_job_order(_nova_owed, _nova_owed_urgency, NOVA_PICK_KEEP)
+			_nova_owed_at_usec = now
+			late = false
+		while not _nova_owed_order.is_empty():
+			var id: int = _nova_owed_order.pop_back()
+			if not _nova_owed.has(id):
+				continue
+			if not _nova_owed_stands(_nova_owed[id]):
+				_nova_owed.erase(id)
+				continue
+			if _nova_owed_urgency(_nova_owed[id]) > NOVA_NODE_WITHIN:
+				_nova_owed_order.append(id)  # out of sight, and so are those after it: looked at again at the next order
+				return -1
+			return id
+		if _nova_owed.is_empty():
+			break
+	return -1
+
+
+## Whether the block of [param entry] (_nova_owed's) is still laid on its chunk, without a node.
+func _nova_owed_stands(entry: Array) -> bool:
+	var mi := instance_from_id(int(entry[0])) as MeshInstance3D
+	if mi == null or not mi.is_inside_tree() or int(mi.get_meta("nova_epoch", 0)) != int(entry[4]):
+		return false
+	var key: Array = entry[1]
+	if (mi.get_meta("nova_laid", {}) as Dictionary).has(key):
+		return true
+	(mi.get_meta("nova_owed", {}) as Dictionary).erase(key)  # laid again later, it is owed again
+	return false
+
+
+## How urgent the node of [param entry] (_nova_owed's) is (nova_urgency).
+func _nova_owed_urgency(entry: Array) -> float:
+	var mi := instance_from_id(int(entry[0])) as MeshInstance3D
+	if mi == null:
+		return INF
+	var cam := Vector3(_last_local_cam - mi.position)
+	var box: AABB = entry[2]
+	return nova_urgency(cam.distance_to(cam.clamp(box.position, box.end)), float(entry[3]) * _terrain_mult)
+
+
+## How urgent an object [param away] metres from the camera and seen from [param view] metres is, lower is sooner:
+## the share of its view distance it stands at. A model is seen from as far as its size allows (NovaScatter.view_of),
+## so this goes by how big it is on screen: the boulder in front of the camera before one kilometres away.
+static func nova_urgency(away: float, view: float) -> float:
+	return (away + NOVA_NEAR_M) / maxf(view, 1.0)
 
 
 ## Whether the objects of scatter block [param key] (lay_chunk's) cast a shadow: their model's, in its layer
@@ -6939,13 +7130,13 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 	var res := int(mesh.get_meta("nova_res"))
 	var grid: PackedVector3Array = mesh.get_meta("nova_grid")
 	var vid: PackedInt32Array = mesh.get_meta("nova_vid")
-	var fine: Dictionary = mesh.get_meta("nova_fine", {})
+	var fine: Array = mesh.get_meta("nova_fine", [])
 	var center: Vector3 = info.center
 	var data := planet_data
 	var mi_id := mi.get_instance_id()
 	var cancels: Array = mi.get_meta("nova_cancels", [])
 	for i in _nova_descs.size():
-		if missing[i] == 0:
+		if missing[i] == 0 or not _nova_can_stand(mi, i):
 			continue
 		var masks := PackedInt64Array()
 		masks.resize(_nova_descs.size())
@@ -6963,7 +7154,7 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 				var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(res, grid, vid, center, fine), zones,
 						cancel, false, masks)
 				PerfTasks.deferred("nova:scatter_done", _nova_scatter_done.bind(slot, job_id, mi_id, gen, epoch, cancel, masks,
-						laid)))
+						laid, zones.get("candidates", {}))))
 			_nova_scatter_tasks[slot[0]] = cancel
 		var boxes := _nova_block_boxes(mi, NovaScatter.layer_blocks(_nova_descs[i], nside, ipix))
 		_nova_scatter_waiting[job_id] = [job, cancel, mi_id, i, missing[i],
@@ -6978,7 +7169,8 @@ func _nova_next_job() -> int:
 	var now := Time.get_ticks_usec()
 	for attempt in 2:
 		if attempt == 1 or _nova_pick_order.is_empty() \
-				or now - _nova_pick_at_usec > int(NOVA_PICK_REFRESH_S * 1_000_000.0):
+				or now - _nova_pick_at_usec > int(NOVA_PICK_REFRESH_S * 1_000_000.0
+						* clampf(_nova_scatter_waiting.size() / 1500.0, 1.0, 4.0)):
 			# Used up: made again only for the layings that came since (the order held the most urgent of the
 			# others, and a fresh one is due at NOVA_PICK_REFRESH_S anyway).
 			if attempt == 1 and (now == _nova_pick_at_usec or _nova_job_seq == _nova_pick_seq):
@@ -6999,14 +7191,13 @@ func _nova_next_job() -> int:
 	return -1
 
 
-## How urgent waiting laying [param entry] is (lower is sooner): its nearest block's distance to the camera
-## minus its layer's view distance -- the rocks seen from afar before the pebbles at one's feet.
+## How urgent waiting laying [param entry] is, by its nearest block (nova_urgency).
 func _nova_job_urgency(entry: Array) -> float:
 	var mi := instance_from_id(int(entry[2])) as MeshInstance3D
 	if mi == null:
 		return INF
-	return _last_local_cam.distance_to(mi.position + (entry[5] as Vector3)) \
-			- float(_nova_descs[int(entry[3])].view_m) * _terrain_mult
+	return nova_urgency(_last_local_cam.distance_to(mi.position + (entry[5] as Vector3)),
+			float(_nova_descs[int(entry[3])].view_m) * _terrain_mult)
 
 
 ## The ids of the [param keep] most urgent of [param waiting] (id -> entry) by [param urgency] (entry -> float,
@@ -7040,7 +7231,16 @@ func _nova_job_wanted(entry: Array) -> bool:
 		return false
 	var asked: PackedInt64Array = mi.get_meta("nova_asked", PackedInt64Array())
 	var layer := int(entry[3])
-	return layer < asked.size() and asked[layer] & int(entry[4]) != 0
+	return layer < asked.size() and asked[layer] & int(entry[4]) != 0 and _nova_can_stand(mi, layer)
+
+
+## Whether scatter layer [param layer] can have objects on chunk [param mi]: its variant is one of those its first
+## laying found round the chunk (NovaScatter.zone_context), or none has answered yet. A plateau of one colour used to
+## be asked for the layers of the twelve others: 94 % of a landing's 14 700 layings laid nothing (2026-12-22).
+func _nova_can_stand(mi: MeshInstance3D, layer: int) -> bool:
+	var present: Dictionary = mi.get_meta("nova_present", {})
+	var d: Dictionary = _nova_descs[layer]
+	return present.is_empty() or present.has(d.variant) or bool(d.get("body_wide", false))
 
 
 ## Stops the layings running for nothing: their chunk gone (a finer mesh took its place as the camera came
@@ -7076,16 +7276,18 @@ func _nova_pump_scatter() -> void:
 
 ## A laying's answer: the blocks of [param masks] it laid join the chunk's, those still wanted.
 func _nova_scatter_done(slot: Array, job_id: int, mi_id: int, gen: int, epoch: int, cancel: Array,
-		masks: PackedInt64Array, laid: Dictionary) -> void:
+		masks: PackedInt64Array, laid: Dictionary, present := {}) -> void:
 	PerfTasks.wait(slot[0], "planet_terrain")
 	_nova_scatter_tasks.erase(slot[0])
 	_nova_scatter_started.erase(job_id)
 	_nova_scatter_running = maxi(_nova_scatter_running - 1, 0)
+	var mi := instance_from_id(mi_id) as MeshInstance3D
+	if mi != null and gen == _nova_scatter_gen and int(mi.get_meta("nova_epoch", 0)) == epoch:
+		mi.set_meta("nova_present", present)
 	# nscat:* (debug_perf): the parts of a laying's hand-over (PerfTasks defer:nova:scatter_done).
 	var _tk := _perf_begin()
 	_nova_pump_scatter()
 	_perf_end("nscat:pump", _tk)
-	var mi := instance_from_id(mi_id) as MeshInstance3D
 	if mi == null or not mi.is_inside_tree():
 		return
 	var cancels: Array = mi.get_meta("nova_cancels", [])
@@ -7104,6 +7306,10 @@ func _nova_scatter_done(slot: Array, job_id: int, mi_id: int, gen: int, epoch: i
 			have[key] = laid[key]
 	for i in mini(masks.size(), laid_masks.size()):
 		laid_masks[i] |= masks[i] & asked[i]
+	# The layers that cannot stand here have nothing to lay: as good as laid.
+	for i in laid_masks.size():
+		if not _nova_can_stand(mi, i):
+			laid_masks[i] = asked[i]
 	mi.set_meta("nova_laid", have)
 	mi.set_meta("nova_laid_masks", laid_masks)
 	_perf_end("nscat:merge", _tk)
@@ -7120,7 +7326,7 @@ func _nova_clear_scatter(mi: MeshInstance3D) -> void:
 		stop[0] = true
 	mi.set_meta("nova_epoch", int(mi.get_meta("nova_epoch", 0)) + 1)
 	for meta: StringName in [&"nova_laid", &"nova_nodes", &"nova_laid_masks", &"nova_asked", &"nova_boxes",
-			&"nova_cancels"]:
+			&"nova_cancels", &"nova_owed", &"nova_present"]:
 		mi.remove_meta(meta)
 
 
@@ -7147,7 +7353,7 @@ func nova_refresh_scatter() -> void:
 ## Called on the main thread from _process_assemble_queue() after the mesh
 ## was generated on a WorkerThreadPool task.
 ## Handles MeshInstance3D creation, vegetation MultiMeshes, and point biomes.
-func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
+func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounted = null) -> void:
 	var _t0 := Time.get_ticks_usec()
 	var key: String = info.key
 	var lod: int = info.lod
@@ -7192,15 +7398,29 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 				/ float(maxi(planet_data.get_resolution_for_lod(lod, pitch_nside), 1)))
 	# Born on the celestial layer when this planet is currently a distant body (star-lit), else local.
 	mi.layers = GlobalsDefs.RENDER_MASK_CELESTIAL if _chunks_on_celestial else GlobalsDefs.RENDER_MASK_LOCAL
+	if _sunlight() != Vector2(1.0, 0.0):
+		mi.set_instance_shader_parameter("chunk_sunlight", _sunlight())
 	if _chunks_on_celestial:
 		FAR_GROUND.apply(mi, true)  # every ground lights itself from afar (FarGround)
 	# Its air, at the body's current level of detail (see AtmosphereLod).
 	if _atmosphere_lod != null:
 		_set_far_air(mi, AtmosphereLod.chunk_params(planet_data.atmosphere_profile, _atmosphere_lod.level))
 	_canyon_shadow_twin(mi, mesh)
+	var _tkm := _perf_begin()
 	_chunks_node.add_child(mi)
 	info["mesh_instance"] = mi
+	_perf_end("asm:enter", _tkm)
+	_tkm = _perf_begin()
 	_nova_dress_chunk(info, mesh, mi)
+	_perf_end("asm:nova", _tkm)
+	_tkm = _perf_begin()
+	CANAL_WALLS.dress(mi, planet_data)
+	CANYON_BLOCKS.dress(mi, planet_data, int(info.get("nside", 0)), int(info.get("ipix", -1)), lod_distance_of)
+	_perf_end("asm:walls", _tkm)
+	_tkm = _perf_begin()
+	if blocks != null:
+		PLATEAU_BLOCKS.hang(mi, blocks, planet_data, int(info.nside), _over_ground_without_blocks(info), lod_distance_of)
+	_perf_end("asm:blocks", _tkm)
 	if is_instance_valid(lava_runtime):
 		lava_runtime.register_terrain_mesh(mi)
 	_perf_end("asm:mesh", _tk)
@@ -7286,23 +7506,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 		var _pz_forest := _get_chunk_populate_zones(info)
 		var _has_forest := _zones_have_biome(_pz_forest, ForestTemperateForestTerrain.BIOME_TYPE)
 		if _has_forest:
-			var _lf_forest := planet_data.get_chunk_linear_features(
-				_get_export_ipix(info))
-			var tree_mm := ForestTemperateForestSpawner.scatter_trees_hp(
-				planet_data, null, info.nside, info.ipix,
-				chunk_center, lod, _pz_forest, _lf_forest)
-			if tree_mm:
-				var tree_mmi := MultiMeshInstance3D.new()
-				tree_mmi.multimesh = tree_mm
-				tree_mmi.name = key + "_forest_trees"
-				tree_mmi.position = chunk_center
-				tree_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-				var corners_tree: Array = HEALPix.get_pixel_corners(info.nside, info.ipix)
-				var chunk_diag: float = (corners_tree[0] * planet_data.radius).distance_to(corners_tree[2] * planet_data.radius)
-				DrawRange.track(tree_mmi, "foliage_distance", 0.0, chunk_diag * 3.0)
-				tree_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-				_chunks_node.add_child(tree_mmi)
-				info["forest"] = tree_mmi
+			_scatter_forest(info, mi, _pz_forest, planet_data.get_chunk_linear_features(_get_export_ipix(info)))
 
 	_perf_end("asm:flora", _tk)
 	_tk = _perf_begin()
@@ -7443,7 +7647,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 		if not _pending.is_empty():
 			# Written by the mesh worker: publishing it is a rename.
 			if _ok:
-				_chunk_cache.commit_pending(_pending, key, lod, int(info.get("stitch", 0)))
+				_chunk_cache.commit_pending(_pending, key, lod, int(info.get("stitch", 0)), true)
 			else:
 				ChunkDiskCache.discard_pending(_pending)
 		elif _ok:
@@ -8552,6 +8756,47 @@ func _refresh_road_visibility_around(nside: int, ipix: int) -> void:
 		ip >>= 2
 
 
+## The tasks looking for the trees of a temperate forest (_scatter_forest) not joined yet.
+var _forest_tasks: Array[int] = []
+
+
+## The trees of the temperate forests [param zones] of chunk [param info], shown by [param mi]: looked for on a worker, 14-16 ms of
+## the main thread each time such a chunk came (Tarsis 4, 2026-12-24), then stood by _show_forest. Along an old river bed
+## ([param features]), here: looking there writes in the bed's record, which every thread shares.
+func _scatter_forest(info: Dictionary, mi: MeshInstance3D, zones: Array, features: Array) -> void:
+	var data := planet_data
+	var nside := int(info.nside)
+	var ipix := int(info.ipix)
+	var center := mi.position
+	var lod := int(info.lod)
+	if features.any(func(f: Dictionary) -> bool: return f.get("type", "") == "maritime_river-river"):
+		_show_forest(info, mi.get_instance_id(),
+				ForestTemperateForestSpawner.scatter_trees_hp(data, null, nside, ipix, center, lod, zones, features))
+		return
+	var chunk_id := mi.get_instance_id()
+	_forest_tasks.append(PerfTasks.add_task("flora:forest", func() -> void:
+		var trees := ForestTemperateForestSpawner.scatter_trees_hp(data, null, nside, ipix, center, lod, zones, features)
+		if trees != null:
+			PerfTasks.deferred("flora:forest_shown", _show_forest.bind(info, chunk_id, trees))))
+
+
+## Stands [param trees] by the chunk of [param info], unless the mesh they were made for ([param chunk_id]) has gone meanwhile.
+func _show_forest(info: Dictionary, chunk_id: int, trees: MultiMesh) -> void:
+	var mi := instance_from_id(chunk_id) as MeshInstance3D
+	if trees == null or mi == null or mi.is_queued_for_deletion() or info.get("mesh_instance") != mi:
+		return
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = trees
+	node.name = str(info.key) + "_forest_trees"
+	node.position = mi.position
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var corners: Array = HEALPix.get_pixel_corners(int(info.nside), int(info.ipix))
+	DrawRange.track(node, "foliage_distance", 0.0, (corners[0] * planet_data.radius).distance_to(corners[2] * planet_data.radius) * 3.0)
+	node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	_chunks_node.add_child(node)
+	info["forest"] = node
+
+
 func _remove_chunk(key: String) -> void:
 	_morphing.erase(key)
 	if not _active_chunks.has(key):
@@ -8561,6 +8806,8 @@ func _remove_chunk(key: String) -> void:
 	_release_volcano_nodes(key, info)
 	_release_dm_chains(key, info)
 	if info.has("mesh_instance") and info.mesh_instance:
+		if not is_server and _over_ground_without_blocks(info):
+			PLATEAU_BLOCKS.let_go(info.mesh_instance)
 		info.mesh_instance.queue_free()
 	if info.has("vegetation") and info.vegetation:
 		info.vegetation.queue_free()
@@ -8761,7 +9008,9 @@ func _dm_field_of_volcano(vol: VolcanoRelief.Volcano) -> Node3D:
 func _acquire_dm_chains(info: Dictionary) -> void:
 	if is_server or int(info.get("lod", 99)) > VOLCANO_FEATURE_MAX_LOD:
 		return
+	var _stk := _perf_begin()
 	_acquire_shore_fields(info)
+	_perf_end("asm:shores", _stk)
 	if not planet_data.mountains_active():
 		return
 	# The chunk's export tile, as prepare_mountain_frame reads it: sampling only the centre child misses distant crests.
@@ -8795,6 +9044,8 @@ func _acquire_dm_chains(info: Dictionary) -> void:
 			var mfield: GDScript = load(_DM_FIELD)
 			var mrel: RefCounted = mfield.relief_of_massif(planet_data, zone)
 			var mnode: Node3D = mfield.build_chain(mrel, HEALPix.vec2lonlat(zone.dm.Centre()))
+			if mrel.crystals != null:
+				mnode.star_of = func() -> Vector3: return _star_dir_world
 			_chunks_node.add_child(mnode)
 			mentry = {"node": mnode, "chunks": {}}
 			_dm_chain_nodes[zone.dm_key] = mentry
@@ -8802,6 +9053,10 @@ func _acquire_dm_chains(info: Dictionary) -> void:
 		keys.append(zone.dm_key)
 	if not keys.is_empty():
 		info["dm_chain_keys"] = (info.get("dm_chain_keys", []) as Array) + keys
+
+
+## Shore line (its index in ShoreCliffNative) -> its key in _dm_chain_nodes, once built.
+var _shore_keys: Dictionary = {}
 
 
 ## Client: the fine mesh fields of the shore cliffs (Dying Cliffs) whose band comes near chunk [param info] — one
@@ -8819,18 +9074,23 @@ func _acquire_shore_fields(info: Dictionary) -> void:
 	var half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(int(info.get("nside", 1)))
 	var keys: Array = info.get("dm_chain_keys", [])
 	for i in planet_data.shores_near(dir, half):
-		var field: GDScript = load(_DM_FIELD)
-		var rel: RefCounted = field.relief_of_shore(planet_data, i)
-		if rel == null:
-			continue
-		var entry: Dictionary = _dm_chain_nodes.get(rel.key, {})
+		# Its relief is made for a line not on screen yet only: made for every line of every chunk, the assembly gave it
+		# 6 ms a chunk (2026-12-22).
+		var key: String = _shore_keys.get(i, "")
+		var entry: Dictionary = _dm_chain_nodes.get(key, {})
 		if entry.is_empty():
+			var field: GDScript = load(_DM_FIELD)
+			var rel: RefCounted = field.relief_of_shore(planet_data, i)
+			if rel == null:
+				continue
+			key = rel.key
+			_shore_keys[i] = key
 			var node: Node3D = field.build_chain(rel, HEALPix.vec2lonlat(rel.c))
 			_chunks_node.add_child(node)
 			entry = {"node": node, "chunks": {}}
-			_dm_chain_nodes[rel.key] = entry
+			_dm_chain_nodes[key] = entry
 		(entry["chunks"] as Dictionary)[info.key] = true
-		keys.append(rel.key)
+		keys.append(key)
 	if not keys.is_empty():
 		info["dm_chain_keys"] = keys
 

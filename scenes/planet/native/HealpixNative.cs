@@ -9,10 +9,8 @@ using System;
 /// and a direction to its continuous position inside a base face. Nothing here
 /// allocates.
 ///
-/// The one dependency on the platform is Math.Atan2: on Linux CoreCLR calls the
-/// same glibc libm the engine's atan2 does; on Windows both go to the UCRT.
-/// test/unit/test_tile_frame_native.gd pins the two paths equal on the machine
-/// running it — run it on a platform before trusting it there.
+/// Its angles are CanyonMath's, the same bits on every machine; healpix.gd takes them
+/// from here (PortableMath).
 /// </summary>
 internal static class HealpixNative
 {
@@ -41,7 +39,7 @@ internal static class HealpixNative
     {
         Normalize(x, y, z, out double dx, out double dy, out double dz);
         double zz = dy;
-        double phi = Math.Atan2(-dz, dx);
+        double phi = CanyonMath.Atan2(-dz, dx);
         if (phi < 0.0)
             phi += Tau;
         return Vec2PixNestFromZPhi(nside, zz, phi);
@@ -111,7 +109,7 @@ internal static class HealpixNative
     {
         Normalize(x, y, z, out double dx, out double dy, out double dz);
         double zz = dy;
-        double phi = Math.Atan2(-dz, dx);
+        double phi = CanyonMath.Atan2(-dz, dx);
         if (phi < 0.0)
             phi += Tau;
 
@@ -147,6 +145,33 @@ internal static class HealpixNative
         double diffFxFy = kp - kpFace;
         fx = (sumFxFy + diffFxFy) * 0.5;
         fy = (sumFxFy - diffFxFy) * 0.5;
+    }
+
+    /// <summary>HEALPix._face_xy_to_vec: the unit direction of (fx, fy), in [0, nside], within base face [face].</summary>
+    public static Godot.Vector3 FaceXYToVec(int face, double fx, double fy, long nside)
+    {
+        double ns = (double)nside;
+        double jr = (double)Jrll[face] * ns - fx - fy;
+        double nr, z, phi;
+        if (jr < ns)
+        {
+            nr = jr;
+            z = 1.0 - nr * nr / (3.0 * ns * ns);
+            phi = nr > 0.0 ? ((double)Jpll[face] * nr + fx - fy) * Math.PI / (4.0 * nr) : 0.0;
+        }
+        else if (jr > 3.0 * ns)
+        {
+            nr = 4.0 * ns - jr;
+            z = -1.0 + nr * nr / (3.0 * ns * ns);
+            phi = nr > 0.0 ? ((double)Jpll[face] * nr + fx - fy) * Math.PI / (4.0 * nr) : 0.0;
+        }
+        else
+        {
+            z = (2.0 * ns - jr) * 2.0 / (3.0 * ns);
+            phi = ((double)Jpll[face] * ns + fx - fy) * Math.PI / (4.0 * ns);
+        }
+        double st = Math.Sqrt(Math.Max(1.0 - z * z, 0.0));
+        return new Godot.Vector3(st * CanyonMath.Cos(phi), z, -st * CanyonMath.Sin(phi));
     }
 
     /// <summary>HEALPix.xy2nest: interleave the bits of x (even) and y (odd).</summary>

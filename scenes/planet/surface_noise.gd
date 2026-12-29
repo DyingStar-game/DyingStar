@@ -14,9 +14,9 @@ class_name SurfaceNoise
 
 ## Per-cell jitter in [0,1)³.
 static func hash3(c: Vector3) -> Vector3:
-	var x := sin(c.dot(Vector3(127.1, 311.7, 74.7))) * 43758.5453123
-	var y := sin(c.dot(Vector3(269.5, 183.3, 246.1))) * 43758.5453123
-	var z := sin(c.dot(Vector3(113.5, 271.9, 124.6))) * 43758.5453123
+	var x := PortableMath.sine(c.dot(Vector3(127.1, 311.7, 74.7))) * 43758.5453123
+	var y := PortableMath.sine(c.dot(Vector3(269.5, 183.3, 246.1))) * 43758.5453123
+	var z := PortableMath.sine(c.dot(Vector3(113.5, 271.9, 124.6))) * 43758.5453123
 	return Vector3(x - floor(x), y - floor(y), z - floor(z))
 
 
@@ -25,7 +25,7 @@ static func hash3(c: Vector3) -> Vector3:
 ## Vector3 exactly as hash3's does, so it is rounded to real_t the same way in a single- or
 ## double-precision build. test_surface_noise.gd holds the two equal: heights are built on this.
 static func hash1(c: Vector3) -> float:
-	var x := sin(c.dot(Vector3(127.1, 311.7, 74.7))) * 43758.5453123
+	var x := PortableMath.sine(c.dot(Vector3(127.1, 311.7, 74.7))) * 43758.5453123
 	return Vector3(x - floor(x), 0.0, 0.0).x
 
 

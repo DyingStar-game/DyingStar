@@ -8,6 +8,8 @@ extends RefCounted
 static var _mutex: Mutex = Mutex.new()
 static var _assets: Dictionary = {}  # garment id -> HumanAssetData (null: missing, said once)
 static var _topology: Dictionary = {}  # HumanAssetData instance id -> [index clockwise, bones int32]
+static var _foot: Dictionary = {}  # HumanAssetData instance id -> its vertices around a foot
+static var _on_thigh: Dictionary = {}  # ... and on a thigh
 
 
 ## The garment [param id] (its catalogue id), loaded once; null when it has no file (the error is pushed once).
@@ -49,6 +51,44 @@ static func topology(a: HumanAssetData) -> Array:
 	_mutex.lock()
 	var out: Array = _topology.get(a.get_instance_id(), [])
 	_mutex.unlock()
+	return out
+
+
+## The render vertices of the garment [param a] that go with one foot (its bones [param foot] and [param toes]) more than
+## with any other bone: found once. Empty for what does not reach the feet.
+static func around_the_foot(a: HumanAssetData, foot: int, toes: int) -> PackedInt32Array:
+	return _kept(_foot, a, PackedInt32Array([foot, toes]))
+
+
+## The same with one thigh (its bone [param thigh]).
+static func on_the_thigh(a: HumanAssetData, thigh: int) -> PackedInt32Array:
+	return _kept(_on_thigh, a, PackedInt32Array([thigh]))
+
+
+static func _kept(known: Dictionary, a: HumanAssetData, with: PackedInt32Array) -> PackedInt32Array:
+	_mutex.lock()
+	var found: Variant = known.get(a.get_instance_id())
+	_mutex.unlock()
+	if found != null:
+		return found
+	var out: PackedInt32Array = most_on(a.bones, a.bone_weights, with)
+	_mutex.lock()
+	known[a.get_instance_id()] = out
+	_mutex.unlock()
+	return out
+
+
+## The vertices, of all those whose 4 [param bones] have these [param weights], that go with one of the bones [param with] more
+## than with any other. Pure.
+static func most_on(bones: PackedByteArray, weights: PackedFloat32Array, with: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for v in bones.size() / 4:
+		var most: int = v * 4
+		for k in range(v * 4 + 1, v * 4 + 4):
+			if weights[k] > weights[most]:
+				most = k
+		if with.has(bones[most]):
+			out.append(v)
 	return out
 
 

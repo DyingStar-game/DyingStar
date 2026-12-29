@@ -67,6 +67,8 @@ public partial class TileFrameNative
     private byte[] _vCarved, _vSnapped, _vBand, _vSlot, _vColorDir;
     private int[] _vReliefOut, _vOverrideOut, _vNovaOut;
     private double[] _vGradeH;
+    /// <summary>The collision's vertices from the planet's centre (VertsForCollision); null for a drawn mesh.</summary>
+    private Vector3[] _vGround;
 
     /// <summary>
     /// The zones: full[i] = 1 holds everywhere, else the outline starts[i] .. starts[i + 1] (lon/lat pairs) of
@@ -179,6 +181,19 @@ public partial class TileFrameNative
         _vOverrideOut = new int[n];
         _vNovaOut = new int[n];
         _vGradeH = new double[n];
+        _vGround = null;
+    }
+
+    /// <summary>
+    /// After VertsBegin: the pass is for a collision shape (PlanetChunk.generate_collision_shape). The same ground,
+    /// kept in double precision from the planet's centre, without what only the drawing needs (UVs, colours, rock).
+    /// </summary>
+    public void VertsForCollision() => _vGround = new Vector3[_vGrid.Length];
+
+    /// <summary>What a collision shape takes of the pass: state, ground, carved, band, graded h.</summary>
+    public Godot.Collections.Array VertsCollision()
+    {
+        return new Godot.Collections.Array { _vState, _vGround, _vCarved, _vBand, _vGradeH };
     }
 
     /// <summary>
@@ -233,7 +248,7 @@ public partial class TileFrameNative
         int xi = idx % res1, yi = idx / res1;
         bool border = xi == 0 || xi == _vRes || yi == 0 || yi == _vRes;
         bool crackHere = _vzCrack[zone] != 0;
-        bool crackLod = _crackSpacing > 0.0 && _crackWidth > 0.0 && !(_vSpacing > 0.0 && _vSpacing >= _crackWidth * 0.5);
+        bool crackLod = _crackSpacing > 0.0 && _crackWidth > 0.0 && !(_vSpacing > 0.0 && _vSpacing >= _crackWidth * CrackVoronoiNative.CarvePitch);
         if (crackHere && crackLod && _crackNoise == null)
         {
             _vState[idx] = VertGdscript;
@@ -367,14 +382,20 @@ public partial class TileFrameNative
             _vGradeH[idx] = height;
         }
 
+        if (_vGround != null)
+        {
+            _vGround[idx] = dir * (_radius + height);
+            _vState[idx] = VertServed;
+            return true;
+        }
         _vHeights[idx] = (float)height;
         // PlanetChunk._world_to_local: the chunk-local position rounded to float32.
         Vector3 local = dir * (_radius + height) - _vOrigin;
         _vVertices[idx] = new Vector3((float)local.X, (float)local.Y, (float)local.Z);
         // PlanetData.direction_to_uv.
         Vector3 d = dir.Normalized();
-        _vUvs[idx] = new Vector2(0.5 + Math.Atan2(-d.Z, d.X) / Math.Tau,
-            0.5 - Math.Asin(MountainNoiseCore.Clamp(d.Y, -1.0, 1.0)) / Math.PI);
+        _vUvs[idx] = new Vector2(0.5 + CanyonMath.Atan2(-d.Z, d.X) / Math.Tau,
+            0.5 - CanyonMath.Asin(MountainNoiseCore.Clamp(d.Y, -1.0, 1.0)) / Math.PI);
         _vColors[idx] = _vzColor[zone];
         _vColorDir[idx] = (byte)_vzColorFromDir[zone];
         _vUv2s[idx] = _vzDetail[zone];
@@ -414,9 +435,9 @@ public partial class TileFrameNative
                 {
                     // BiomeQuery._dir_to_lonlat
                     Vector3 d = dir.Normalized();
-                    lon = Math.Atan2(-(double)d.Z, (double)d.X) * (180.0 / Math.PI);
+                    lon = CanyonMath.Atan2(-(double)d.Z, (double)d.X) * (180.0 / Math.PI);
                     double y = d.Y;
-                    lat = Math.Asin(y < -1.0 ? -1.0 : (y > 1.0 ? 1.0 : y)) * (180.0 / Math.PI);
+                    lat = CanyonMath.Asin(y < -1.0 ? -1.0 : (y > 1.0 ? 1.0 : y)) * (180.0 / Math.PI);
                 }
                 if (lon < _vzBox[4 * i] || lat < _vzBox[4 * i + 1] || lon > _vzBox[4 * i + 2] || lat > _vzBox[4 * i + 3])
                     continue;
@@ -441,7 +462,7 @@ public partial class TileFrameNative
                 dLon -= 360.0;
             else if (dLon < -180.0)
                 dLon += 360.0;
-            double ls = Math.Max(Math.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat0, -89.5, 89.5))), 1e-6);
+            double ls = Math.Max(CanyonMath.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat0, -89.5, 89.5))), 1e-6);
             double e = dLon * ls * _vRoadMPerDeg;
             double north = (lat - lat0) * _vRoadMPerDeg;
             if (e * e + north * north <= _vPads[i + 2] * _vPads[i + 2])
@@ -457,7 +478,7 @@ public partial class TileFrameNative
             return 1.0;
         double flatMargin = Math.Max(ReliefFlatMarginM, ReliefFlatPitches * _vSpacing);
         double fullMargin = Math.Max(ReliefBlendMarginM, ReliefBlendPitches * _vSpacing);
-        double latScale = Math.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5)));
+        double latScale = CanyonMath.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5)));
         if (latScale < 1e-6)
             latScale = 1e-6;
         double w = 1.0;

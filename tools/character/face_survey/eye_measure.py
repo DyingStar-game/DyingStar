@@ -4,6 +4,7 @@ the eye is against the skin, the iris' colour against that white, the limbal rin
 lids hide. Never per person: the summary is the spread over many faces.
 
     python eye_measure.py <landmarks.npz> <out.npz> [--mask neutral_mask.npy] [--count 3000]
+    python eye_measure.py <our renders' landmarks.npz> <out.npz> --all
 
 The eye's opening is MediaPipe's eye contour pulled in a little (it runs on the lids' margins); the iris is
 found again on the pixels (MediaPipe's iris landmarks are only a start): the circle across whose lateral arcs
@@ -17,21 +18,31 @@ Per eye, in linear RGB (the photo's light is unknown, so colours are compared wi
   skin         mean of a patch under the eye
   shown        visible height of the opening over the iris' diameter (1 = the lids just touch the iris)
   iris_width   the iris' diameter over the eye's width (corner to corner)
+  lit, outer, inner   the light of the lit white, and of what lies half-way from the iris to each corner of the eye, over the
+               cheeks' and the forehead's (lids_measure.py's skin): how much of an eye its lids and lashes keep in the shade
+
+Which colours people's eyes are, and how a photo's is told: eye_family.py.
 
 Needs opencv (cv2) and numpy: run with the MediaPipe venv.
 """
 import argparse
+import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import cv2
 import numpy as np
+
+import lids_measure
 
 EYES = (  # (contour, iris centre, iris rim, under-eye skin)
     ([33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7], 468, (469, 470, 471, 472), 230),
     ([263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249], 473, (474, 475, 476, 477), 450),
 )
+LUMA = np.array([0.2126, 0.7152, 0.0722])
 UPPER = {33: 159, 263: 386}
 LOWER = {33: 145, 263: 374}
+CORNER_AT = (0.35, 0.5, 0.65)  # of the way from the iris to a corner
 
 
 def linear(srgb):
@@ -61,12 +72,15 @@ def find_iris(lum, c, radius):
 
 
 def measure(image, pts, debug=None):
-    """Per eye: iris, rim, sclera, skin (linear RGB), shown, iris_width -- or None when unusable."""
+    """Per eye: iris, rim, sclera, skin (linear RGB), shown, iris_width, (lit, outer, inner) -- or None when unusable."""
     h, w = image.shape[:2]
     p = pts[:, :2] * (w, h)
     lin = linear(image[:, :, ::-1])  # BGR -> RGB
     lum = lin @ (0.2126, 0.7152, 0.0722)
     yy, xx = np.mgrid[0:h, 0:w]
+    rgb = image[:, :, ::-1]
+    apart = np.linalg.norm(p[[33, 133]].mean(0) - p[[362, 263]].mean(0))
+    face = np.median([lids_measure.seen(rgb, p[i], lids_measure.SKIN_WIDE * apart) for i in lids_measure.SKIN_AT], 0) @ LUMA
     out = []
     for contour, centre, rim_ids, under in EYES:
         poly = p[contour].astype(np.int32)
@@ -106,8 +120,20 @@ def measure(image, pts, debug=None):
         skin = lin[sy - half:sy + half, sx - half:sx + half].reshape(-1, 3).mean(0)
         width = np.linalg.norm(p[contour[0]] - p[contour[8]])
         shown = (p[LOWER[contour[0]], 1] - p[UPPER[contour[0]], 1]) / (2.0 * radius)
-        out.append((iris, rim, sclera, skin, shown, 2.0 * radius / width))
+        lit = [sclera @ LUMA]
+        for corner in (contour[0], contour[8]):
+            way = p[corner] - p[centre]
+            far = np.linalg.norm(way)
+            lit.append(np.mean([lids_measure.seen(rgb, p[centre] + way / far * (guess + (far - guess) * k), 0.05 * guess)
+                                for k in CORNER_AT], 0) @ LUMA)
+        out.append((iris, rim, sclera, skin, shown, 2.0 * radius / width, np.array(lit) / max(face, 1e-4)))
     return out
+
+
+def measure_file(job):
+    cv2.setNumThreads(1)  # the processes are the threads
+    image = cv2.imread(job[0])
+    return None if image is None else measure(image, job[1])
 
 
 def main():
@@ -115,34 +141,29 @@ def main():
     ap.add_argument("landmarks")
     ap.add_argument("out")
     ap.add_argument("--mask", help="bool .npy: the photos to measure (e.g. neutral faces)")
-    ap.add_argument("--count", type=int, default=3000)
+    ap.add_argument("--all", action="store_true", help="whatever the lids and the gaze: our own faces, at rest")
+    ap.add_argument("--count", type=int)
     args = ap.parse_args()
     z = np.load(args.landmarks, allow_pickle=True)
     paths, points, scores = z["paths"], z["points"], z["scores"]  # each read once
     names = [str(n) for n in z["blendshape_names"]]
     usable = np.ones(len(paths), bool) if not args.mask else np.load(args.mask)
-    for key in ("eyeBlinkLeft", "eyeBlinkRight", "eyeSquintLeft", "eyeSquintRight"):
-        usable &= scores[:, names.index(key)] < 0.35
-    for key in ("eyeLookUpLeft", "eyeLookDownLeft", "eyeLookInLeft", "eyeLookOutLeft"):
-        usable &= scores[:, names.index(key)] < 0.4
+    if not args.all:
+        for key in ("eyeBlinkLeft", "eyeBlinkRight", "eyeSquintLeft", "eyeSquintRight"):
+            usable &= scores[:, names.index(key)] < 0.35
+        for key in ("eyeLookUpLeft", "eyeLookDownLeft", "eyeLookInLeft", "eyeLookOutLeft"):
+            usable &= scores[:, names.index(key)] < 0.4
     chosen = np.where(usable)[0]
-    chosen = chosen[np.random.default_rng(1).permutation(len(chosen))[:args.count]]
+    chosen = chosen[np.random.default_rng(1).permutation(len(chosen))[:args.count or 3000]]
     rows, kept = [], []
-    for n, i in enumerate(chosen):
-        image = cv2.imread(str(paths[i]))
-        if image is None:
-            continue
-        m = measure(image, points[i])
-        if m is None:
-            continue
-        for iris, rim, sclera, skin, shown, iris_width in m:
-            rows.append(np.concatenate([iris, rim, sclera, skin, [shown, iris_width]]))
-            kept.append(i)
-        if n % 500 == 0:
-            print(f"{n}/{len(chosen)}", file=sys.stderr)
-    rows = np.array(rows)
-    np.savez(args.out, rows=rows, index=np.array(kept),
-             columns=np.array(["iris"] * 3 + ["rim"] * 3 + ["sclera"] * 3 + ["skin"] * 3 + ["shown", "iris_width"]))
+    with ProcessPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
+        for i, m in zip(chosen, pool.map(measure_file, ((str(paths[i]), points[i]) for i in chosen), chunksize=8)):
+            for iris, rim, sclera, skin, shown, iris_width, lit in m or ():
+                rows.append(np.concatenate([iris, rim, sclera, skin, [shown, iris_width], lit]))
+                kept.append(i)
+    rows, kept = np.array(rows), np.array(kept, int)
+    np.savez(args.out, rows=rows, index=kept, paths=np.array([str(paths[i]) for i in kept]),
+             columns=np.array(["iris"] * 3 + ["rim"] * 3 + ["sclera"] * 3 + ["skin"] * 3 + ["shown", "iris_width", "lit", "outer", "inner"]))
     summarise(rows)
 
 
@@ -160,6 +181,8 @@ def summarise(rows):
     print(f"  rim / iris luminance      {q(rim @ y / np.maximum(iris @ y, 1e-4))}")
     print(f"  shown (opening / iris)    {q(rows[:, 12])}")
     print(f"  iris diameter / eye width {q(rows[:, 13])}")
+    if rows.shape[1] > 14:
+        print(f"  over the cheeks' light: the lit white {q(rows[:, 14])}, half-way to the outer corner {q(rows[:, 15])}, to the inner one {q(rows[:, 16])}")
 
 
 if __name__ == "__main__":

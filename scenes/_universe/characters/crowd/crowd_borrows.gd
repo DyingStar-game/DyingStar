@@ -2,7 +2,8 @@ class_name CrowdBorrows
 extends RefCounted
 
 ## Who talks to which citizen of the background crowd, and which "parleur" NPC stands in for them. The game server keeps one
-## of these (a server has its own parleurs: an NPC cannot change server), asks it before it moves anybody, and tells the
+## of these (a server has its own parleurs; one that changes server with its village takes its talk along, [method adopt]),
+## asks it before it moves anybody, and tells the
 ## clients which citizens are held. Pure: time and "does anyone watch" are given, nothing is read from the scene.
 ##
 ## A parleur is an NPC the cluster client keeps for this (it plays the citizen's persona: see `lent` in the NPC gateway).
@@ -74,9 +75,23 @@ func request(player: String, village: String, citizen: int, now_s: float, order:
 	var npc := _free_parleur(order)
 	if npc == "":
 		return { "ok": false, "why": "no_parleur" }
-	_borrows[key] = { "npc": npc, "village": village, "citizen": citizen, "players": { player: true }, "started": now_s,
-			"last_word": now_s, "empty_since": -1.0, "ended": false, "ended_at": 0.0 }
+	_borrows[key] = _new_borrow(npc, village, citizen, { player: true }, now_s)
 	return { "ok": true, "npc": npc, "joined": false }
+
+
+## [param npc] came from another server in the middle of a talk with [param players]: it goes on here. False when somebody already
+## stands for that citizen, or it for somebody.
+func adopt(npc: String, village: String, citizen: int, players: Array, now_s: float) -> bool:
+	var key := key_of(village, citizen)
+	if _borrows.has(key) or not borrow_of_npc(npc).is_empty():
+		return false
+	add_parleur(npc)
+	var talking := {}
+	for p: String in players:
+		if _talking(p) < MAX_PER_PLAYER:
+			talking[p] = true
+	_borrows[key] = _new_borrow(npc, village, citizen, talking, now_s)
+	return true
 
 
 ## Somebody spoke in the talk (the player or the citizen, or a passer-by it answers): it is not idle. Said to one who was
@@ -162,6 +177,11 @@ static func held_from_wire(wire: String) -> PackedInt32Array:
 		if part.is_valid_int():
 			out.append(int(part))
 	return out
+
+
+static func _new_borrow(npc: String, village: String, citizen: int, players: Dictionary, now_s: float) -> Dictionary:
+	return { "npc": npc, "village": village, "citizen": citizen, "players": players, "started": now_s, "last_word": now_s,
+			"empty_since": now_s if players.is_empty() else -1.0, "ended": false, "ended_at": 0.0 }
 
 
 func _talking(player: String) -> int:

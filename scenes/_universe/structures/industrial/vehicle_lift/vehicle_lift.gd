@@ -212,6 +212,11 @@ const STOP_RAISE_RAMP_M := 2.0
 
 const LIFT_DIR: String = "res://scenes/_universe/structures/industrial/vehicle_lift/"
 const RAILING_LIBRARY_SCENE: PackedScene = preload(LIFT_DIR + "railing/railing_segments.tscn")
+## The type of a length of railing, and where its top runs (m, its own frame), from one post to the next: what a hand rests on. The
+## other types are the posts that end a run and the pieces that turn its corners.
+const HANDRAIL_TYPE: String = "Type01"
+const HANDRAIL_FROM := Vector3(-0.04, 0.905, 0.0)
+const HANDRAIL_TO := Vector3(0.645, 0.905, 0.0)
 
 
 ## The first lift's model once loaded (lift_model), shared by every lift with none.
@@ -289,12 +294,8 @@ static func generate_railings(parent_node: Node3D, json_path: String) -> void:
 		if node_owner == null:
 			node_owner = parent_node
 
-	var json_file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	var json: JSON = JSON.new()
-	var error: Error = json.parse(json_file.get_as_text())
-
-	if error != OK:
-		push_error("Erreur de lecture du JSON à la ligne ", json.get_error_line(), " : ", json.get_error_message())
+	var items: Array = _railing_items(json_path)
+	if items.is_empty():
 		return
 
 	var railing_visuals: Node3D = Node3D.new()
@@ -306,7 +307,7 @@ static func generate_railings(parent_node: Node3D, json_path: String) -> void:
 	var railing_library: Node3D = RAILING_LIBRARY_SCENE.instantiate()
 
 	var item_index: int = 0
-	for item in json.data:
+	for item in items:
 		var railing_type: String = "Railing " + str(item["type"])
 		var railing_source_node: Node3D = railing_library.get_node_or_null(railing_type)
 
@@ -328,6 +329,35 @@ static func generate_railings(parent_node: Node3D, json_path: String) -> void:
 		item_index += 1
 
 	railing_library.queue_free()
+
+
+## The pieces of a railing, as its layout [param json_path] lists them: each its "type", "position" and "rotation". Empty when it
+## cannot be read.
+static func _railing_items(json_path: String) -> Array:
+	var json_file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
+	if json_file == null:
+		push_error("Railing layout %s not found" % json_path)
+		return []
+	var json: JSON = JSON.new()
+	if json.parse(json_file.get_as_text()) != OK:
+		push_error("Erreur de lecture du JSON à la ligne ", json.get_error_line(), " : ", json.get_error_message())
+		return []
+	return json.data if json.data is Array else []
+
+
+## Says where hands may rest on the railing drawn under [param railing] (Handrails), laid out as [param json_path] tells: each
+## straight run of its lengths is one handrail.
+static func add_handrails(railing: Node3D, json_path: String) -> void:
+	var runs: Array = []
+	for item: Dictionary in _railing_items(json_path):
+		if item["type"] != HANDRAIL_TYPE:
+			continue
+		var at: Array = item["position"]
+		var turn: Array = item["rotation"]
+		var place := Transform3D(Basis.from_euler(Vector3(turn[0], turn[1], turn[2])), Vector3(at[0], at[1], at[2]))
+		runs.append([place * HANDRAIL_FROM, place * HANDRAIL_TO])
+	for run: Array in Handrails.joined(runs):
+		Handrails.add(railing, run[0], run[1])
 
 
 static func _set_owner_recursive(node: Node, new_owner: Node) -> void:

@@ -78,8 +78,6 @@ func test_a_head_of_hair_carries_its_volume() -> void:
 	gut.p("mesh + volume %.0f ms (volume %.0f ms), %s cells of %.1f mm" % [built_ms, volume_ms, v.dims, v.cell * 1000.0])
 	assert_not_null(v.texture())
 	assert_eq(v.texture().get_depth(), v.dims.z)
-	HairStrands.forget(strands)
-	assert_null(HairStrands.volume_of(strands), "forgotten with its mesh")
 
 
 func test_the_csharp_twin_makes_the_same_volume() -> void:

@@ -251,7 +251,7 @@ static func _find_ramp(profile: BridgeProfile, cl: PackedVector2Array,
 static func _steepen(profile: BridgeProfile, ds: PackedFloat64Array,
 		grs: PackedFloat64Array, start_r: float, tan_s: float,
 		bury: float) -> Dictionary:
-	var hi: float = tan(deg_to_rad(clampf(profile.ramp_max_slope_deg,
+	var hi: float = PortableMath.tangent(deg_to_rad(clampf(profile.ramp_max_slope_deg,
 			profile.ramp_slope_deg, 75.0)))
 	if hi <= tan_s or _solve(ds, grs, start_r, hi, bury).is_empty():
 		return {}
