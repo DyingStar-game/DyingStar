@@ -17,6 +17,9 @@ const GROUP := "mineface"
 const SHELL_BEHIND_M := 0.3
 ## Slack (m) round the shell within which a hit still counts as on the face (is_on_face_local).
 const FACE_MARGIN_M := 0.5
+## Rows and columns of the shell ([method dome]).
+const DOME_RINGS := 6
+const DOME_SIDES := 12
 
 var mine: MineSite = null
 var gallery: int = -1
@@ -107,16 +110,22 @@ func aim_radius() -> float:
 
 
 ## Mining tool contract (client, drilling player and onlookers alike): the drilling began at [param hit] (world).
-## The layer shows in the wall and cracks open as it goes on (MineSite.fracture_begin).
-func fracture_begin(hit: Vector3) -> void:
-    if mine != null:
-        mine.fracture_begin(gallery, hit)
+## The layer shows in the wall and cracks open as it goes on (MineSite.fracture_begin). Returns where the bit meets the
+## rock one sees (world).
+func fracture_begin(hit: Vector3) -> Vector3:
+    return mine.fracture_begin(gallery, hit) if mine != null else hit
 
 
 ## Mining tool contract: how far (0..1) the drilling has gone.
 func fracture_progress(progress: float) -> void:
     if mine != null:
         mine.fracture_progress(gallery, progress)
+
+
+## Mining tool contract (client): the bit strikes the rock.
+func drill_strike() -> void:
+    if mine != null:
+        mine.drill_strike(gallery)
 
 
 ## Mining tool contract: the drilling stopped, [param completed] = held to the end.
@@ -137,27 +146,29 @@ func perforate_request(hit: Vector3) -> Dictionary:
 
 ## The rock of the face as a shell: the quarter ellipsoid the gallery's rounded end makes, a little behind it.
 func _shell() -> PackedVector3Array:
-    var a := half_width + SHELL_BEHIND_M
-    var h := height + SHELL_BEHIND_M
-    var rings := 6
-    var sides := 12
-    var points: Array[PackedVector3Array] = []
-    for ring in rings + 1:
-        var phi := PI * 0.5 * ring / rings  # 0 = the rim, PI/2 = the tip
-        var row := PackedVector3Array()
-        for side in sides + 1:
-            var theta := PI * side / sides  # 0 = right floor, PI/2 = top, PI = left floor
-            row.append(Vector3(a * cos(theta) * cos(phi), h * sin(theta) * cos(phi), -a * sin(phi)))
-        points.append(row)
+    var points := dome(half_width + SHELL_BEHIND_M, height + SHELL_BEHIND_M)
+    var row := DOME_SIDES + 1
     var faces := PackedVector3Array()
-    for ring in rings:
-        for side in sides:
-            var p00 := points[ring][side]
-            var p01 := points[ring][side + 1]
-            var p10 := points[ring + 1][side]
-            var p11 := points[ring + 1][side + 1]
+    for ring in DOME_RINGS:
+        for side in DOME_SIDES:
+            var p00 := points[ring * row + side]
+            var p01 := points[ring * row + side + 1]
+            var p10 := points[(ring + 1) * row + side]
+            var p11 := points[(ring + 1) * row + side + 1]
             faces.append_array(PackedVector3Array([p00, p10, p11, p00, p11, p01]))
     return faces
+
+
+## The points of a face's quarter ellipsoid, [param half_wide] and [param high] (m), in the face's frame: DOME_RINGS + 1
+## rows from the rim to the tip, of DOME_SIDES + 1 points each from the right floor over the top to the left.
+static func dome(half_wide: float, high: float) -> PackedVector3Array:
+    var points := PackedVector3Array()
+    for ring in DOME_RINGS + 1:
+        var phi := PI * 0.5 * ring / DOME_RINGS  # 0 = the rim, PI/2 = the tip
+        for side in DOME_SIDES + 1:
+            var theta := PI * side / DOME_SIDES  # 0 = right floor, PI/2 = top, PI = left floor
+            points.append(Vector3(half_wide * cos(theta) * cos(phi), high * sin(theta) * cos(phi), -half_wide * sin(phi)))
+    return points
 
 
 ## A dark jagged crack across the middle of a transparent square, made once.

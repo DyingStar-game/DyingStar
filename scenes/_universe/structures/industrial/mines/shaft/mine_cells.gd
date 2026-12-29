@@ -14,6 +14,8 @@ const CELL_M := 32.0
 const MAX_TASKS := 2
 ## Seconds between two looks at who is near.
 const VIEW_PERIOD_S := 0.25
+## How finely (m) [method way_out] looks for the rock's surface.
+const WAY_OUT_STEP_M := 0.02
 
 ## Distance (m) from a viewer within which the rock is built: the client draws it, the server collides with it.
 var view_radius_m := 160.0
@@ -99,6 +101,21 @@ func _finish_configure() -> void:
                 _changed[cell] = _version
         _next_view = 0.0
     _start_configure()
+
+
+## The rock as it is meshed now: Sample(point in the mine's frame) is over 0 in the air, under 0 in the rock. Null until
+## the first graph is ready. It never changes: the next graph has its own.
+func rock() -> RefCounted:
+    return _mesher
+
+
+## Where one comes out of [param solid] (see [method rock]) going [param way] from [param inside], within
+## [param reach_m]: the surface one sees, to WAY_OUT_STEP_M. [param inside] itself when it is in the air.
+static func way_out(solid: RefCounted, inside: Vector3, way: Vector3, reach_m: float) -> Vector3:
+    var gone := 0.0
+    while gone < reach_m and float(solid.call("Sample", inside + way * gone)) < 0.0:
+        gone += WAY_OUT_STEP_M
+    return inside + way * gone
 
 
 ## How many cells are built, being built, and possible.
