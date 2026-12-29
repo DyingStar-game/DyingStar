@@ -1,0 +1,15 @@
+{
+ "nom": "savanna_grass_2",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 1.95,
+ "rayon_h": 3.93,
+ "triangles": [
+  13700,
+  2550,
+  550,
+  300
+ ],
+ "pres": true,
+ "epars": true
+}

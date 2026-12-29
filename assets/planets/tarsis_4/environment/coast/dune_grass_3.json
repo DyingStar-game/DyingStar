@@ -1,0 +1,15 @@
+{
+ "nom": "dune_grass_3",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 1.05,
+ "rayon_h": 2.32,
+ "triangles": [
+  7950,
+  1200,
+  360,
+  90
+ ],
+ "pres": true,
+ "epars": true
+}
