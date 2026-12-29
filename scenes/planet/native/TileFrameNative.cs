@@ -266,6 +266,14 @@ public partial class TileFrameNative : RefCounted
         double h = Base(dir, ipix, nside);
         if (double.IsNaN(h))
             return h;
+        if (_shoreOn)
+        {
+            // The shore profile (TileFrameNative.Shore.cs), on the exported height, before the mountains.
+            double shore = Shore(dir, h, nside);
+            if (double.IsNaN(shore))
+                return shore;
+            h = h + shore;
+        }
         if (_mountains == null)
         {
             if (_addZero)
@@ -299,8 +307,8 @@ public partial class TileFrameNative : RefCounted
         {
             if (!_canyonTiles.TryGetSet(ipix, nside, out var cset))
                 return double.NaN;
-            // The pack's cliffs first: they sharpen the step the ground has between their feet, read here (the
-            // elevation, each from its own canonical tile) — PlanetData.sample_height_for_direction's order.
+            // The pack's cliffs first: they sharpen the step the ground has between their feet, read here (elevation and
+            // shore, each from its own canonical tile) — PlanetData.sample_height_for_direction's order.
             if (cset != null && cset.HasCliffs())
             {
                 Vector3[] feet = cset.CliffFeet(dir);
@@ -314,6 +322,13 @@ public partial class TileFrameNative : RefCounted
                         double fb = Base(f, fip, nside);
                         if (double.IsNaN(fb))
                             return fb;
+                        if (_shoreOn)
+                        {
+                            double fs = Shore(f, fb, nside);
+                            if (double.IsNaN(fs))
+                                return fs;
+                            fb = fb + fs;
+                        }
                         hf[k] = fb;
                     }
                     h = h + cset.CliffOffset(dir, hf, vtxSpacing);
