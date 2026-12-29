@@ -1724,6 +1724,42 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "alpine_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "alpine_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "alpine_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "alpine_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "antenna.png",
 			"path": "res://assets/textures/map_markers/antenna.png",
 			"author": "WarpZone",
@@ -2035,6 +2071,42 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2431,6 +2503,42 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2975,6 +3083,42 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "granite_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "granite_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "granite_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "granite_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "habitat.png",
 			"path": "res://assets/textures/map_markers/habitat.png",
 			"author": "WarpZone",
@@ -3182,6 +3326,42 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "karst_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "karst_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "karst_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "karst_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "Kiosk.glb",
 			"path": "res://assets/_universe/structures/industrial/vehicle_lift/common/kiosk/Kiosk.glb",
 			"author": "The_Moye",
@@ -3191,11 +3371,146 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "kopje_amas_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_amas_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_amas_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_amas_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_amas_03.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_amas_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_03.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_04.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_05.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_05.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_colonnes_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_colonnes_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_colosse_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_colosse_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_dalles_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_dalles_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "laboratory.png",
 			"path": "res://assets/textures/map_markers/laboratory.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -4145,6 +4460,42 @@
 			"license": "CC0-1.0"
 		},
 		{
+			"asset": "mesa_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mesa_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mesa_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mesa_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "metal_iron_041A_4K_*",
 			"path": "res://assets_blender/_universe/_shared/materials/metals/metal_iron_041A_4K_Color.jpg",
 			"author": "CC0 Textures",
@@ -4496,6 +4847,42 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "old_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "old_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "old_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "old_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "orbit_colours.webp",
 			"path": "res://assets/planets/tarsis_3/environment/orbit/orbit_colours.webp",
 			"author": "Hugo Lisoir",
@@ -4555,6 +4942,96 @@
 			"author": "ddurieux",
 			"source": "Discord",
 			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_aiguille_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_aiguille_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_aiguille_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_aiguille_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_dent_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_dent_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_dent_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_dent_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_jumeaux_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_jumeaux_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_mur_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_mur_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_mur_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_mur_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_tour_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_tour_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_tour_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_tour_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_tour_03.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_tour_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -5459,11 +5936,101 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "savanna_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/savanna_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "school.png",
 			"path": "res://assets/textures/map_markers/school.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_stones_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_stones_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_stones_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -5484,6 +6051,42 @@
 			"id": "",
 			"url": "https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter",
 			"license": "Apache-2.0"
+		},
+		{
+			"asset": "shield_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "shield_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "shield_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "shield_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "shop.png",
@@ -5663,6 +6266,42 @@
 			"source": "Material Maker",
 			"id": "",
 			"url": "https://www.materialmaker.org/material?id=474",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "tex_kopje_granite_albedo.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_granite_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_kopje_granite_normal.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_granite_normal.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_kopje_lichens.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_lichens.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_kopje_paroi.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_paroi.png",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
 			"license": "CC0 1.0"
 		},
 		{
