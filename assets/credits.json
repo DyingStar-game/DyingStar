@@ -1909,7 +1909,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/fern_02",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
 			"license": "CC0"
 		},
 		{
@@ -1927,7 +1927,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"url": "https://polyhaven.com/a/fern_02",
 			"license": "CC0"
 		},
 		{
@@ -1981,7 +1981,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
 			"license": "CC0"
 		},
 		{
@@ -1999,7 +1999,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"url": "https://polyhaven.com/a/fern_02",
 			"license": "CC0"
 		},
 		{
@@ -2008,7 +2008,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/fern_02",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
 			"license": "CC0"
 		},
 		{
@@ -2409,7 +2409,7 @@
 		},
 		{
 			"asset": "canopee_1.glb",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/canopee_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/canopee_1.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -2418,7 +2418,7 @@
 		},
 		{
 			"asset": "canopee_1.glb",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/canopee_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/canopee_1.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -2661,7 +2661,7 @@
 		},
 		{
 			"asset": "cimes_basses_couleur.png",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_basses_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_basses_couleur.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -2670,7 +2670,7 @@
 		},
 		{
 			"asset": "cimes_basses_couleur.png",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_basses_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_basses_couleur.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -2697,7 +2697,7 @@
 		},
 		{
 			"asset": "cimes_couleur.png",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_couleur.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -2706,7 +2706,7 @@
 		},
 		{
 			"asset": "cimes_couleur.png",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_couleur.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -3997,24 +3997,6 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/fern_02",
-			"license": "CC0"
-		},
-		{
-			"asset": "feuilles_2.glb",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/pachira_aquatica_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "feuilles_2.glb",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
 			"url": "https://polyhaven.com/a/anthurium_botany_01",
 			"license": "CC0"
 		},
@@ -4025,6 +4007,24 @@
 			"source": "Poly Haven",
 			"id": "",
 			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
 			"license": "CC0"
 		},
 		{
@@ -4069,7 +4069,16 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
 			"license": "CC0"
 		},
 		{
@@ -4087,16 +4096,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "feuilles_3.glb",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
 			"license": "CC0"
 		},
 		{
@@ -4177,7 +4177,7 @@
 			"author": "ambientCG",
 			"source": "ambientCG",
 			"id": "",
-			"url": "https://ambientcg.com/list?category=Bark",
+			"url": "https://ambientcg.com/a/LeafSet024",
 			"license": "CC0 1.0"
 		},
 		{
@@ -4186,7 +4186,7 @@
 			"author": "ambientCG",
 			"source": "ambientCG",
 			"id": "",
-			"url": "https://ambientcg.com/a/LeafSet024",
+			"url": "https://ambientcg.com/list?category=Bark",
 			"license": "CC0 1.0"
 		},
 		{
@@ -4200,15 +4200,6 @@
 		},
 		{
 			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_couleur.webp",
-			"author": "Hugo Lisoir",
-			"source": "Discord",
-			"id": "278291200514195466",
-			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "flore_couleur.webp",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
@@ -4227,7 +4218,16 @@
 		},
 		{
 			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_couleur.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
 			"author": "Jenelle van Heerden, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
@@ -4245,7 +4245,7 @@
 		},
 		{
 			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
 			"author": "Jenelle van Heerden, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
@@ -4263,6 +4263,15 @@
 		},
 		{
 			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
 			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
 			"author": "Rico Cilliers",
 			"source": "Poly Haven",
@@ -4273,19 +4282,55 @@
 		{
 			"asset": "flore_couleur.webp",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
-			"author": "Rico Cilliers",
+			"author": "Rob Tuytel",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
 			"license": "CC0"
 		},
 		{
 			"asset": "flore_couleur.webp",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
-			"author": "Rob Tuytel",
+			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
 			"license": "CC0"
 		},
 		{
@@ -4298,48 +4343,12 @@
 			"license": "CC0"
 		},
 		{
-			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
-			"author": "Rob Tuytel, Rico Cilliers",
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Amal Kumar",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/sand_rocks_small_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/jacaranda_tree",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_couleur.webp",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/fern_02",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
 			"license": "CC0"
 		},
 		{
@@ -4353,12 +4362,12 @@
 		},
 		{
 			"asset": "flore_nte.webp",
-			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
-			"author": "Amal Kumar",
-			"source": "Poly Haven",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_nte.webp",
+			"author": "ambientCG",
+			"source": "ambientCG",
 			"id": "",
-			"url": "https://polyhaven.com/a/periwinkle_plant",
-			"license": "CC0"
+			"url": "https://ambientcg.com/a/Bark001",
+			"license": "CC0 1.0"
 		},
 		{
 			"asset": "flore_nte.webp",
@@ -4376,15 +4385,6 @@
 			"source": "ambientCG",
 			"id": "",
 			"url": "https://ambientcg.com/list?category=Bark",
-			"license": "CC0 1.0"
-		},
-		{
-			"asset": "flore_nte.webp",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_nte.webp",
-			"author": "ambientCG",
-			"source": "ambientCG",
-			"id": "",
-			"url": "https://ambientcg.com/a/Bark001",
 			"license": "CC0 1.0"
 		},
 		{
@@ -4429,21 +4429,21 @@
 			"author": "Jenelle van Heerden, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/root_cluster_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_nte.webp",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
-			"author": "Jenelle van Heerden, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
 			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
 			"license": "CC0"
 		},
 		{
 			"asset": "flore_nte.webp",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
 			"author": "Jenelle van Heerden, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
@@ -4461,20 +4461,20 @@
 		},
 		{
 			"asset": "flore_nte.webp",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
-			"author": "Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/potted_plant_02",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_nte.webp",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
 			"author": "Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
 			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
 			"license": "CC0"
 		},
 		{
@@ -4492,7 +4492,25 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
 			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
 			"license": "CC0"
 		},
 		{
@@ -4511,15 +4529,6 @@
 			"source": "Poly Haven",
 			"id": "",
 			"url": "https://polyhaven.com/a/fern_02",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_nte.webp",
-			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/jacaranda_tree",
 			"license": "CC0"
 		},
 		{
@@ -4532,15 +4541,6 @@
 			"license": "CC0"
 		},
 		{
-			"asset": "flore_nte.webp",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
-			"license": "CC0"
-		},
-		{
 			"asset": "flore_roc.png",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
 			"author": "Amal Kumar",
@@ -4596,7 +4596,7 @@
 		},
 		{
 			"asset": "flore_roc.png",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -4605,7 +4605,7 @@
 		},
 		{
 			"asset": "flore_roc.png",
-			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -4620,15 +4620,6 @@
 			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "flore_roc.png",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
-			"author": "Jenelle van Heerden, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
-			"license": "CC0"
 		},
 		{
 			"asset": "flore_roc.png",
@@ -4650,11 +4641,29 @@
 		},
 		{
 			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
 			"author": "Kuutti Siitonen",
 			"source": "Poly Haven",
 			"id": "",
 			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
 			"license": "CC0"
 		},
 		{
@@ -4669,19 +4678,19 @@
 		{
 			"asset": "flore_roc.png",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
-			"author": "Rico Cilliers",
+			"author": "Rob Tuytel",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
 			"license": "CC0"
 		},
 		{
 			"asset": "flore_roc.png",
 			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
-			"author": "Rob Tuytel",
+			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
 			"license": "CC0"
 		},
 		{
@@ -4708,7 +4717,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/fern_02",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
 			"license": "CC0"
 		},
 		{
@@ -4717,16 +4726,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "flore_roc.png",
-			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"url": "https://polyhaven.com/a/fern_02",
 			"license": "CC0"
 		},
 		{
@@ -4839,15 +4839,6 @@
 		},
 		{
 			"asset": "fougere_1.glb",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/fougere_1.glb",
-			"author": "Hugo Lisoir",
-			"source": "Discord",
-			"id": "278291200514195466",
-			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "fougere_1.glb",
 			"path": "res://assets/planets/tarsis_4/environment/jungle/fougere_1.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
@@ -4856,8 +4847,8 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "fougere_2.glb",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/fougere_2.glb",
+			"asset": "fougere_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fougere_1.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -4867,6 +4858,15 @@
 		{
 			"asset": "fougere_2.glb",
 			"path": "res://assets/planets/tarsis_4/environment/jungle/fougere_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fougere_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fougere_2.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -5131,7 +5131,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/fern_02",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
 			"license": "CC0"
 		},
 		{
@@ -5149,7 +5149,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"url": "https://polyhaven.com/a/fern_02",
 			"license": "CC0"
 		},
 		{
@@ -5181,15 +5181,6 @@
 		},
 		{
 			"asset": "horizon_1.glb",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/horizon_1.glb",
-			"author": "Hugo Lisoir",
-			"source": "Discord",
-			"id": "278291200514195466",
-			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "horizon_1.glb",
 			"path": "res://assets/planets/tarsis_4/environment/jungle/horizon_1.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
@@ -5198,8 +5189,8 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "horizon_2.glb",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/horizon_2.glb",
+			"asset": "horizon_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/horizon_1.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -5209,6 +5200,15 @@
 		{
 			"asset": "horizon_2.glb",
 			"path": "res://assets/planets/tarsis_4/environment/jungle/horizon_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "horizon_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/horizon_2.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -5370,15 +5370,6 @@
 		},
 		{
 			"asset": "jungle_vues_couleur.png",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/jungle_vues_couleur.png",
-			"author": "Hugo Lisoir",
-			"source": "Discord",
-			"id": "278291200514195466",
-			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "jungle_vues_couleur.png",
 			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
@@ -5389,6 +5380,15 @@
 		{
 			"asset": "jungle_vues_couleur.png",
 			"path": "res://assets/planets/tarsis_4/environment/jungle/jungle_vues_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jungle_vues_couleur.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -5478,7 +5478,7 @@
 		},
 		{
 			"asset": "jungle_vues_ndl.png",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -5496,7 +5496,7 @@
 		},
 		{
 			"asset": "jungle_vues_ndl.png",
-			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jungle_vues_ndl.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -8812,7 +8812,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
 			"license": "CC0"
 		},
 		{
@@ -8830,7 +8830,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"url": "https://polyhaven.com/a/fern_02",
 			"license": "CC0"
 		},
 		{
@@ -8839,7 +8839,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/fern_02",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
 			"license": "CC0"
 		},
 		{
@@ -8929,7 +8929,16 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
 			"license": "CC0"
 		},
 		{
@@ -8947,16 +8956,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
-			"license": "CC0"
-		},
-		{
-			"asset": "tapis_0.glb",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
 			"license": "CC0"
 		},
 		{
@@ -9019,6 +9019,15 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
 			"url": "https://polyhaven.com/a/fern_02",
 			"license": "CC0"
 		},
@@ -9032,15 +9041,6 @@
 			"license": "CC0"
 		},
 		{
-			"asset": "tapis_1.glb",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
-			"author": "Rob Tuytel, Rico Cilliers",
-			"source": "Poly Haven",
-			"id": "",
-			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
-			"license": "CC0"
-		},
-		{
 			"asset": "tapis_2.glb",
 			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
 			"author": "Amal Kumar",
@@ -9051,7 +9051,7 @@
 		},
 		{
 			"asset": "tapis_2.glb",
-			"path": "res://assets/planets/tarsis_4/environment/temperate/tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -9060,7 +9060,7 @@
 		},
 		{
 			"asset": "tapis_2.glb",
-			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/tapis_2.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -9091,7 +9091,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
 			"license": "CC0"
 		},
 		{
@@ -9100,7 +9100,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
 			"license": "CC0"
 		},
 		{
@@ -9118,7 +9118,7 @@
 			"author": "Rob Tuytel, Rico Cilliers",
 			"source": "Poly Haven",
 			"id": "",
-			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
 			"license": "CC0"
 		},
 		{
