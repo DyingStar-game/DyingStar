@@ -410,6 +410,23 @@ func test_the_extra_level_and_the_doubled_collision() -> void:
 	assert_gt(gaps32.x, gaps.x, "the plain grid would leave a gap on the profile (%.4f m)" % gaps32.x)
 
 
+# --- 6. the other bodies ----------------------------------------------------------------------------------------
+
+func test_no_other_body_of_the_system_opts_in() -> void:
+	var on := []
+	var seen := 0
+	for key: String in SystemScenes.body_keys("tarsis"):
+		var props := SystemScenes.body_properties("tarsis", key)
+		var pd := props.get("planet_data") as PlanetData
+		if pd == null:
+			continue
+		seen += 1
+		if pd.shore_profile:
+			on.append(pd.planet_name)
+	assert_gt(seen, 10, "the system's bodies were read (%d)" % seen)
+	assert_eq(on, ["tarsis_4"], "only tarsis_4 opts in")
+
+
 # --- helpers ----------------------------------------------------------------------------------------------------
 
 ## [world vertices, world triangles (flat list)] of the chunk's ground surface (surface 0).
