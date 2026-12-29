@@ -1,0 +1,20 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://scenes/_universe/environment/space/star_profile.gd" id="1_star"]
+
+[resource]
+script = ExtResource("1_star")
+star_name = "Tarsis α"
+spectral_type = "K"
+stage = "MS"
+age_gyr = 4.39491419691495
+mass_sun = 0.758581416228569
+radius_sun = 0.821340087234373
+luminosity_w = 1.2675956075398006e+26
+temperature_k = 4831.33343660761
+color = Color(1, 0.77474326, 0.58699775, 1)
+limb_u = Vector3(0.678, 0.741, 0.819)
+limb_a = Vector3(0.96, 1.03, 1.17)
+planck_k = Vector3(4.717, 5.49, 6.806)
+granule_radii = 0.00169
+rotation_days = 41.9

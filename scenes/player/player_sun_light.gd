@@ -55,6 +55,9 @@ var star_direction: Vector3 = Vector3.ZERO
 ## How far underground the camera is, 0 (open air) .. 1 (deep in a mine): the share of the sun, the moons and the
 ## sky's ambient taken off (MineSite.underground_at), refreshed every frame. The moon lights read it.
 var underground: float = 0.0
+## Share of the star's light the air and the dust leave where the player is, per channel (AtmosphereRenderer.transmittance_at),
+## refreshed every frame: the star's dazzle takes it from here (StarView).
+var air_light: Color = Color.WHITE
 var _star: Node3D = null
 var _prev_up_raw: Vector3 = Vector3.ZERO  # last frame's raw up, to detect when the orientation stops moving
 var _up_steady_frames: int = 0            # consecutive frames the raw up barely changed
@@ -161,6 +164,7 @@ func _update_sun(delta: float) -> void:
 	# said so. The star used to keep its full glare down to ~3 degrees and then switch off; it now
 	# loses most of it over the last ten, which is what a sunset looks like.
 	var extinction: Color = _atmospheric_extinction(elevation)
+	air_light = extinction
 	# Split into a HUE and a BRIGHTNESS, exactly: the colour is the transmittance divided by its
 	# strongest channel, the energy is that channel. Multiply them back and you get the transmittance
 	# per channel, unchanged — no approximation, and nowhere for the two to drift apart.
@@ -175,6 +179,9 @@ func _update_sun(delta: float) -> void:
 	# Down a mine, no sun: only its lamps and the torches light (its rock does the same in its own shader).
 	_update_underground()
 	final_energy *= 1.0 - underground
+	# Under the clouds, what they let through (CloudSky).
+	if is_instance_valid(atmosphere):
+		final_energy *= atmosphere.cloud_beam
 	visible = final_energy > 0.0001
 	if visible:
 		# Build the orientation EXPLICITLY — do NOT use look_at() here: its target is derived from a ~3e10
