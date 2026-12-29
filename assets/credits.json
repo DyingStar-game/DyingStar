@@ -3272,6 +3272,195 @@
 			"license": "CC0"
 		},
 		{
+			"asset": "marsh_rock_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_1.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_2.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_3.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_4.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_4.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_5.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_5.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_6.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_6.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_stone_albedo.jpg",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_stone_albedo.jpg",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_stone_albedo.jpg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "massif_cliff_band_01.glb",
 			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_01.glb",
 			"author": "Hugo Lisoir",
@@ -4512,6 +4701,420 @@
 			"id": "238210426100383744",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Dimitrios Savva",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/damp_beach_sand",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_silt_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_silt_c.png",
+			"author": "Dimitrios Savva",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/damp_beach_sand",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
 		},
 		{
 			"asset": "rocky_block_01.glb",
