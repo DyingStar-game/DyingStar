@@ -254,6 +254,28 @@ class TestOutput(unittest.TestCase):
             self.assertEqual([c["asset"] for c in data["sfx"]], ["a.ogg", "b.ogg"])
             self.assertTrue(first.endswith("\n") and "\r" not in first)
 
+    def test_assets_of_the_same_name_come_in_the_order_of_their_folders(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folders = ["assets/%s" % name for name in ("e", "b", "d", "a", "c")]
+            for folder in folders:
+                (root / folder).mkdir(parents=True)
+                (root / folder / "tree.glb").write_text("")
+                (root / folder / "tree.txt").write_text(MEMBER)
+            credits, _ = collect(root, sorted(p for p in root.rglob("*") if p.is_file()))
+            paths = [c["path"] for c in json.loads(render(credits))["models"]]
+            self.assertEqual(paths, ["res://%s/tree.glb" % folder for folder in sorted(folders)])
+
+    def test_the_sources_of_one_author_come_in_the_order_of_their_addresses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "assets").mkdir()
+            (root / "assets" / "tree.glb").write_text("")
+            urls = ["https://polyhaven.com/a/%s" % name for name in ("e", "b", "d", "a", "c")]
+            (root / "assets" / "tree.txt").write_text("\n".join("Poly Haven - Rob - %s - CC0" % url for url in urls))
+            credits, _ = collect(root, sorted(p for p in root.rglob("*") if p.is_file()))
+            self.assertEqual([c["url"] for c in json.loads(render(credits))["models"]], sorted(urls))
+
 
 if __name__ == "__main__":
     unittest.main()
