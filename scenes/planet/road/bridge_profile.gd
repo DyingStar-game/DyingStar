@@ -153,11 +153,11 @@ func signature() -> String:
 ## Tangent of the ramp gradient, clamped away from zero and from vertical so a
 ## mis-typed slope cannot produce an infinite or a zero-length ramp.
 func ramp_tan() -> float:
-	return tan(deg_to_rad(clampf(ramp_slope_deg, 0.1, 60.0)))
+	return PortableMath.tangent(deg_to_rad(clampf(ramp_slope_deg, 0.1, 60.0)))
 
 
 ## Tangent of the steepest deck gradient. Zero is allowed here, unlike the ramp:
 ## it means "keep the deck strictly level", the behaviour before decks were
 ## allowed to follow their rims.
 func deck_tan() -> float:
-	return tan(deg_to_rad(clampf(deck_max_slope_deg, 0.0, 45.0)))
+	return PortableMath.tangent(deg_to_rad(clampf(deck_max_slope_deg, 0.0, 45.0)))

@@ -66,3 +66,11 @@ func test_the_light_in_the_dust_takes_its_hue_and_never_brightens() -> void:
 	assert_lt(ochre.z, ochre.x, "an ochre dust takes more blue than red: a warmer light")
 	assert_eq(WeatherSky.dust_hue(Vector3(0.5, 0.5, 0.5)), Vector3.ONE, "a grey dust leaves the light's colour")
 	assert_eq(WeatherSky.dust_hue(Vector3.ZERO), Vector3.ONE, "no colour to give: none taken")
+
+
+## An eye that outran the far dust's ground grid gets no dust from it: laid on the grid's edge, a plane the planet curves
+## away from, it veiled the plains and vanished in one frame when the next grid came.
+func test_no_far_dust_past_its_ground() -> void:
+	var up := Vector3.UP
+	assert_eq(WeatherSky.far_ground_cover(Vector3(3000.0, 9000.0, 0.0), up, 12288.0), 1.0, "over it, however high")
+	assert_eq(WeatherSky.far_ground_cover(Vector3(0.0, 0.0, 13000.0), up, 12288.0), 0.0, "past its edge")

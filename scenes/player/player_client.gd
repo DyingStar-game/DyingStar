@@ -286,6 +286,9 @@ func _mount_torch() -> void:
 	if player.head_mount == null or player.flashlight == null:
 		return
 	player.flashlight.reparent(player.head_mount, false)
+	# Kept under the head (it goes and hides with the avatar) but placed by the animator from the view each
+	# frame (CharacterAnimator.aim_torch): the head's own animation shook the beam.
+	player.flashlight.top_level = true
 	# The mount cancels the head bone rest AND the first-person hide scale, so this offset is plain
 	# metres in body axes on every avatar: forward is -Z, exactly as it reads in the Inspector.
 	player.flashlight.transform = Transform3D(Basis(), player.torch_head_offset)
@@ -379,6 +382,12 @@ func setup() -> void:
 		player.get_node("UserInterface").add_child(player._spawn_wheel)
 		player._spawn_wheel.option_selected.connect(_on_spawn_selected)
 
+	var torch_probe_script: GDScript = load("res://scenes/player/torch_shake_probe.gd")
+	if torch_probe_script.enabled():  # client.ini debug_torch_probe: what moves the beam
+		var torch_probe: Node = torch_probe_script.new()
+		torch_probe.name = "TorchShakeProbe"
+		torch_probe.setup(player)
+		player.add_child(torch_probe)
 	# Shadow budget for the other players' torches: only the nearest few cast (see the class).
 	var torch_budget := TorchShadowBudget.new()
 	torch_budget.name = "TorchShadowBudget"
@@ -483,11 +492,12 @@ func setup() -> void:
 	player.get_node("UserInterface").set_crosshair_shown(crosshair_wanted)
 	_wrist.up_changed.connect(func(up: bool) -> void:
 		player.get_node("UserInterface").set_crosshair_shown(crosshair_wanted and not up))
-	# The wrist's light blinks while an app has news nobody opened: put away without looking at it,
-	# the tablet blinks again (WristDatapad clears it when it is read).
+	# The wrist's light blinks while an app has news nobody opened: put away with that tab still unopened,
+	# it blinks on, silent -- the wrist was read, beeping again would be a pager nobody can silence
+	# (WristDatapad clears it when the tab is opened).
 	_wrist.up_changed.connect(func(up: bool) -> void:
 		if not up and _services.has_pending():
-			_wrist_model.set_notified(true))
+			_wrist_model.set_notified(true, true))
 	_services.pending_changed.connect(func(any: bool) -> void:
 		if not any:
 			_wrist_model.set_notified(false))
@@ -506,7 +516,7 @@ func setup() -> void:
 	_places = PlaceWatcher.new()
 	_places.name = "PlaceWatcher"
 	add_child(_places)
-	_places.setup(player, _screens_root(), func(text: String) -> void: _notifications.push(text), _input_locked)
+	_places.setup(player, _screens_root(), _notifications.inform, _input_locked)
 	# The bug report (F9) is the Screenshot autoload's, so that it answers in the menus too: from here it
 	# only learns how to ask where the player stands. A method of ours: gone with us, the reporter finds
 	# the Callable invalid and says nothing of a place.
@@ -635,7 +645,7 @@ func setup() -> void:
 		loading.queue_free()
 	_arriving = false
 	if steps.timed_out() and _notifications != null:
-		_notifications.push(tr("%%LOADING_STILL_STREAMING"))
+		_notifications.inform(tr("%%LOADING_STILL_STREAMING"))
 	print("[PlayerClient] spawn splash lifted after %.1f s%s (%d zone events still to build, posture %s; held by: %s)" % [
 			steps.waited(), " (timed out: %s)" % ", ".join(PackedStringArray(steps.pending())) if steps.timed_out() else "",
 			net.backlog_size() if is_instance_valid(net) and net.has_method("backlog_size") else -1,
@@ -1843,6 +1853,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# put the load down as well.
 		var console: Interactable = _aimed_interactable()
 		if console != null:
+			if console.worked_by_hand():
+				player.client_send_action_to_server({"action": "reach", "p": _aimed_point()})
 			console.interact(player)
 			return
 		# On foot, looking at a door handle: open/close that door (server-authoritative).
@@ -2101,7 +2113,15 @@ func _toggle_door(handle: VehicleDoorHandle) -> void:
 		"target_uuid": str(veh.uuid),
 		"door_id": handle.door_id,
 		"side": handle.aimed_side(player.interact_ray.get_collision_point()),
+		"p": _aimed_point(),
 	})
+
+
+## Where the interaction ray meets what it aims at, in our body's frame, as the server is told it: the hand goes there.
+func _aimed_point() -> Dictionary:
+	var p: Vector3 = player.to_local(player.interact_ray.get_collision_point())
+	return {"x": p.x, "y": p.y, "z": p.z}
+
 
 ## The Interactable (a console) under the crosshair, or null. Crates answer `interact()` too — whether they
 ## can be carried — but only an Interactable is something `action` USES.
@@ -2601,7 +2621,7 @@ func _show_poi(poi_id: String) -> void:
 	# It could not be shown — outside this player's reach, or on a body the chart has no data for.
 	# An open chart that happens to show nothing is not an answer to a click that asked for a point.
 	if _notifications != null:
-		_notifications.push(tr("%%SVC_MSG_POI_NOT_SHOWN"))
+		_notifications.inform(tr("%%SVC_MSG_POI_NOT_SHOWN"))
 
 
 ## The marker was laid on the chart with no form waiting for it: the player marked a place for
@@ -2759,6 +2779,10 @@ const REMOTE_LIFE_EXIT: float = 9.0
 ## Whether this remote avatar's face is alive right now.
 var _remote_alive: bool = false
 
+## How often a live face is told how bright it is where it is (s): its pupils (FaceLife.daylight).
+const REMOTE_LIGHT_CHECK_S: float = 2.0
+var _light_checked_at: float = -1000.0
+
 ## Past this distance (m) a remote avatar wears its far head (HumanAppearance.set_far_head): the skin, the
 ## brows, the lashes and the beard, without the eyeballs -- half of the head's draws, and a head is the
 ## dearest part of an avatar to draw. The plain head comes back under the second one. Given for a screen of
@@ -2856,6 +2880,25 @@ func _looks() -> HumanAppearance:
 	return player.puppet.get_node_or_null(^"HumanAppearance") as HumanAppearance if player.puppet != null else null
 
 
+## Tell the avatar's face how bright it is where it stands, at most every [param every] s: the daylight that reaches the
+## ground there, a lit room's under a roof.
+func _light_the_face(every: float) -> void:
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if now - _light_checked_at < every or player.puppet == null:
+		return
+	_light_checked_at = now
+	var face := player.puppet.get_node_or_null(^"FaceLife") as FaceLife
+	if face == null:
+		return
+	var light: float = FaceLife.LIT_ROOM
+	var masks: Node = get_tree().get_first_node_in_group(&"weather_masks")
+	if masks == null or not masks.call("inside", player.global_position):
+		var planet: Planet = Planet.of(player)
+		if planet != null:
+			light = planet.daylight_through_weather_at(player.global_position)
+	face.daylight = light
+
+
 ## A new body replaced the puppet's meshes: the distance LOD flips the shadows of the new ones.
 func _on_appearance_applied() -> void:
 	if player.remote_player:
@@ -2877,9 +2920,6 @@ func _refresh_remote_lod() -> void:
 	var near: bool = not _beyond(not _remote_near, d, REMOTE_DETAIL_ENTER, REMOTE_DETAIL_EXIT)
 	if near != _remote_near:
 		_remote_near = near
-		var looks := _looks()
-		if looks != null:
-			looks.set_detail(near)
 		if _remote_arms != null:
 			_remote_arms.fingers = near  # a far VR avatar's fingers stay the clip's
 	var alive: bool = not _beyond(not _remote_alive, d, REMOTE_LIFE_EXIT, REMOTE_LIFE_ENTER)
@@ -2888,6 +2928,12 @@ func _refresh_remote_lod() -> void:
 		var looks := _looks()
 		if looks != null:
 			looks.set_life(alive)
+	if alive:
+		_light_the_face(REMOTE_LIGHT_CHECK_S)
+	var close_looks := _looks()
+	if close_looks != null:
+		close_looks.set_detail(near)  # said again each time: a complexion it was refused is asked for anew
+		close_looks.near_eye(cam.global_position)
 	var head_scale: float = far_head_scale(cam)
 	var far_head: bool = _beyond(_remote_far_head, d, REMOTE_FAR_HEAD_ENTER * head_scale, REMOTE_FAR_HEAD_EXIT * head_scale)
 	if far_head != _remote_far_head:
@@ -2912,6 +2958,7 @@ func _remote_hands_in(text: String) -> void:
 	if hands.size() != 2:
 		return
 	_remote_hands = hands
+	player.vr_hands_live = not (hands[0].is_empty() and hands[1].is_empty())
 	if _remote_arms == null and not (hands[0].is_empty() and hands[1].is_empty()):
 		_remote_arms = VrArms.new()
 		_remote_arms.name = "RemoteVrArms"
@@ -3147,7 +3194,13 @@ func client_channel_data_update(data: Dictionary) -> void:
 				player.tap_hold_until_ms = Time.get_ticks_msec() + int(ScreenPoke.HOLD_KEEP_S * 1000.0)
 		elif action.begins_with("emote:") and action != _last_emote_action:
 			_last_emote_action = action
-			player.emote_key = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key
+			var emote: String = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key
+			if _sfx_live or emote != BodyHands.REACH_EMOTE:  # the last door worked before we came is old
+				player.emote_key = emote
+			var reached: Variant = BodyHands.parse_reach(action)  # with the point the hand goes to, or not
+			if reached != null and _sfx_live:
+				player.reach_point = reached
+				player.reach_serial += 1
 		elif action.begins_with("seat:") and action != _last_seat_action:
 			_last_seat_action = action
 			var seat_role: String = action.split(":")[1]
@@ -3192,7 +3245,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 			_last_ld_action = action
 			# The server refused one of OUR level-design requests: say why. Not on the spawn snapshot.
 			if not player.remote_player and _sfx_live:
-				_push_notice(tr(LdNotices.key_of(action)))
+				_notifications.inform(tr(LdNotices.key_of(action)))
 	_sfx_live = true  # from now on, replicated changes are real events → they get their sound
 	if data.has("stance"):
 		var stance := int(data["stance"])
@@ -3638,7 +3691,7 @@ func _locate_on_chart(targets: Array) -> void:
 	_services.open_navigation()
 	var shown: bool = await _star_map.focus_mission_targets(targets)
 	if not shown and _notifications != null:
-		_notifications.push(tr("%%SVC_MSG_POI_NOT_SHOWN"))
+		_notifications.inform(tr("%%SVC_MSG_POI_NOT_SHOWN"))
 
 
 ## A mission was taken somewhere else than on the tablet (a kiosk): a line says so, the wrist blinks,

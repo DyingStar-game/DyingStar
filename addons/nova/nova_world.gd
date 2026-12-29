@@ -266,6 +266,8 @@ func _write_where() -> void:
 	var sea := "dans la mer de poussière" if height < SEA_TOP_M - SEA_BILLOW_M \
 			else ("dans le haut moutonné de la mer" if height <= SEA_TOP_M + SEA_BILLOW_M \
 			else "au-dessus de la mer de poussière")
+	if height < SEA_TOP_M and not DustSea.in_sea(data, dir, height):
+		sea = "dans un canal au sec, sous le niveau de la mer de poussière"
 	var heading := DevReadouts.camera_heading(player, world.body)
 	var facing := "" if is_nan(heading) or heading < 0.0 \
 			else " · regard %s (%.0f°)" % [DIRECTIONS[posmod(roundi(heading / 45.0), 8)], heading]

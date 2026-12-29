@@ -7,7 +7,7 @@ extends RefCounted
 ## hundreds of level combinations):
 ##
 ##   gender   0 = woman .. 0.5 = the neutral body .. 1 = man     -> Gender_Female / Gender_Male
-##   age      0 = 18 years .. 1 = 90 years                        -> Age_Old and AGE_FEATURES, from 30 years on
+##   age      0 = 18 years .. 1 = 90 years                        -> AGE_BODY, AGE_FACES, AGE_FEATURES, from 30 years on
 ##   origins  one weight per origin shape (HumanBank.macro_config "origins"), their sum kept <= 1
 ##   height   0..1 = MIN_HEIGHT_M..MAX_HEIGHT_M standing (height_m()), soles to crown: HumanBuilder scales the
 ##            whole body, once its other sliders have shaped it, to that height -- not a target
@@ -133,40 +133,45 @@ const OLD_LIDS: float = 0.12
 const REST_FEATURES: Dictionary = {
 	"FACS_Frown_Left": -0.35, "FACS_Frown_Right": -0.35, "Eyes_EyebrowsAngle": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.5,
 }
-## The old-age key's weight at OLD_AT_YEARS, for a man and for a woman. Above 1 for him: at 1 a face of 60 (half of
-## it) still read as 40 beside photos of that age -- its brow, jowls and neck had hardly moved. Half for her: the key
-## is an old man's (a heavy, knitted brow over deep eyes), and near his weight an old woman was one; under half she
-## loses her jowls and her neck with it.
+## What surrounds real eyes -- the lids' edges and fold, the orbit, the inner corner -- a woman's and a man's, in place of
+## the base model's, and what a sex's forehead has that the shapes of whole heads miss (keys.py's foreheads()): every face takes them, by
+## its sex (tools/character/real_heads: the mean of 256 heads filmed in 3D).
+const EYE_SHAPES: Array[String] = ["Eyes_Real_Female", "Eyes_Real_Male"]
+## What full old age (OLD_AT_YEARS) does to a face, a woman's and a man's: how those same heads differ with their years,
+## carried on past the eldest of them (55 years for most) as straight as it goes.
+const AGE_FACES: Array[String] = ["Age_Face_Female", "Age_Face_Male"]
+## What it does to the body and the neck: the base model's own old-age key, its face taken out.
+const AGE_BODY: String = "Age_Body"
+## AGE_BODY's weight at OLD_AT_YEARS, for a man and for a woman: half for her, whose neck and shoulders the key, an old
+## man's, turned into his.
 const OLD_SHAPE_GAIN: float = 1.15
 const OLD_SHAPE_GAIN_FEMALE: float = 0.5
-## What age does to a face beyond the old-age key, which leaves the features themselves young: feature shapes (the
-## catalogue's sliders and the face's own units) and how far each is pushed at full old age -- hooded, narrower
-## eyes with bags under them, hollower cheeks over the fold that runs from the nose, thinner lips rolled in, a chin
-## that hangs lower, and the nose and ears that never stop growing. Judged by eye against photos of people of 58 and
-## 59 (2026-12-11), then set on what age does to FFHQ's 5 195 frontal neutral adults, by sex, from 22-38 years to
-## 40-54, 55-69 and over (MediaPipe, 96 plain faces of ours -- each origin, a man and a woman, at 30, 47, 62 and 77
-## -- in the photos' standard deviations): real lips lose 0.7 to 1.0 where ours lost 1.3 to 2.0, a real mouth keeps
-## its width (ours narrowed by 0.8, and its corners rose by 0.8 to 1.3: the thinner lips' doing, hence the mouth's
-## length and the frown), and the face under the eyes grows by 0.3 where ours shrank by 0.4. A person's own sliders
-## add to them.
+## What age does to a face that those heads do not tell, too few of them being old, or hidden by hair: feature shapes (the
+## catalogue's sliders) and how far each is pushed at full old age -- bags under the eyes, a nose whose tip drops, the ears
+## that never stop growing. Set on what age does to FFHQ's 5 195 frontal neutral adults, by sex, from 22-38 years to 40-54,
+## 55-69 and over (MediaPipe, plain faces of ours -- each origin, a man and a woman, at 30, 47, 62 and 77). A person's own
+## sliders add to them.
 const AGE_FEATURES: Dictionary = {
-	"FACS_Eyes_Squint": 0.3, "Eyes_EyebrowsDroop": 0.5, "Eyes_EyeBagsProminence": 1.0, "Eyes_EyeBagsSize": 0.5,
-	"Cheeks_BoneDefinition": 1.4, "Mouth_Lips_Height": -0.7, "FACS_Lips_Up_In": 0.15, "FACS_Lips_Dn_In": 0.15,
-	"Mouth_Lips_Length": 0.6, "FACS_Frown_Left": 0.35, "FACS_Frown_Right": 0.35, "Chin_PosZ": -0.7,
-	"Nose_Tip_Potrusion": 0.8, "Ear_Length": 0.7, "Ears_Lobe": 0.5,
+	"Eyes_EyeBagsProminence": 0.6, "Eyes_EyeBagsSize": 0.3, "Nose_NasalAngle": 0.5, "Nose_NoseHeight": 0.13,
+	"Ear_Length": 0.7, "Ears_Lobe": 0.5,
 }
-## What a woman's face is given besides at full old age, added to AGE_FEATURES: the brow the old-age key thickens and
-## knits taken back, and an old woman's face kept soft where an old man's turns to bone -- cheeks half as hollow, a
-## smaller nose tip, a jaw's edge and an under-chin that fill out (photos of women of 45 to 75 beside ours,
-## 2026-12-11: at a man's values each of them read as a man).
-const AGE_FEATURES_FEMALE: Dictionary = {
-	"Face_FrontalBone_BrowRidge": -0.8, "FACS_Eyebrows_Frown_Left": -0.3, "FACS_Eyebrows_Frown_Right": -0.3,
-	"Cheeks_BoneDefinition": -0.9, "Nose_Tip_Potrusion": -0.4,
-	"Jaw_Definition": -0.5, "Neck_ChinConnection": 0.5,
+## What a man's face is given besides at full old age: AGE_FACES widens his mouth, thins his lips and closes his eyes more
+## than the photos show.
+const AGE_FEATURES_MALE: Dictionary = {
+	"Mouth_Lips_Length": -0.5, "Mouth_Lips_Height": 0.35, "Eyes_EyelidsOpening": 0.7,
 }
 ## The lids' shapes REST_LIDS and OLD_LIDS weigh: a blink's (HumanBuilder.LIFE_SHAPES), so that a blink over them still
 ## ends shut (FaceLife closes what is left).
 const LID_KEYS: Array[String] = ["FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right"]
+## The neck's own shapes (tools/character/human_bank/neck_keys.py), which no slider moves -- the base body's is a smooth
+## tube: how much of each everyone has (x), how much more a man has (y) and full old age gives (z).
+const NECK_SHAPES: Dictionary = {
+	"Neck_Tendon_Left": Vector3(0.7, 0.3, 0.45), "Neck_Tendon_Right": Vector3(0.7, 0.3, 0.45),
+	"Neck_Hollow": Vector3(0.8, 0.0, 0.3), "Neck_Larynx": Vector3(0.12, 0.88, 0.0),
+}
+## What a fat body hides of them, and what a lean one shows more (share, at the slider's end).
+const NECK_LOST_IN_FAT: float = 0.85
+const NECK_SHOWN_LEAN: float = 0.4
 ## The slider that makes a face lopsided, and what one of its units does to the lids beyond its own shape (which
 ## leaves the eyes alike): one closes by that much of a blink, the other opens as much.
 const ASYMMETRY_KEY: String = "Generic_Assymetry"
@@ -210,14 +215,18 @@ static func target_stack(config: Dictionary, macros: Dictionary, origins: Packed
 		out.append([String(config["female"]), female])
 	if male > 0.0:
 		out.append([String(config["male"]), male])
+	var man: float = clampf(gender, 0.0, 1.0)
+	out.append([EYE_SHAPES[0], 1.0 - man])
+	out.append([EYE_SHAPES[1], man])
 	var old: float = old_of(macros)
 	if old > 0.0:
-		out.append([String(config["old"]), old * lerpf(OLD_SHAPE_GAIN, OLD_SHAPE_GAIN_FEMALE, female)])
+		out.append([AGE_BODY, old * lerpf(OLD_SHAPE_GAIN, OLD_SHAPE_GAIN_FEMALE, female)])
+		out.append([AGE_FACES[0], old * (1.0 - man)])
+		out.append([AGE_FACES[1], old * man])
 		for key: String in AGE_FEATURES:
 			out.append([key, AGE_FEATURES[key] * old])
-		if female > 0.0:
-			for key: String in AGE_FEATURES_FEMALE:
-				out.append([key, AGE_FEATURES_FEMALE[key] * old * female])
+		for key: String in AGE_FEATURES_MALE:
+			out.append([key, AGE_FEATURES_MALE[key] * old * man])
 	for key in LID_KEYS:
 		out.append([key, lids_at_rest(macros)])
 	for key: String in REST_FEATURES:
@@ -235,6 +244,13 @@ static func target_stack(config: Dictionary, macros: Dictionary, origins: Packed
 			for key: String in features:
 				out.append([key, features[key] * w * ORIGIN_FEATURE_GAIN])
 	return out
+
+
+## [[target key, weight]] of the neck's shapes (NECK_SHAPES) for the macro sliders and how fat and how lean the body is.
+static func neck_stack(macros: Dictionary, fat: float, lean: float) -> Array:
+	var had := Vector3(1.0, clampf(2.0 * float(macros.get("gender", DEFAULTS["gender"])) - 1.0, 0.0, 1.0), old_of(macros))
+	var shown: float = (1.0 - NECK_LOST_IN_FAT * clampf(fat, 0.0, 1.0)) * (1.0 + NECK_SHOWN_LEAN * clampf(lean, 0.0, 1.0))
+	return NECK_SHAPES.keys().map(func(key: String) -> Array: return [key, (NECK_SHAPES[key] as Vector3).dot(had) * shown])
 
 
 ## [[target key, weight]] of what a lopsided face has beyond its slider's shape, for the slider's value (-1..1).

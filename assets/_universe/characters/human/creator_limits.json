@@ -13,6 +13,18 @@
    "-": 5.354
   }
  },
+ "later": {
+  "Eyes_EyelidsOpening": {
+   "-": 0.025
+  },
+  "Eyes_EyebrowsHeight": {
+   "-": 0.1
+  },
+  "Eyes_EyebrowsTail": {
+   "-": 0.025,
+   "+": 0.025
+  }
+ },
  "caps": {
   "BodyType_Emaciated": {
    "+": 0.8

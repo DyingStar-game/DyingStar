@@ -2,7 +2,8 @@ class_name CrowdBorrows
 extends RefCounted
 
 ## Who talks to which citizen of the background crowd, and which "parleur" NPC stands in for them. The game server keeps one
-## of these (a server has its own parleurs; one that changes server with its village takes its talk along, [method adopt]), asks it before it moves anybody, and tells the
+## of these (a server has its own parleurs; one that changes server with its village takes its talk along, [method adopt]),
+## asks it before it moves anybody, and tells the
 ## clients which citizens are held. Pure: time and "does anyone watch" are given, nothing is read from the scene.
 ##
 ## A parleur is an NPC the cluster client keeps for this (it plays the citizen's persona: see `lent` in the NPC gateway).

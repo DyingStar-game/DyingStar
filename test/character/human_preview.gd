@@ -106,7 +106,7 @@ func _ready() -> void:
 		if args.has("brows"):
 			look.eyebrows = (int(args["brows"]) + i) % maxi(CharacterAppearance.choice_count("eyebrows"), 1)
 		if args.has("length"):
-			look.hair_length = float(args["length"])
+			look.cut = look.style_cut(look.hair, float(args["length"]))
 		var ha: HumanAppearance = puppet.get_node("HumanAppearance")
 		ha.face_life = args.has("unit") or args.has("life")
 		ha.use_lods = not args.has("nolods")

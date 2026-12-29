@@ -10,7 +10,9 @@ extends Control
 ## `--quick` one colour and the front view only; `--only=swept_back,bob` the cuts whose name holds one of those;
 ## `--more` the creator's styles past the catalogue's instead (HairCut.MORE_PRESETS);
 ## `--colours=black,blond` and `--views=front,profile` those only;
-## `--param=strands.spec_strength:0,shell.wrap:0.5` hair shader parameters set for the run (strands, shell, scalp).
+## `--shared` the hair as from a few metres off, its style's shared mesh, not hair by hair as the creator draws it
+## (HairPortrait); `--param=strands.spec_strength:0,shell.wrap:0.5` its shader parameters set for the run (strands,
+## shell, scalp), which implies it.
 ## `--motion=0.05,0,0` every moving hair displaced that much (m, in its mesh's frame) past its fixed length, through
 ## the hair_motion_rows texture as HairMotion fills it: only what lies past the fixed length moves.
 ## Writes <out>/manifest.json: one entry per image with its cut, beard, colour, view, light and references.
@@ -57,6 +59,8 @@ func _ready() -> void:
 	_preview = (load("res://ui/character_creator/creator_preview.gd") as GDScript).new()
 	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_preview)
+	if args.has("shared") or args.has("param"):
+		_preview._looks.hair_portrait = false
 	_preview.set_process(false)  # the camera is placed here, at once
 	_preview.focus(&"hair")
 	# The same image whatever the window: the viewport is captured, not the screen.

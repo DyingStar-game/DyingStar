@@ -223,6 +223,21 @@ public partial class NovaSharesNative : RefCounted
         return -1;
     }
 
+    /// <summary>CLIP_EDGE_TOL_DEG alone, for who only asks TryVariant.</summary>
+    public void SetTolerance(double clipTol) => _clipTol = clipTol;
+
+    /// <summary>The variant at dir among the zones of its tile of that level (PlanetChunk.nova_variant_in); false, and the tile it
+    /// lacks, when it was not given them (AddTile).</summary>
+    internal bool TryVariant(Vector3 dir, long level, out int id, out long missing)
+    {
+        missing = HealpixNative.Vec2PixNest(level, dir.X, dir.Y, dir.Z);
+        id = 1;
+        if (!_tiles.TryGetValue(missing, out Tile tile))
+            return false;
+        id = VariantAt(tile, dir);
+        return true;
+    }
+
     /// <summary>PlanetChunk.nova_variant_at.</summary>
     private int VariantAt(Tile t, Vector3 dir)
     {
@@ -230,8 +245,8 @@ public partial class NovaSharesNative : RefCounted
             return t.Whole;
         // BiomeQuery._dir_to_lonlat
         Vector3 d = dir.Normalized();
-        double lon = Math.Atan2(-d.Z, d.X) * (180.0 / Math.PI);
-        double lat = Math.Asin(d.Y < -1.0 ? -1.0 : (d.Y > 1.0 ? 1.0 : d.Y)) * (180.0 / Math.PI);
+        double lon = CanyonMath.Atan2(-d.Z, d.X) * (180.0 / Math.PI);
+        double lat = CanyonMath.Asin(d.Y < -1.0 ? -1.0 : (d.Y > 1.0 ? 1.0 : d.Y)) * (180.0 / Math.PI);
         if (!(lon >= t.LonMin && lon <= t.LonMax && lat >= t.LatMin && lat <= t.LatMax))
             return t.Whole;
         List<int> cell = t.Cells[Cell(lat, t.LatMin, t.CellH, t.Side) * t.Side + Cell(lon, t.LonMin, t.CellW, t.Side)];

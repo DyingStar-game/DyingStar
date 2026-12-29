@@ -63,42 +63,35 @@ static func for_chunk(data: PlanetData, nside: int, ipix: int) -> NovaClearance:
 ## The share of objects kept at [param dir] (unit, the body's frame): 0 on the ground kept clear, 1 away.
 ## [param draw]: the caller only asks whether the share is above it (an object's draw), so the terms stop once
 ## their least is at or under it and that partial value is returned; above it, the share is exact. The terms
-## are a minimum, read cheapest first: the order does not change it.
-func share_at(dir: Vector3, draw: float = 0.0) -> float:
+## are a minimum, read cheapest first: the order does not change it. [param reach_m]: of an object that wide
+## round [param dir], the share at its nearest point to what is kept clear.
+func share_at(dir: Vector3, draw: float = 0.0, reach_m: float = 0.0) -> float:
 	var stop := maxf(draw, 0.0)
 	var keep := 1.0
 	for p: Dictionary in _pois:
-		keep = minf(keep, smoothstep(POI_CLEAR_M, POI_CLEAR_M + POI_FADE_M, (dir - (p["dir"] as Vector3)).length() * _radius))
+		keep = minf(keep, smoothstep(POI_CLEAR_M, POI_CLEAR_M + POI_FADE_M,
+				(dir - (p["dir"] as Vector3)).length() * _radius - reach_m))
 	if keep <= stop:
 		return keep
 	var lonlat := HEALPix.vec2lonlat(dir)
 	var m_per_deg := _radius * PI / 180.0
 	if not _bed_frames.is_empty():
-		keep = minf(keep, _outside(_bed_frames, lonlat, m_per_deg, 0.0, BED_FADE_M))
+		keep = minf(keep, _outside(_bed_frames, lonlat, m_per_deg, reach_m, BED_FADE_M))
 	if keep > stop and not _village_roads.is_empty():
-		keep = minf(keep, smoothstep(0.0, VILLAGE_ROAD_FADE_M, VillageRoadBed.distance_out_m(lonlat, _village_roads, m_per_deg)))
+		keep = minf(keep, smoothstep(0.0, VILLAGE_ROAD_FADE_M,
+				VillageRoadBed.distance_out_m(lonlat, _village_roads, m_per_deg, reach_m) - reach_m))
 	if keep > stop and not _pad_frames.is_empty():
-		keep = minf(keep, _outside(_pad_frames, lonlat, m_per_deg, PAD_CLEAR_M, PAD_FADE_M))
+		keep = minf(keep, _outside(_pad_frames, lonlat, m_per_deg, PAD_CLEAR_M + reach_m, PAD_FADE_M))
 	if keep > stop and not _road_prep.is_empty():
-		keep = minf(keep, BiomeRelief.prepared_road_weight(lonlat, _road_prep, m_per_deg))
+		keep = minf(keep, BiomeRelief.prepared_road_weight(lonlat, _road_prep, m_per_deg, reach_m))
 	return keep
 
 
-## The share kept at a place whose object is [param reach_m] wide from its middle: the least of its middle
-## and four points of its rim (a rock 15 m across standing 6 m from a road lies on it). [param draw]: as
-## share_at's.
+## The share kept at a place whose object reaches [param reach_m] from it: the whole disc is looked at (a rock 15 m
+## across standing 6 m from a road lies on it). Its middle and four points of its rim were, and a road ran between
+## them under a rock 40 m wide. [param draw]: as share_at's.
 func share_for(dir: Vector3, reach_m: float, draw: float = 0.0) -> float:
-	var stop := maxf(draw, 0.0)
-	var keep := share_at(dir, draw)
-	if keep <= stop or reach_m < 1.0:
-		return keep
-	var axes: Array = Planet.local_axes(dir)
-	var by := reach_m / _radius
-	for side: Vector3 in [axes[0], -(axes[0] as Vector3), axes[1], -(axes[1] as Vector3)]:
-		keep = minf(keep, share_at((dir + side * by).normalized(), draw))
-		if keep <= stop:
-			break
-	return keep
+	return share_at(dir, draw, reach_m)
 
 
 ## 0 within [param clear_m] of the nearest footprint of [param frames] (pads or beds, PadBed.frames), 1 past

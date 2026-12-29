@@ -86,6 +86,17 @@ func test_every_shader_of_a_person_is_drawn_alone_first() -> void:
 			assert_true(constants[key] in listed, "CharacterMaterials.%s" % key)
 
 
+func test_hair_drawn_hair_by_hair_is_drawn_ahead_on_a_mesh_like_its_own() -> void:
+	var surfaces: Array = Warmup.portrait_surfaces()
+	assert_eq(surfaces.is_empty(), not HairPortrait.wanted(), "nothing when the player does without it")
+	var shaders: Array = surfaces.map(func(surface: Array) -> Shader: return (surface[1] as ShaderMaterial).shader)
+	for shader: Shader in ([HairPortrait.SHADER, HairPortrait.BEARD_SHADER] if HairPortrait.wanted() else []):
+		assert_has(shaders, shader, "%s is drawn by the warm-up" % shader.resource_path.get_file())
+	var own: ArrayMesh = HairPortrait.mesh_of(HairPortrait.SEGMENTS[0], HairPortrait.HAIRS)
+	for surface: Array in surfaces:
+		assert_eq((surface[0] as Mesh).surface_get_format(0), own.surface_get_format(0), "on a head of hair's own vertex format")
+
+
 func test_a_material_s_shader_is_started_without_making_the_material() -> void:
 	# Every pass of a chain, a ShaderMaterial (compiled since it was loaded) and a mesh drawn in its own
 	# surfaces' materials, or in none, are gone through without an error.

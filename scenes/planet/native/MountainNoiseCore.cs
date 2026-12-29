@@ -38,6 +38,19 @@ internal static class MountainNoiseCore
 
     public static double Lerp(double a, double b, double t) => a + (b - a) * t;
 
+    // The hashes at the eight corners of the cells read last, on each thread: a tile of ground asks for thousands of points of the
+    // same few cells (its periods run to kilometres), and hashing their corners again was most of a noise's time.
+    private const int KeptCorners = 1024;
+
+    private struct Corners
+    {
+        public long Seed, X, Y, Z;
+        public double A, B, C, D, E, F, G, H;
+        public bool Read;
+    }
+
+    [ThreadStatic] private static Corners[] _corners;
+
     public static double Vnoise(double x, double y, double z, long seed)
     {
         double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
@@ -46,10 +59,16 @@ internal static class MountainNoiseCore
         double wx = tx * tx * tx * (tx * (tx * 6.0 - 15.0) + 10.0);
         double wy = ty * ty * ty * (ty * (ty * 6.0 - 15.0) + 10.0);
         double wz = tz * tz * tz * (tz * (tz * 6.0 - 15.0) + 10.0);
-        double x00 = Lerp(Cell(ix, iy, iz, seed), Cell(ix + 1, iy, iz, seed), wx);
-        double x10 = Lerp(Cell(ix, iy + 1, iz, seed), Cell(ix + 1, iy + 1, iz, seed), wx);
-        double x01 = Lerp(Cell(ix, iy, iz + 1, seed), Cell(ix + 1, iy, iz + 1, seed), wx);
-        double x11 = Lerp(Cell(ix, iy + 1, iz + 1, seed), Cell(ix + 1, iy + 1, iz + 1, seed), wx);
+        ref Corners c = ref (_corners ??= new Corners[KeptCorners])[(int)((ix * 73 + iy * 19 + iz * 7 + seed * 37) & (KeptCorners - 1))];
+        if (!c.Read || c.X != ix || c.Y != iy || c.Z != iz || c.Seed != seed)
+        {
+            c.Read = true; c.X = ix; c.Y = iy; c.Z = iz; c.Seed = seed;
+            c.A = Cell(ix, iy, iz, seed); c.B = Cell(ix + 1, iy, iz, seed);
+            c.C = Cell(ix, iy + 1, iz, seed); c.D = Cell(ix + 1, iy + 1, iz, seed);
+            c.E = Cell(ix, iy, iz + 1, seed); c.F = Cell(ix + 1, iy, iz + 1, seed);
+            c.G = Cell(ix, iy + 1, iz + 1, seed); c.H = Cell(ix + 1, iy + 1, iz + 1, seed);
+        }
+        double x00 = Lerp(c.A, c.B, wx), x10 = Lerp(c.C, c.D, wx), x01 = Lerp(c.E, c.F, wx), x11 = Lerp(c.G, c.H, wx);
         return Lerp(Lerp(x00, x10, wy), Lerp(x01, x11, wy), wz);
     }
 
@@ -63,7 +82,7 @@ internal static class MountainNoiseCore
         if (e == 3.0) return x * x * x;
         if (e == 1.5) return x * Math.Sqrt(x);
         if (e == 0.5) return Math.Sqrt(x);
-        return Math.Pow(x, e);
+        return CanyonMath.Pow(x, e);
     }
 
     /// <summary>Godot's smoothstep(from, to, x) — same edge handling.</summary>
@@ -92,8 +111,8 @@ internal static class MountainNoiseCore
         double len = Math.Sqrt(x * x + y * y + z * z);
         double nx = x / len, ny = y / len, nz = z / len;
         if (ny < -1.0) ny = -1.0; else if (ny > 1.0) ny = 1.0;
-        lat = Math.Asin(ny) * (180.0 / Math.PI);
-        lon = Math.Atan2(-nz, nx) * (180.0 / Math.PI);
+        lat = CanyonMath.Asin(ny) * (180.0 / Math.PI);
+        lon = CanyonMath.Atan2(-nz, nx) * (180.0 / Math.PI);
     }
 
     public static double DegToRad(double d) => d * (Math.PI / 180.0);

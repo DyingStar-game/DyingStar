@@ -17,6 +17,10 @@ uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic,
 uniform vec3 tint : source_color = vec3(1.0);
 // How much of the model's own base colour modulates the grain: 1 = all of it (a scan), 0 = none.
 uniform float own_share = 1.0;
+// Raw corundum (NovaScatter.raw_material): tint is then the plateau's tone, and the rock has the two tints its walls make of it
+// (corundum_rock.gdshaderinc: light, deep), from one piece and one facet to the next.
+uniform bool raw_corundum = false;
+uniform vec3 detail_mean = vec3(0.5);
 uniform float detail_tile_m = 3.0;
 uniform float detail_normal_strength = 1.0;
 uniform float roughness_scale = 1.0;
@@ -43,6 +47,8 @@ instance uniform vec3 fade_cell;
 instance uniform vec3 fade_rest;
 // How far the node's objects are drawn, 0 = no fade.
 instance uniform float fade_end_m = 0.0;
+// How far a rock laid in plain view has come up out of the ground (NovaScatter.GROW_MS), 1 = whole.
+instance uniform float grown = 1.0;
 // This block's ground over the ground the material was tinted for (NovaScatter._tint_block): the rocks and their
 // fringe take the colour of the ground they stand on, not their variant's catalogue rock.
 instance uniform vec3 ground_ratio = vec3(1.0);
@@ -152,6 +158,7 @@ void vertex() {
 	if (fade_end_m > 0.0) {
 		VERTEX *= 1.0 - smoothstep(fade_end_m * (1.0 - FADE_BAND), fade_end_m, away);
 	}
+	VERTEX *= grown;
 	l_nrm = NORMAL;
 	axis_x = normalize(MODELVIEW_MATRIX[0].xyz);
 	axis_y = normalize(MODELVIEW_MATRIX[1].xyz);
@@ -179,6 +186,12 @@ void fragment() {
 	vec3 own = texture(own_albedo, UV).rgb;
 	vec3 orm = texture(own_orm, UV).rgb;
 	ALBEDO = tint * ground_ratio * grain * mix(vec3(1.0), own / OWN_MEAN, own_share);
+	if (raw_corundum) {
+		vec3 tone = tint * ground_ratio;
+		vec3 facet = floor(normalize(l_nrm) * 3.0 + 0.5);
+		float t = clamp(0.15 + 0.45 * g_hash(facet + 5.0) + 0.5 * (g_noise(l_pos * 0.9, 4096.0) - 0.5), 0.0, 1.0);
+		ALBEDO = mix(pow(max(tone, vec3(0.0)), vec3(1.4)) * 0.5, tone * 0.72, t) * mix(vec3(1.0), grain / detail_mean, 0.6);
+	}
 	AO = orm.r;
 	// The foot of the rock in the ground's look. The conditions hold for a whole rock (a uniform and a flat
 	// varying): the reads below keep their implicit derivatives.

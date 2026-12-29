@@ -14,6 +14,8 @@ extends RefCounted
 ## Pass [code]--clean-chunks-cache[/code] on the command line to wipe the
 ## client visual mesh cache ([code]user://chunk_cache/[/code]) on startup.
 
+const CHUNK_WORK := preload("res://scenes/planet/chunk_work.gd")
+
 ## Cache root for client visual meshes.
 const BASE_DIR := "user://chunk_cache/"
 ## Cache root for server pre-baked collision shapes.
@@ -41,9 +43,11 @@ var version: String = ""
 const TRUSTED_FILE := "trusted.txt"
 ## Least time between two writes of trusted.txt (ms): a wave of loads trusts dozens of files a frame.
 const TRUSTED_SAVE_MS := 10000
-## Planet folder -> {names: {file name: true}, changed: bool, saved_at: msec}.
+## Planet folder -> {names: {file name: true}, changed: bool, saved_at: msec, files: {file name: true}}. files: the
+## mesh files there are, so that looking for one asks the disk nothing (has_mesh): a chunk that is not there was
+## looked for under its 16 stitch masks, ~0.4 ms of main thread a chunk over new ground (2026-12-22).
 static var _trusted_lists: Dictionary = {}
-var _trusted: Dictionary = {"names": {}, "changed": false, "saved_at": 0}
+var _trusted: Dictionary = {"names": {}, "changed": false, "saved_at": 0, "files": {}}
 ## True when this cache found its folder at another version and cleared it.
 var _cleared: bool = false
 
@@ -151,7 +155,7 @@ func _res_path(chunk_key: String, lod: int, suffix: String, stitch: int = 0) -> 
 func has_mesh(chunk_key: String, lod: int, stitch: int = 0) -> bool:
 	if not _enabled:
 		return false
-	return FileAccess.file_exists(_res_path(chunk_key, lod, "mesh", stitch))
+	return (_trusted.files as Dictionary).has(_res_path(chunk_key, lod, "mesh", stitch).get_file())
 
 
 func load_mesh(chunk_key: String, lod: int, stitch: int = 0) -> ArrayMesh:
@@ -199,12 +203,18 @@ func write_mesh_pending(chunk_key: String, lod: int, mesh: ArrayMesh, stitch: in
 
 
 ## Main thread: publish a [method write_mesh_pending] file as the cache entry.
-func commit_pending(tmp: String, chunk_key: String, lod: int, stitch: int = 0) -> void:
+## [param later]: on a worker, the renaming too waits for the disk. Asked for before it is done, the file does not
+## load and the chunk is built.
+func commit_pending(tmp: String, chunk_key: String, lod: int, stitch: int = 0, later: bool = false) -> void:
 	if tmp.is_empty() or not _enabled:
 		return
-	if AtomicFile.commit(tmp, mesh_path(chunk_key, lod, stitch)):
-		cache_saves += 1
-		trust(mesh_path(chunk_key, lod, stitch))
+	var path := mesh_path(chunk_key, lod, stitch)
+	if later:
+		CHUNK_WORK.new("terrain:mesh_commit", func() -> bool: return AtomicFile.commit(tmp, path))
+	elif not AtomicFile.commit(tmp, path):
+		return
+	cache_saves += 1
+	trust(path)
 
 
 ## Main thread: drop a [method write_mesh_pending] file (the chunk may not be cached).
@@ -238,6 +248,7 @@ func is_trusted(path: String) -> bool:
 
 
 func trust(path: String) -> void:
+	_trusted.files[path.get_file()] = true
 	if not _trusted.names.has(path.get_file()):
 		_trusted.names[path.get_file()] = true
 		_trusted.changed = true
@@ -245,6 +256,7 @@ func trust(path: String) -> void:
 
 ## The file at [param path] failed its check: it is rebuilt, and trusted again once published.
 func distrust(path: String) -> void:
+	(_trusted.files as Dictionary).erase(path.get_file())
 	if _trusted.names.erase(path.get_file()):
 		_trusted.changed = true
 
@@ -269,7 +281,11 @@ func _load_trusted() -> void:
 	var names: Dictionary = {}
 	for name: String in FileAccess.get_file_as_string(_planet_dir + TRUSTED_FILE).split("\n", false):
 		names[name] = true
-	_trusted = {"names": names, "changed": false, "saved_at": Time.get_ticks_msec()}
+	var files: Dictionary = {}
+	for name: String in DirAccess.get_files_at(_planet_dir):
+		if name.ends_with("_mesh.res"):
+			files[name] = true
+	_trusted = {"names": names, "changed": false, "saved_at": Time.get_ticks_msec(), "files": files}
 	_trusted_lists[_planet_dir] = _trusted
 
 

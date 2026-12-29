@@ -64,7 +64,7 @@ const ABUTMENT_MARGIN_M := 12.0
 static func lonlat_to_dir(lon: float, lat: float) -> Vector3:
 	var lo := deg_to_rad(lon)
 	var la := deg_to_rad(lat)
-	return Vector3(cos(la) * cos(lo), sin(la), -cos(la) * sin(lo))
+	return Vector3(PortableMath.cosine(la) * PortableMath.cosine(lo), PortableMath.sine(la), -PortableMath.cosine(la) * PortableMath.sine(lo))
 
 
 ## Depth of the crack at a lon/lat, in metres (0 outside a crack).
@@ -233,7 +233,7 @@ static func _make_span(fid: int, a_along: float, b_along: float,
 	# by ~10° against a road running NE at 45° of latitude, and worse further
 	# from the equator — scale it before normalising. RoadTerrain does the same
 	# thing for its own distance tests.
-	var lat_scale := cos(deg_to_rad(clampf(mid.y, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(mid.y, -89.5, 89.5)))
 	var dir_ll := Vector2(dlon * lat_scale, b_lonlat.y - a_lonlat.y)
 	var bearing := dir_ll.normalized() if dir_ll.length_squared() > 1e-20 else Vector2.RIGHT
 	var dir_a := lonlat_to_dir(a_lonlat.x, a_lonlat.y)

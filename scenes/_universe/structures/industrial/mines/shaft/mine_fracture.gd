@@ -277,6 +277,23 @@ static func is_dust(block: Dictionary) -> bool:
     return bool(block.get("dust", false)) or float(block.volume) < DUST_M3
 
 
+## Where the cracks of [param block] show in the wall: the points its outer rock and its cracks share (mine frame), or
+## all of its rock where it shows none. Kept with the block, like its meshes. Main thread.
+static func rim_points(block: Dictionary) -> PackedVector3Array:
+    if block.has("rim"):
+        return block.rim
+    var vertices: PackedVector3Array = block.get("vertices", PackedVector3Array())
+    var outer := {}
+    for index: int in block.get("wall", PackedInt32Array()):
+        outer[vertices[index]] = true
+    var rim := PackedVector3Array()
+    for index: int in block.get("crack", PackedInt32Array()):
+        if outer.erase(vertices[index]):
+            rim.append(vertices[index])
+    block["rim"] = rim if not rim.is_empty() else vertices
+    return block.rim
+
+
 ## The visible mesh of a block in the wall, in the mine frame (the walls' triplanar texture then lines up with the
 ## cells'): its outer rock with [param wall_material], its cracks with [param crack_material]. Null when empty.
 static func to_mesh(block: Dictionary, wall_material: Material, crack_material: Material) -> ArrayMesh:

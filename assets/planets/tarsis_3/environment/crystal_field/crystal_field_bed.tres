@@ -1,0 +1,26 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/crystal_field.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_albedo.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_normal.png" id="3"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_orh.png" id="4"]
+
+[resource]
+resource_name = "crystal_field_bed"
+shader = ExtResource("1")
+shader_parameter/bed = true
+shader_parameter/bed_albedo = ExtResource("2")
+shader_parameter/bed_normal = ExtResource("3")
+shader_parameter/bed_orh = ExtResource("4")
+shader_parameter/patch_share = 0.24
+shader_parameter/patch_m = 26
+shader_parameter/patch_soft = 0.3
+shader_parameter/bed_contrast = 1.25
+shader_parameter/bed_roughness = 0.9
+shader_parameter/bed_tile_m = 2.4
+shader_parameter/bed_far_tile_m = 7.2
+shader_parameter/bed_tint = Vector3(0.95, 1, 0.985)
+shader_parameter/bed_patch_tint = Vector3(0.22, 0.8, 0.75)
+shader_parameter/bed_night_tint = Vector3(0.55, 0.26, 1)
+shader_parameter/bed_night_patch_tint = Vector3(0.86, 0.07, 0.4)
+shader_parameter/bed_gain = 1.16

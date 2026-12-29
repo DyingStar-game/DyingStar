@@ -1994,33 +1994,6 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "african_face_types.json",
-			"path": "res://assets/_universe/characters/human/african_face_types.json",
-			"author": "FairFace",
-			"source": "Kärkkäinen & Joo",
-			"id": "",
-			"url": "https://github.com/joojs/fairface",
-			"license": "CC BY 4.0"
-		},
-		{
-			"asset": "african_face_types.json",
-			"path": "res://assets/_universe/characters/human/african_face_types.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "african_face_types.json",
-			"path": "res://assets/_universe/characters/human/african_face_types.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
 			"asset": "antenna.png",
 			"path": "res://assets/textures/map_markers/antenna.png",
 			"author": "WarpZone",
@@ -2135,24 +2108,6 @@
 			"source": "Discord",
 			"id": "111043432687874048",
 			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "beard_model.json",
-			"path": "res://assets/_universe/characters/human/beard_model.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "beard_model.json",
-			"path": "res://assets/_universe/characters/human/beard_model.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
@@ -2354,6 +2309,42 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "Multiface",
+			"source": "Meta Reality Labs",
+			"id": "",
+			"url": "https://github.com/facebookresearch/multiface",
+			"license": "CC BY-NC 4.0"
+		},
+		{
 			"asset": "container_standard_1220x260x260_a_rework.glb",
 			"path": "res://assets/_universe/props/containers/container_standard_1220x260x260_a_rework.glb",
 			"author": "",
@@ -2361,6 +2352,51 @@
 			"id": "",
 			"url": "",
 			"license": "unknown"
+		},
+		{
+			"asset": "corundum_crystal_cluster_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_crystal_cluster_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_pile_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_pile_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "courthouse.png",
@@ -2395,6 +2431,132 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_blade_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_blade_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_blade_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_blade_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_blade_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_blade_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_carpet_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_carpet_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_carpet_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_carpet_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_carpet_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_carpet_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_cluster_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_cluster_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_cluster_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_cluster_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_cluster_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_cluster_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_giant_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_giant_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_giant_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_giant_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_mound_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_mound_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_mound_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_mound_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_mound_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_mound_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2723,60 +2885,6 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "east_asian_face_types.json",
-			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
-			"author": "FairFace",
-			"source": "Kärkkäinen & Joo",
-			"id": "",
-			"url": "https://github.com/joojs/fairface",
-			"license": "CC BY 4.0"
-		},
-		{
-			"asset": "east_asian_face_types.json",
-			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "east_asian_face_types.json",
-			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "european_face_types.json",
-			"path": "res://assets/_universe/characters/human/european_face_types.json",
-			"author": "FairFace",
-			"source": "Kärkkäinen & Joo",
-			"id": "",
-			"url": "https://github.com/joojs/fairface",
-			"license": "CC BY 4.0"
-		},
-		{
-			"asset": "european_face_types.json",
-			"path": "res://assets/_universe/characters/human/european_face_types.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "european_face_types.json",
-			"path": "res://assets/_universe/characters/human/european_face_types.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
 			"asset": "exploration.png",
 			"path": "res://assets/textures/mission_categories/exploration.png",
 			"author": "WarpZone",
@@ -2797,11 +2905,29 @@
 		{
 			"asset": "face_fit.res",
 			"path": "res://assets/_universe/characters/human/face_fit.res",
-			"author": "Ava-256",
-			"source": "Meta Platforms",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
 			"id": "",
-			"url": "https://github.com/facebookresearch/ava-256",
-			"license": "CC BY-NC 4.0"
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_fit.res",
+			"path": "res://assets/_universe/characters/human/face_fit.res",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_fit.res",
+			"path": "res://assets/_universe/characters/human/face_fit.res",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "face_landmarks.onnx",
@@ -2811,6 +2937,132 @@
 			"id": "",
 			"url": "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker",
 			"license": "Apache-2.0"
+		},
+		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "FFHQ-Wrinkle",
+			"source": "Hanyang University (labhai)",
+			"id": "",
+			"url": "https://github.com/labhai/ffhq-wrinkle-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_lines.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_lines.onnx",
+			"author": "torchvision (MobileNetV3, ImageNet weights)",
+			"source": "PyTorch",
+			"id": "",
+			"url": "https://github.com/pytorch/vision",
+			"license": "BSD-3-Clause"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "Ava-256",
+			"source": "Meta Platforms",
+			"id": "",
+			"url": "https://github.com/facebookresearch/ava-256",
+			"license": "CC BY-NC 4.0"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "Ava-256",
+			"source": "Meta Platforms",
+			"id": "",
+			"url": "https://github.com/facebookresearch/ava-256",
+			"license": "CC BY-NC 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "DAViD",
+			"source": "Microsoft",
+			"id": "",
+			"url": "https://github.com/microsoft/DAViD",
+			"license": "MIT"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "torchvision (ConvNeXt-T, ImageNet weights)",
+			"source": "PyTorch",
+			"id": "",
+			"url": "https://github.com/pytorch/vision",
+			"license": "BSD-3-Clause"
 		},
 		{
 			"asset": "face_stats.json",
@@ -2829,6 +3081,51 @@
 			"id": "",
 			"url": "https://github.com/NVlabs/ffhq-dataset",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "OpenCLIP (ViT-H/14, LAION-2B weights)",
+			"source": "LAION",
+			"id": "",
+			"url": "https://github.com/mlfoundations/open_clip",
+			"license": "MIT"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "torchvision (MobileNetV3, ImageNet weights)",
+			"source": "PyTorch",
+			"id": "",
+			"url": "https://github.com/pytorch/vision",
+			"license": "BSD-3-Clause"
 		},
 		{
 			"asset": "factory.png",
@@ -2986,6 +3283,15 @@
 		{
 			"asset": "hair_stats.json",
 			"path": "res://assets/_universe/characters/human/hair_stats.json",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "hair_stats.json",
+			"path": "res://assets/_universe/characters/human/hair_stats.json",
 			"author": "FFHQ features",
 			"source": "Brno University of Technology (DCGM)",
 			"id": "",
@@ -3049,7 +3355,7 @@
 		{
 			"asset": "human_bank.res",
 			"path": "res://assets/_universe/characters/human/human_bank.res",
-			"author": "Ava-256 (the nose bridge's shapes, measured on its 3D faces)",
+			"author": "Ava-256 (faces' mean, the main ways they differ and age, eyes' surroundings, nose bridges, smiles: measured on its 3D faces)",
 			"source": "Meta Platforms",
 			"id": "",
 			"url": "https://github.com/facebookresearch/ava-256",
@@ -3067,7 +3373,7 @@
 		{
 			"asset": "human_bank.res",
 			"path": "res://assets/_universe/characters/human/human_bank.res",
-			"author": "FLAME 2023 Open (identity directions carried onto the Vitruvian head)",
+			"author": "FLAME 2023 Open (identity directions carried onto the Vitruvian head, the relief of its mean face)",
 			"source": "Max Planck Institute for Intelligent Systems",
 			"id": "",
 			"url": "https://flame.is.tue.mpg.de",
@@ -4271,6 +4577,24 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "orbit_colours.webp",
+			"path": "res://assets/planets/tarsis_3/environment/orbit/orbit_colours.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "orbit_currents.webp",
+			"path": "res://assets/planets/tarsis_3/environment/orbit/orbit_currents.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "outdoor_lamppost_2.2m_001.glb",
 			"path": "res://assets/_universe/props/furniture/outdoor_lamppost_2.2m_001.glb",
 			"author": "ddurieux",
@@ -4838,6 +5162,42 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "skin_detail_face_lines.webp",
+			"path": "res://assets/_universe/characters/human/skin/skin_detail_face_lines.webp",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "skin_detail_face_lines.webp",
+			"path": "res://assets/_universe/characters/human/skin/skin_detail_face_lines.webp",
+			"author": "FFHQ-Wrinkle",
+			"source": "Hanyang University (labhai)",
+			"id": "",
+			"url": "https://github.com/labhai/ffhq-wrinkle-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "skin_detail_face_lines.webp",
+			"path": "res://assets/_universe/characters/human/skin/skin_detail_face_lines.webp",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "spaceship.png",
+			"path": "res://assets/textures/map_markers/spaceship.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "stadium.png",
 			"path": "res://assets/textures/map_markers/stadium.png",
 			"author": "WarpZone",
@@ -4894,6 +5254,15 @@
 		{
 			"asset": "tex_crystal_sand_*",
 			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_crystal_shards_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_albedo.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",

@@ -29,11 +29,13 @@ const ROCK_SHADER := preload("res://scenes/planet/nova/nova_rock.gdshader")
 const COLLISION_DEBUG := preload("res://scenes/planet/nova/nova_scatter_collision_debug.gd")
 ## The landforms that cross the biomes, and their zones a layer can be kept to (a layer's "site").
 const NovaSites := preload("res://scenes/planet/nova/nova_sites.gd")
-const CanyonLinesScript := preload("res://scenes/planet/canyon/canyon_lines.gd")
+const NovaLay := preload("res://scenes/planet/nova/nova_lay.gd")
 const NovaWind := preload("res://scenes/planet/nova/nova_wind.gd")
-## A canyon layer's dressed model: tinted for the canyon's walls (CanyonLines.stack_rubble_color), not the ground
-## it lies on (_tint_block leaves it as it is).
+## A layer of a canyon (sites "canyon…"): its rubble is the rock of its walls (canyon_rock.gdshaderinc), in the tone of the
+## ground they are cut in.
 const CANYON_TINT_META := &"nova_canyon_tint"
+## A layer of a plateau's canals (sites "crack…"): its rocks fell from the walls, they wear the rock of that depth.
+const CANAL_TINT_META := &"nova_canal_tint"
 ## A massif layer's dressed model (sites "massif…"): made in the massif's rock colour (MASSIF_ROCK), each block then
 ## takes only part of the ground's hue, as the massif's rock does (dm_massif.gdshader), and a hue of its own.
 const MASSIF_TINT_META := &"nova_massif_tint"
@@ -69,10 +71,18 @@ const VIEW_PER_SIZE := 120.0
 ## Each block of each model is a node: at 100 m a flight over scatter on every biome made 2 200 nodes of 4
 ## objects each and lost images making them (2026-11-20); at 200 m, a quarter of the nodes.
 const BLOCK_M := 200.0
+## A layer seen from less than SHORT_VIEW_M is cut in blocks of SHORT_BLOCK_M: a block is drawn whole as soon as its middle
+## is near enough, and round a small carpet seen from 45 m blocks of 200 m drew five times the ground it needs (the
+## crystal fields' shards: 19 500 pieces drawn, 15 ms of graphics card, 2026-12-23).
+const SHORT_VIEW_M := 100.0
+const SHORT_BLOCK_M := 100.0
 const MAX_BLOCKS := 8
 ## The rocks' fade in (nova_rock.gdshader) measures distances in the planet's frame, positions split in whole
 ## cells of this size and a rest: both parts are exact in the shader's single floats.
 const FADE_CELL_M := 1024.0
+## The rocks laid late, where the camera sees the ground already, come up out of it in this long (ms) instead of being
+## there at once.
+const GROW_MS := 700.0
 ## The rocks' ground fringe (set_fringe): the band climbs this share of a rock's height above the ground, and
 ## never more than FRINGE_MAX_M metres — TerrainBlend's max_height_ratio and height, for placed objects.
 const FRINGE_RATIO := 0.3
@@ -109,6 +119,10 @@ const FOOTPRINT_RING_SAMPLES := [8, 4]
 ## share of its reach (the rolling of an open ground) plus FOOTPRINT_GAP_M, on top of the depth it is sunk by.
 const FOOTPRINT_GAP_SHARE := 0.035
 const FOOTPRINT_GAP_M := 1.0
+## Beside the cutting of a road or a railway, an object's footprint is looked at from this reach (m): the ground falls
+## away 2 to 10 m there, and half a boulder hung over the road. The gap allowed is at most this share of its reach.
+const CUT_FOOTPRINT_MIN_REACH_M := 2.0
+const CUT_FOOTPRINT_GAP_SHARE := 0.1
 
 
 ## How far a model of bounds [param aabb], scaled by [param scale] and sunk by [param sink] of its height
@@ -291,16 +305,9 @@ static func rock_tint(body: NovaBody, id: int, default_rock := "", with_own := t
 	return c
 
 
-## Dressed mesh [param m] of a canyon layer: its rock surfaces (nova_rock.gdshader) take the canyon walls' rubble
-## colour, at variant [param id]'s ground gain, and the block tint is left off (CANYON_TINT_META).
-static func _canyon_tint(m: Mesh, body: NovaBody, id: int) -> void:
-	var colour := tint_colour(CanyonLinesScript.stack_rubble_color(),
-			float(body.resolve(id, "ground/texture_gain")) * ROCK_ALBEDO_MULT)
-	for surface in m.get_surface_count():
-		var mat := m.surface_get_material(surface) as ShaderMaterial
-		if mat != null and mat.shader == ROCK_SHADER:
-			mat.set_shader_parameter("tint", colour)
-	m.set_meta(CANYON_TINT_META, true)
+## Whether variant [param id]'s ground is the corundum plateau's own rock (ground/corundum).
+static func wears_corundum(body: NovaBody, id: int, default_rock := "") -> bool:
+	return bool(body.resolve(id, "ground/corundum")) and RockCatalogue.colors_of(body.rock_of(id, default_rock)).size() >= 2
 
 
 static var _massif_rocks := {}
@@ -398,18 +405,65 @@ static func _texture_of(body: NovaBody, id: int, key: String) -> Texture2D:
 ## wear [method rock_material] — the ground's rock grain over the model's own textures, [param own_share]
 ## of its base colour kept — and whose bare surfaces wear [param ground] ([method ground_material]).
 ## [param sink]: the share of its height the model is sunk into the ground (lay_chunk), where its fringe starts.
+## [param raw]: its bare surfaces are broken rock (raw_material) on any ground, as on a corundum plateau.
 static func dressed(mesh: Mesh, body: NovaBody, id: int, ground: Material, own_share: float = 1.0,
-		default_rock := "", sink: float = 0.0) -> Mesh:
+		default_rock := "", sink: float = 0.0, raw := false) -> Mesh:
 	var copy: Mesh = mesh.duplicate()
+	raw = raw or wears_corundum(body, id, default_rock)
 	for surface in copy.get_surface_count():
 		var own := copy.surface_get_material(surface) as BaseMaterial3D
-		if own != null and own.albedo_texture != null:
+		if own != null and own.resource_name.ends_with(CRYSTAL_SUFFIX) and wears_corundum(body, id, default_rock):
+			copy.surface_set_material(surface, crystal_material(body, id, default_rock))
+		elif own != null and own.albedo_texture != null:
 			var m := rock_material(own, body, id, own_share, default_rock)
 			set_fringe(m, body, id, mesh.get_aabb(), sink, default_rock)
 			copy.surface_set_material(surface, m)
+		elif raw:
+			copy.surface_set_material(surface, raw_material(body, id, default_rock))
 		else:
 			copy.surface_set_material(surface, ground)
 	return copy
+
+
+## The end of the name of the material of a clear crystal: its model wears the plateau's rock (crystal_material).
+const CRYSTAL_SUFFIX := "_crystal"
+## How rough raw corundum is.
+const RAW_ROUGHNESS := 0.62
+const CRYSTAL_SHADER := preload("res://scenes/planet/nova/corundum_crystal.gdshader")
+
+
+## A clear crystal of variant [param id]'s corundum: its tints, as the ground wears them (NovaBody.corundum_look).
+static func crystal_material(body: NovaBody, id: int, default_rock := "") -> ShaderMaterial:
+	var pair := RockCatalogue.colors_of(body.rock_of(id, default_rock))
+	var core := RockCatalogue.core_colors_of(body.rock_of(id, default_rock))
+	var m := ShaderMaterial.new()
+	m.shader = CRYSTAL_SHADER
+	var tints := [pair[0], pair[1], core[1] if core.size() >= 2 else pair[1]]
+	for k in 3:
+		var c := (tints[k] as Color).srgb_to_linear()
+		m.set_shader_parameter(["c_light", "c_dark", "c_core"][k], Vector3(c.r, c.g, c.b) * [0.9, 0.85, 0.85][k])
+	return m
+
+
+## A broken piece of variant [param id]'s corundum, a model with no texture of its own: the ground's grain in the
+## tints the walls it fell from make of the ground's colour (_tint_block).
+static func raw_material(body: NovaBody, id: int, default_rock := "") -> ShaderMaterial:
+	var look := _ground_look(body, id, default_rock)
+	var m := ShaderMaterial.new()
+	m.shader = ROCK_SHADER
+	m.set_shader_parameter("own_share", 0.0)
+	m.set_shader_parameter("roughness_scale", RAW_ROUGHNESS)
+	m.set_shader_parameter("raw_corundum", true)
+	# The catalogue rock's, which _tint_block turns into the ground's: a ground's own colour is in what it is turned into.
+	m.set_shader_parameter("tint", tint_colour(rock_tint(body, id, default_rock, false), 1.0))
+	if look.albedo != null:
+		var mean := NovaBody.texture_mean(look.albedo, true)
+		m.set_shader_parameter("detail_mean", Vector3(mean.r, mean.g, mean.b).max(Vector3.ONE * 0.02))
+	m.set_shader_parameter("detail_tile_m", look.tile_m)
+	m.set_shader_parameter("detail_albedo", look.albedo)
+	m.set_shader_parameter("detail_normal", look.normal)
+	m.set_shader_parameter("detail_normal_strength", look.normal_strength)
+	return m
 
 
 ## The material of a textured rock on variant [param id]'s ground (nova_rock.gdshader): the textures of
@@ -555,8 +609,11 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 				candidates[1] = true
 	var out := {"variant_at": variant_at, "candidates": candidates}
 	# The ground under a wide object's footprint (footprint_fit): the body's relief at full detail, the same answer
-	# at every level of detail and on the server. One sampler per chunk laying (its tile frames are its own).
-	out["ground_at"] = data.relief_sampler()
+	# at every level of detail and on the server. One sampler per chunk laying (its tile frames are its own). The
+	# cuttings of the roads and railways are in it (GradeBed.CutGround, kept here: a Callable does not hold it).
+	var cut := GradeBed.CutGround.new(data, nside, ipix, data.relief_sampler())
+	out["cut"] = cut
+	out["ground_at"] = cut.height
 	out["ground_radius"] = data.radius
 	var clearance := NovaClearance.for_chunk(data, nside, ipix)
 	if clearance != null:
@@ -573,6 +630,9 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 	if not sites.is_empty():
 		out["sites"] = sites
 		out["radius"] = data.radius
+	var said: Variant = NovaLay.said_of(data, nova, en, candidates, nside >= en)
+	if said != null:
+		out["lay"] = said
 	return out
 
 
@@ -595,6 +655,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 			var meshes: Array = []
 			var heights := PackedFloat32Array()
 			var reaches := PackedFloat32Array()  # how far each model reaches from its middle, along the ground
+			var spans := PackedFloat32Array()  # how far from its cell's point: off-centre models, pieces moved up a slope
+			var up_slope := MASSIF_INTO_SLOPE if NovaSites.id_of(int(of.call("site"))).begins_with("massif") else 0.0
 			var solid_scales := PackedFloat32Array()  # from which scale each model collides (solid_scale)
 			var shadows := PackedByteArray()  # whether each model casts a shadow (SHADOW_MIN_PROUD_M)
 			var view := 0.0
@@ -609,13 +671,15 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				if m == null:
 					continue
 				if look != null:
-					m = dressed(m, body, id, look, float(of.call("own_texture")), default_rock, float(of.call("sink")))
+					var in_canyon := NovaSites.id_of(int(of.call("site"))).begins_with("canyon")
+					m = dressed(m, body, id, look, float(of.call("own_texture")), default_rock, float(of.call("sink")), in_canyon)
+					if in_canyon:
+						m.set_meta(CANYON_TINT_META, true)
 					m.set_meta(BASE_TINT_META, body.biome_tint(rock_tint(body, id, default_rock, false)))
-					# A canyon layer's rocks fell from its walls: they wear the walls' rubble colour.
-					if NovaSites.id_of(int(of.call("site"))).begins_with("canyon"):
-						_canyon_tint(m, body, id)
+					if NovaSites.id_of(int(of.call("site"))).begins_with("crack"):
+						m.set_meta(CANAL_TINT_META, true)
 					# A massif layer's rocks are the massif's: its rock colour, not the plain's.
-					elif NovaSites.id_of(int(of.call("site"))).begins_with("massif"):
+					if NovaSites.id_of(int(of.call("site"))).begins_with("massif"):
 						_massif_tint(m, body, id)
 						# An untextured piece (the massif's buttresses and pillars, made by Dying Mountain) wears the
 						# massif's own rock (dm_massif.gdshader), not the plain's ground.
@@ -625,6 +689,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				meshes.append(m)
 				heights.append(maxf(m.get_aabb().size.y, 0.01))
 				reaches.append(maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5)
+				spans.append(span_of(m.get_aabb()) + reaches[-1] * up_slope)
 				solid_scales.append(solid_scale(m.get_aabb(), float(of.call("sink"))))
 				shadows.append(int(proud_height(m.get_aabb(), float(of.call("scale_max")), float(of.call("sink")))
 						>= SHADOW_MIN_PROUD_M))
@@ -667,6 +732,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				"meshes": meshes,
 				"heights": heights,
 				"reaches": reaches,
+				"spans": spans,
 				"solid_scales": solid_scales,
 				"shadows": shadows,
 				# The landform zone the layer is kept to (NovaSites.SITES' index; 0 = everywhere).
@@ -685,6 +751,12 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 ## The one rule for laying a layer, culling its nodes and fading its rocks in.
 static func view_of(mesh: Mesh, limit: float) -> float:
 	return limit if limit > 0.0 else mesh.get_aabb().get_longest_axis_size() * VIEW_PER_SIZE
+
+
+## How far (m) a model of box [param box] reaches from its origin along the ground, turned any way: its farthest corner.
+## Half its longest side fell short by up to 1.41 (a whaleback fills its box), and a corner still lay on the road.
+static func span_of(box: AABB) -> float:
+	return Vector2(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.z), absf(box.end.z))).length()
 
 
 ## A Mesh from a .tres/.res/.mesh, or the merged meshes of a scene (.glb, .tscn). Null when unusable. In the
@@ -814,7 +886,7 @@ static func _same_format(a: Array, b: Array) -> bool:
 
 
 ## The ground of one chunk the layers are laid on (lay_chunk): what its mesh carries in the metas nova_res,
-## nova_grid and nova_vid, and where it stands.
+## nova_grid, nova_vid and nova_fine, and where it stands.
 class Ground extends RefCounted:
 	## The chunk's grid resolution: (res+1)² vertices.
 	var res: int
@@ -824,12 +896,61 @@ class Ground extends RefCounted:
 	var vid: PackedInt32Array
 	## The chunk's centre, planet-local.
 	var center: Vector3
+	## The cells drawn finer than the grid, a road's cutting or a building's pad (GradeRefine.build), a canyon's walls
+	## (CanyonBlocks.ground_of): [times halved per cell (0: not cut finer, GradeRefine.FINE_LEFT_OUT: cut finer, but the
+	## grid answers for it), where its points start, their heights over the body's radius (m), the quads' diagonals, that
+	## radius]. Empty: none.
+	var fine: Array
 
-	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3) -> void:
+	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3, p_fine: Array = []) -> void:
 		res = p_res
 		grid = p_grid
 		vid = p_vid
 		center = p_center
+		fine = p_fine
+
+	## The ground of cell ([param xi], [param yi]) at ([param tx], [param ty]) of it when it is cut finer: [distance to the
+	## body's centre (m), slope along the cell's x, along its y (m a cell), the lowest corner drawn there (m from the
+	## centre)]. Empty when it is not.
+	func fine_at(xi: int, yi: int, tx: float, ty: float) -> PackedFloat64Array:
+		if fine.is_empty():
+			return PackedFloat64Array()
+		var q := yi * res + xi
+		var level: int = (fine[0] as PackedByteArray)[q]
+		if level == 0 or level == GradeRefine.FINE_LEFT_OUT:
+			return PackedFloat64Array()
+		var m := 1 << level
+		var a := clampi(int(tx * m), 0, m - 1)
+		var b := clampi(int(ty * m), 0, m - 1)
+		var u := tx * m - a
+		var v := ty * m - b
+		var start: int = (fine[1] as PackedInt32Array)[q]
+		var heights: PackedFloat32Array = fine[2]
+		var h00 := heights[start + b * (m + 1) + a]
+		var h10 := heights[start + b * (m + 1) + a + 1]
+		var h01 := heights[start + (b + 1) * (m + 1) + a]
+		var h11 := heights[start + (b + 1) * (m + 1) + a + 1]
+		var du: float
+		var dv: float
+		var h: float
+		if (fine[3] as PackedByteArray)[start + b * m + a] == 1:
+			# Cut from the first corner to the last.
+			du = h11 - h01 if v >= u else h10 - h00
+			dv = h01 - h00 if v >= u else h11 - h10
+			h = h00 + u * du + v * dv
+		elif u + v <= 1.0:
+			du = h10 - h00
+			dv = h01 - h00
+			h = h00 + u * du + v * dv
+		else:
+			du = h11 - h01
+			dv = h11 - h10
+			h = h11 - (1.0 - u) * du - (1.0 - v) * dv
+		var low := minf(minf(h00, h10), minf(h01, h11))
+		if level == 1:
+			# A cell of the grid itself, its two triangles cut in four (CanyonBlocks.ground_of): its own corners.
+			low = minf(minf(heights[start], heights[start + 2]), minf(heights[start + 6], heights[start + 8]))
+		return PackedFloat64Array([float(fine[4]) + h, du * m, dv * m, float(fine[4]) + low])
 
 
 ## Lays every layer on one chunk. Pure, thread-safe: returns {[mesh, block of the chunk, the layer's view
@@ -865,7 +986,9 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 	# The ground round a wide object (zone_context's "ground_at"; absent in the tests' bare layings).
 	var ground_at: Callable = zones.get("ground_at", Callable())
 	var ground_radius := float(zones.get("ground_radius", 0.0))
+	var cut: GradeBed.CutGround = zones.get("cut")
 	var shore: RefCounted = zones.get("shore")
+	var fast := NovaLay.begin(zones, fxy, ground)
 	for layer in descs.size():
 		var d: Dictionary = descs[layer]
 		var mask: int = masks[layer] if layer < masks.size() else ALL_BLOCKS
@@ -879,6 +1002,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 		var y0: int = cells.y0
 		var blocks := layer_blocks(d, nside, ipix)
 		var slot := float(d.get("slot", 0))
+		var spans: PackedFloat32Array = d.get("spans", d.get("reaches", PackedFloat32Array()))
 		var solid_from: PackedFloat32Array = d.get("solid_scales", PackedFloat32Array())
 		var model_count := (d.get("meshes", []) as Array).size()
 		if solid_from.size() != model_count:
@@ -888,8 +1012,16 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			return {}
 		# The cells that hold an object at all (the layer's density, then its clumps: the open ground between
 		# two clumps is empty), in C# when it is there — the hash of every cell was most of the laying.
-		var cell_rows := _survivors(d.seed, d.density, face, x0, y0, r, int(d.clump_cells), float(d.clump_share),
-				blocks, mask)
+		# NovaLay lays an ordinary layer whole, and leaves here the cells it cannot answer for.
+		var cell_rows := PackedFloat64Array()
+		if fast != null:
+			var left: Variant = fast.layer(d, layer, cells, blocks, mask, solid_only, out)
+			if left == null:
+				continue
+			cell_rows = left
+		else:
+			cell_rows = _survivors(d.seed, d.density, face, x0, y0, r, int(d.clump_cells), float(d.clump_share),
+					blocks, mask)
 		var last_cy := -1
 		for at in range(0, cell_rows.size(), CELL_ROW):
 			var cx := int(cell_rows[at])
@@ -939,19 +1071,29 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 				continue
 			# Too steep: the grid's slope there, first — a few vector operations, where the clearance and the
 			# zone below are the dear part of an object (the same objects come out in any order of the tests).
-			var n := (grid[i10] - grid[i00] + grid[i11] - grid[i01]).cross(
-					grid[i01] - grid[i00] + grid[i11] - grid[i10]).normalized()
+			var ex := grid[i10] - grid[i00] + grid[i11] - grid[i01]
+			var ey := grid[i01] - grid[i00] + grid[i11] - grid[i10]
+			# A cell cut finer: the slope and the height of the triangle under the object.
+			var finer := ground.fine_at(xi, yi, tx, ty)
+			if not finer.is_empty():
+				ex += up * (2.0 * finer[1] - ex.dot(up))
+				ey += up * (2.0 * finer[2] - ey.dot(up))
+			var n := ex.cross(ey).normalized()
 			if n.dot(up) < 0.0:
 				n = -n
+			# In a plateau's canal the ground is its flat floor, right up to the wall, though the grid's cell there spans it.
+			var on_floor := NovaSites.id_of(int(d.get("site", 0))).begins_with("crack")
+			if on_floor:
+				n = up
 			if n.dot(up) < d.cos_slope:
 				continue
 			# Off a shore cliff's wall, sea side and fine edge (ShoreCliffNative.KeepOut).
 			if shore != null and bool(shore.KeepOut(up, float(d.reaches[mi]) * sc)):
 				continue
 			# A wide object: the ground under its whole footprint decides (asked last: a dozen samples).
-			var wide := ground_at.is_valid() and float(d.reaches[mi]) * sc >= FOOTPRINT_MIN_REACH_M
+			var wide := not on_floor and ground_at.is_valid() and float(d.reaches[mi]) * sc >= FOOTPRINT_MIN_REACH_M
 			# Nothing on a road, under a building or in a village, and fewer and fewer objects toward them.
-			if clearance != null and u_keep >= clearance.share_for(up, float(d.reaches[mi]) * sc, u_keep):
+			if clearance != null and u_keep >= clearance.share_for(up, spans[mi] * sc, u_keep):
 				continue
 			if bool(d.get("body_wide", false)):
 				pass  # A landform's layer of the body's own file: on every ground the landform crosses.
@@ -980,6 +1122,12 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var r11 := _radial(center, grid[i11])
 			var rad: float = r00 + tx * (r10 - r00) + ty * (r01 - r00) if tx + ty <= 1.0 \
 					else r11 + (1.0 - tx) * (r01 - r11) + (1.0 - ty) * (r10 - r11)
+			# On the grid's two triangles the rocks stood up to 3 m in the air at the foot of a road cutting's wall.
+			if not finer.is_empty():
+				rad = finer[0]
+			if on_floor:
+				rad = finer[3] if not finer.is_empty() \
+						else minf(minf(r00, r10), minf(r01, r11))
 			var site := int(d.get("site", 0))
 			var uphill := Vector3.ZERO  # on a massif's rock: the way up its slope (the piece's +X turns to it)
 			var on_rock := false  # on a massif's rock: a block of its own (MASSIF_AT_META)
@@ -1019,11 +1167,14 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					if uphill.length_squared() > 1e-10:
 						uphill = uphill.normalized()
 					on_rock = true
+			var reach := float(d.reaches[mi]) * sc
+			if not wide and not on_rock and not on_floor and cut != null and reach >= CUT_FOOTPRINT_MIN_REACH_M:
+				wide = cut.near(up, reach)
 			if wide:
 				var sunk := float(d.sink) * float(d.heights[mi]) * sc
-				var fit := footprint_fit(ground_at, up, ground_radius, float(d.reaches[mi]) * sc)
+				var fit := footprint_fit(ground_at, up, ground_radius, reach)
 				if fit.is_empty() or (fit.normal as Vector3).dot(up) < d.cos_slope or float(fit.gap) > sunk \
-						+ FOOTPRINT_GAP_SHARE * float(d.reaches[mi]) * sc + FOOTPRINT_GAP_M:
+						+ FOOTPRINT_GAP_SHARE * reach + minf(FOOTPRINT_GAP_M, CUT_FOOTPRINT_GAP_SHARE * reach):
 					continue
 				n = fit.normal
 				# On a hump the middle stands over the footprint's mean ground: the object goes down with it
@@ -1084,8 +1235,8 @@ static func footprint_fit(ground_at: Callable, up: Vector3, radius: float, reach
 		var count := int(FOOTPRINT_RING_SAMPLES[ring])
 		for k in count:
 			var turn := TAU * (float(k) + 0.5 * float(ring)) / float(count)
-			var x := rho * cos(turn)
-			var y := rho * sin(turn)
+			var x := rho * PortableMath.cosine(turn)
+			var y := rho * PortableMath.sine(turn)
 			var h := float(ground_at.call((up + (east * x + north * y) / radius).normalized()))
 			if is_nan(h):
 				return {}
@@ -1205,7 +1356,7 @@ static func _spilled(up: Vector3, u_spill_turn: float, u_spill_far: float, spill
 		return up
 	var t1 := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 	var turn := u_spill_turn * TAU
-	return (up + (t1 * cos(turn) + up.cross(t1) * sin(turn)) * (spill * sqrt(u_spill_far))).normalized()
+	return (up + (t1 * PortableMath.cosine(turn) + up.cross(t1) * PortableMath.sine(turn)) * (spill * sqrt(u_spill_far))).normalized()
 
 
 ## Distance from the planet centre of a chunk-local vertex, in doubles (a float32 sum would be 0.5 m off).
@@ -1276,22 +1427,24 @@ static func build_node(key: Array, rows: PackedFloat32Array, layers: int, center
 ## nova_ground_at colours the ground), over the colour their material was made for (its variant's catalogue
 ## rock). Made for the catalogue rock alone, the rocks stood beige on a dark green-grey corundum (2026-11-25).
 static func _tint_block(mmi: MultiMeshInstance3D, center: Vector3) -> void:
-	if mmi.multimesh != null and mmi.multimesh.mesh != null and mmi.multimesh.mesh.has_meta(CANYON_TINT_META):
-		return
 	var planet := Planet.of(mmi)
 	if planet == null or planet.planet_data == null or planet.planet_data.nova == null or center.is_zero_approx():
 		return
-	var vertex := planet.planet_data.ground_vertex_tint_at(center.normalized())
+	var here := center.normalized()
+	var vertex := planet.planet_data.canal_rock_tint_at(here) if mmi.multimesh.mesh.has_meta(CANAL_TINT_META) \
+			else planet.planet_data.ground_vertex_tint_at(here)
 	if vertex == Color(0, 0, 0, 0):  # nothing sampled there (GroundLook.NO_SAMPLE)
 		return
 	var base: Color = mmi.multimesh.mesh.get_meta(BASE_TINT_META)
-	var ratio := ground_ratio(planet.planet_data.nova.biome_tint(vertex), base)
+	if mmi.multimesh.mesh.has_meta(CANYON_TINT_META):
+		vertex = planet.planet_data.bare_rock_tone_at(here, vertex)
+	var tone := planet.planet_data.nova.biome_tint(vertex)
+	var ratio := ground_ratio(tone, base)
 	if mmi.multimesh.mesh.has_meta(MASSIF_TINT_META):
 		ratio = massif_ratio(ratio, center)
 		# The massif's own rock on its untextured pieces (dm_massif): the plain's colour and a hue of the block's own.
-		var g := planet.planet_data.nova.biome_tint(vertex)
 		var hue := massif_ratio(Vector3.ONE, center)
-		mmi.set_instance_shader_parameter("teinte_instance", Vector3(g.r * hue.x, g.g * hue.y, g.b * hue.z))
+		mmi.set_instance_shader_parameter("teinte_instance", Vector3(tone.r * hue.x, tone.g * hue.y, tone.b * hue.z))
 		if mmi.has_meta(MASSIF_AT_META):
 			_wear_massif_rock(mmi, planet.planet_data, center)
 	mmi.set_instance_shader_parameter("ground_ratio", ratio)
@@ -1316,12 +1469,14 @@ static func ground_ratio(here: Color, base: Color) -> Vector3:
 
 
 ## How many blocks a side layer [param d] cuts chunk ([param nside], [param ipix]) into (lay_chunk's keys and
-## masks): about half its view distance each, at least BLOCK_M, at most MAX_BLOCKS a side.
+## masks): about half its view distance each, at least BLOCK_M (SHORT_BLOCK_M for a layer seen from close only), at
+## most MAX_BLOCKS a side.
 static func layer_blocks(d: Dictionary, nside: int, ipix: int) -> int:
 	var cells := chunk_cells(nside, ipix, int(d.nside))
 	if cells.is_empty():
 		return 1
-	return clampi(ceili(int(cells.r) * float(d.cell_side_m) / maxf(float(d.view_m) * 0.5, BLOCK_M)), 1, MAX_BLOCKS)
+	var least := SHORT_BLOCK_M if float(d.view_m) < SHORT_VIEW_M else BLOCK_M
+	return clampi(ceili(int(cells.r) * float(d.cell_side_m) / maxf(float(d.view_m) * 0.5, least)), 1, MAX_BLOCKS)
 
 
 ## The box (chunk frame) of each of the [param blocks] × [param blocks] blocks of a chunk: its
@@ -1369,6 +1524,11 @@ static func blocks_within(boxes: Array[AABB], cam: Vector3, reach: float) -> int
 		if cam.distance_to(cam.clamp(box.position, box.end)) <= reach:
 			mask |= 1 << b
 	return mask
+
+
+## How much of itself a rock laid [param ms] ago in plain view shows.
+static func grown_at(ms: float) -> float:
+	return smoothstep(0.0, 1.0, clampf(ms / GROW_MS, 0.0, 1.0))
 
 
 ## The fade in of block node [param mmi] (build_node) for the view distance option's multiplier [param mult]:

@@ -20,6 +20,11 @@ public partial class NovaCellsNative : RefCounted
     private const long ClumpSalt = 0x5BD1E995L;
     private const double ClumpSoft = 0.07;
     private const double CmpEpsilon = 0.00001;
+    /// <summary>Each thread's own working array (CellsInBlocks), kept from one call to the next up to KeptDoubles: a new one of
+    /// up to 1.4 MB a call was 17 MB/s of large objects in flight, whose collections stop every thread of the game (Tarsis 4,
+    /// 2026-12-24).</summary>
+    [ThreadStatic] private static double[] _scratch;
+    private const int KeptDoubles = 1 << 18;
 
     /// <summary>
     /// The cells (cx, cy) of the r × r block at face position (x0, y0) that hold an object of the layer,
@@ -30,8 +35,7 @@ public partial class NovaCellsNative : RefCounted
     public double[] CellsInBlocks(long layerSeed, double density, long face, long x0, long y0, long r, long clumpCells,
         double clumpShare, long blocks, long mask)
     {
-        // A quarter of the cells to start with: a dense layer keeps about a third, a clumped one less.
-        var buffer = new double[Math.Max(Row * 64, (int)Math.Min(r * r * Row / 4, 1L << 24))];
+        var buffer = _scratch ??= new double[Row * 1024];
         int n = 0;
         for (long cy = 0; cy < r; cy++)
         {
@@ -66,8 +70,9 @@ public partial class NovaCellsNative : RefCounted
                 n += Row;
             }
         }
-        Array.Resize(ref buffer, n);
-        return buffer;
+        if (buffer.Length <= KeptDoubles)
+            _scratch = buffer;
+        return buffer.AsSpan(0, n).ToArray();
     }
 
     /// <summary>NovaScatter.mix32.</summary>

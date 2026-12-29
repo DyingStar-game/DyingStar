@@ -412,7 +412,7 @@ static func snap_flow_to_lakes(points: PackedVector2Array, volcanoes: Array,
 	var t := _tangent_to(best, points[k], radius)
 	var a := _shore_along(best, t) / radius
 	var c := best.c.normalized()
-	var out := PackedVector2Array([HEALPix.vec2lonlat(c * cos(a) + t * sin(a))])
+	var out := PackedVector2Array([HEALPix.vec2lonlat(c * PortableMath.cosine(a) + t * PortableMath.sine(a))])
 	out.append_array(points.slice(k))
 	return out
 

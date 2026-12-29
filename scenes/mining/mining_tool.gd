@@ -28,6 +28,10 @@ const REJECT_DURATION := 0.3
 ## A remote drilling stopped this close (s) to its end counts as completed: the onlooker's clock started a little
 ## after the driller's.
 const REMOTE_END_SLACK_S := 1.0
+## The rear grip of the tool, a node of its scene: another player's tool turns about it to point its bit at the rock.
+const REAR_GRIP := ^"GripRight"
+## Seconds another player takes to bring the tool from its rest to the rock, and back.
+const OTHERS_AIM_S := 0.3
 
 @export_group("Aim")
 ## Mouse-sensitivity factor while aiming (1.0 = normal).
@@ -65,6 +69,12 @@ const REMOTE_END_SLACK_S := 1.0
 @export_group("Equipment placement")
 ## Mount position on the body. This is the PIVOT the held item rotates around when aiming.
 @export var equipment_hand_offset: Vector3 = Vector3(0.4, 1.0, -0.4)
+## The same on the OTHER players, as we see them: nearer to the middle of the body, where both its hands reach the tool's grips
+## (BodyRigs). Our own stays at equipment_hand_offset, out of the first-person view's way.
+@export var equipment_hand_offset_others: Vector3 = Vector3(0.12, 1.0, -0.34)
+## How far (m) the tool goes back (x) and forward (y) in the hands of the OTHER players for its bit to be on the rock they drill:
+## past that it enters the rock, or stops short of it. More than the hands can follow and they let go of the tool.
+@export var equipment_reach_others: Vector2 = Vector2(0.12, 0.2)
 ## Held item offset inside the mount. Shift it so the item's grip sits on the pivot above.
 @export var equipment_item_offset: Vector3 = Vector3.ZERO
 ## Held item base rotation, to make the model point forward (-Z).
@@ -180,11 +190,17 @@ var _target_on_fault: bool = false     # whether that aim point is on a fault (c
 var _target_duration: float = PERFORATION_DURATION  # how long that target must be perforated
 var _target_request: Dictionary = {}   # a mine face's own action, sent instead of perforate_rock
 var _fracture_face: Node = null        # the mine face whose layer cracks while it is drilled (every instance)
+## Where the bit stands on that face's rock (the face's frame).
+var _bit_on_face := Vector3.ZERO
 var _reject_t: float = -1.0            # >=0 while playing the off-fault "rejected" jab
 var _perforator_base: Vector3 = Vector3.ZERO  # rest pos or reach target (the animation jabs on top of this)
 var _tip_gizmo: MeshInstance3D = null  # debug sphere on the bit tip (calibration)
 var _equipped: bool = false  # logical "tool equipped" state (visibility also depends on stow)
 var _stowed: bool = false    # true while the perforator is stowed (player carrying an ore)
+## Drawn on the belt though it is equipped, while an emote has the hands (CharacterAnimator); at work it is in them all the same.
+var put_away: bool = false
+var _others_aim: float = 0.0  # 0 at rest .. 1 on the rock, another player's tool (see _aim_in_hands)
+var _others_hit: Vector3 = Vector3.ZERO  # and the point it is on, in the body's frame
 var _perforate_player: AudioStreamPlayer3D = null  # held looping perforation sound (reused, not freed)
 var _perforate_sfx_on: bool = false  # last perforating state the loop was set to (edge detection)
 var _equip_prev: bool = false        # last _equipped seen, to detect the equip edge for the click
@@ -201,7 +217,8 @@ func setup(camera_pivot: Node3D, camera: Camera3D) -> void:
 	_equipment_mount = EquipmentMount.new()
 	_equipment_mount.name = "EquipmentMount"
 	add_child(_equipment_mount)
-	_equipment_mount.position = equipment_hand_offset  # the pivot the held item rotates around
+	# The pivot the held item rotates around.
+	_equipment_mount.position = equipment_hand_offset if _is_owner() else equipment_hand_offset_others
 	_equipment_mount.pitch_source = camera_pivot       # aim follows the camera pitch
 	# First item: the mining perforator (hidden until equipped with 1/&).
 	_perforator = PERFORATOR_SCENE.instantiate()
@@ -249,8 +266,8 @@ func _process(delta: float) -> void:
 		# Orient the tool toward the rock while perforating (both clicks) OR during the
 		# off-fault "rejected" jab, so the failed attempt looks the same (orient + plunge
 		# + snap back). During plain aiming it stays on the camera pitch.
-		if not _perforator_active():
-			# Stowed (carrying or not equipped): fixed lowered pose, no camera influence.
+		if not in_hand():
+			# Stowed (carrying, not equipped, or put away): fixed lowered pose, no camera influence.
 			_equipment_mount.aim_target = null
 			_equipment_mount.follow_pitch = false
 		elif orient_tool_at_rock and (is_perforating or _reject_t >= 0.0) and _camera != null:
@@ -273,10 +290,12 @@ func _process(delta: float) -> void:
 		# THIS tool's own offset, so it follows the body (walk/crouch/jump). (The owner doesn't see his own
 		# stowed tool; this is for remotes.) Falls back to the fixed mount pose if the puppet has no belt.
 		var belt: Node3D = _belt_mount()
-		if belt != null and not _perforator_active():
+		if belt != null and not in_hand():
 			_perforator.global_transform = belt.global_transform * _holster_transform()
 	# Perforation visual runs on EVERY instance, driven by is_perforating.
 	_update_perforation_visual(dt)
+	if not _is_owner():
+		_aim_in_hands(dt)
 	# Off-fault "rejected" jab (owner-local feedback): the bit lunges out then snaps back.
 	_update_reject_visual(dt)
 	# Audio from the replicated state (loop + equip click), on every instance so all players hear it.
@@ -302,7 +321,7 @@ func _holster_transform() -> Transform3D:
 ## Decide the perforator's rest target: stowed pose (carrying an ore) vs reach. The tool
 ## STAYS visible at the stow pose (just lowered), it is not hidden — for everyone (#124).
 func _update_stow_and_reach(delta: float) -> void:
-	var active := _perforator_active()
+	var active := in_hand()
 	if active:
 		_update_reach(delta)
 	else:
@@ -322,15 +341,51 @@ func _update_reach(delta: float) -> void:
 	# Reach ONLY while perforating (left-click), not during mere aiming — otherwise the
 	# tip slides on the surface as the crosshair moves. The player is frozen while
 	# perforating, so the tip stays put once engaged.
-	if reach_enabled and _equipment_mount != null and _perforator_active() \
+	if reach_enabled and _equipment_mount != null and _perforator_active() and _is_owner() \
 			and (is_perforating or _reject_t >= 0.0):
 		var hit: Vector3 = _aim_point()
+		if _fracture_face != null and is_instance_valid(_fracture_face):
+			hit = (_fracture_face as Node3D).to_global(_bit_on_face)
 		# Solve the perforator position so the tip (basis * bit_tip_offset) == hit.
 		target = _equipment_mount.to_local(hit) - (_perforator.basis * bit_tip_offset)
 		var off: Vector3 = target - _perforator_rest_pos
 		if off.length() > reach_max:
 			target = _perforator_rest_pos + off.normalized() * reach_max   # don't fly off the hand
 	_perforator_base = _perforator_base.lerp(target, clampf(reach_smooth * delta, 0.0, 1.0))
+
+## ANOTHER player's tool, as we see it: it stays in both its hands (BodyRigs) while it drills, turned to the rock, where ours slides
+## alone to the crosshair.
+func _aim_in_hands(delta: float) -> void:
+	var body := get_parent() as Node3D
+	var drills: bool = is_perforating and _perforator_active() and body != null
+	_others_aim = move_toward(_others_aim, 1.0 if drills else 0.0, delta / OTHERS_AIM_S)
+	if _others_aim <= 0.0 or not _perforator_active():
+		return
+	if drills:
+		_others_hit = body.to_local(_aim_point())
+	var grip := _perforator.get_node_or_null(REAR_GRIP) as Node3D
+	var trembles: Vector3 = _perforator.position - _perforator_base
+	var rest: Transform3D = _equipment_mount.transform * Transform3D(_perforator.basis, _perforator_rest_pos)
+	var on_rock: Transform3D = held_at_work(rest, _others_hit, grip.position if grip != null else Vector3.ZERO, bit_tip_offset,
+			equipment_reach_others)
+	_perforator.transform = _equipment_mount.transform.affine_inverse() \
+			* rest.interpolate_with(on_rock, smoothstep(0.0, 1.0, _others_aim))
+	_perforator.position += trembles
+
+
+## Where a tool at [param rest] goes for its bit, [param tip] on the tool, to be on [param hit]: turned about its rear
+## [param grip], then moved along, no further than [param reach] (m: x back, y forward). All in the body's frame but the two
+## points of the tool. Pure.
+static func held_at_work(rest: Transform3D, hit: Vector3, grip: Vector3, tip: Vector3, reach: Vector2) -> Transform3D:
+	var hand: Vector3 = rest * grip
+	var bit: Vector3 = rest * tip - hand
+	var to_hit: Vector3 = hit - hand
+	if bit.length() < 0.05 or to_hit.length() < 0.05 or bit.normalized().dot(to_hit.normalized()) < 0.0:
+		return rest  # behind the hand: nothing to point at
+	var turn := Basis(Quaternion(bit.normalized(), to_hit.normalized()))
+	var along: float = clampf(to_hit.length() - bit.length(), -reach.x, reach.y)
+	return Transform3D(turn * rest.basis, hand + turn * (rest.origin - hand) + to_hit.normalized() * along)
+
 
 ## Owner only (called by the player's _process): aim mode, perforation control,
 ## camera-pitch ("head") replication.
@@ -425,10 +480,10 @@ func set_stowed(value: bool) -> void:
 func _perforator_active() -> bool:
 	return _perforator != null and _equipped and not _stowed
 
-## Is the perforator out in the hand (equipped, not stowed for a load)? VR holds it in the hand then
-## (VrTool).
+## Is the perforator out in the hand (equipped, neither stowed for a load nor put away for an emote)? VR
+## holds it in the hand then (VrTool).
 func in_hand() -> bool:
-	return _perforator_active()
+	return _perforator_active() and (not put_away or is_perforating or _reject_t >= 0.0)
 
 
 ## The ray the tool aims rocks with: from the camera, or from the aiming hand in VR (VrPointer).
@@ -587,7 +642,7 @@ func _begin_fracture() -> void:
 	if not _is_owner():
 		_target_duration = face.perforation_duration()
 	_fracture_face = face
-	face.fracture_begin(_rock_ray.get_collision_point())
+	_bit_on_face = (face as Node3D).to_local(face.fracture_begin(_rock_ray.get_collision_point()))
 
 
 ## The drilling stopped: held to the end, the layer is about to fall; let go, its cracks close.
@@ -602,9 +657,12 @@ func _end_fracture() -> void:
 func _update_perforation_visual(delta: float) -> void:
 	if not is_perforating or _perforator == null:
 		return
+	var struck := _strikes()
 	_perforation_t += delta
 	if _fracture_face != null and is_instance_valid(_fracture_face):
 		_fracture_face.fracture_progress(_perforation_t / maxf(_target_duration, 0.001))
+		if _strikes() > struck:
+			_fracture_face.drill_strike()
 	var phase: float = absf(sin(_perforation_t * perforation_hammer_freq * TAU))
 	if animate_bit_only and _bit:
 		# The chisel/bit reciprocates along its local axis; the body only trembles.
@@ -614,6 +672,10 @@ func _update_perforation_visual(delta: float) -> void:
 		# Whole-tool jab along the aim (-Z) + tremble.
 		var shake := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * perforation_shake_amplitude
 		_perforator.position = _perforator_base - Vector3(0.0, 0.0, phase * perforation_hammer_amplitude) + shake
+
+## How many times the bit has struck the rock so far: each time it is fully out (the jab of _update_perforation_visual).
+func _strikes() -> int:
+	return int(_perforation_t * perforation_hammer_freq * 2.0 + 0.5)
 
 ## Owner-local feedback when perforating off a fault: one quick out-and-back jab, then
 ## the tool snaps back to rest. Nothing is sent to the server (no cut).

@@ -21,10 +21,12 @@ Writes:
                                 reference tangent; triangles over those render vertices
   sdf_origin, sdf_cell,         signed distance (m, > 0 outside) to the head, the neck and the shoulders on a
   sdf_size, sdf                 grid (x fastest), what growing strands stay out of
-  beard_vertex, beard_position, the face where a beard may grow (groom.beard_zones), like the scalp: compact
+  beard_vertex, beard_position, the face where a beard may grow (beard_zones.py), like the scalp: compact
   beard_normal, beard_zones,    vertices, positions, normals, per vertex how much each zone has it -- 4 per
-  beard_triangles, beard_shell_ vertex: moustache, chin, cheeks, neck (the jaw zone parted by where the skin
-  vertex/uv/index/tangent       faces down) -- triangles, and the same at render level for a shell
+  beard_triangles, beard_shell_ vertex: moustache, chin, cheeks, neck -- triangles, and the same at render level
+  vertex/uv/index/tangent       (split at UV seams)
+  beard_map                     the same zones every BEARD_MAP_SIDE'th of the face's UV square (rows of v, 4 bytes a
+                                texel), finer than the vertices: where the hairs are rooted, what the skin is shaded by
 """
 import os
 import sys
@@ -35,15 +37,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "human_bank"))
 from build_human_bank import tangents  # noqa: E402
-from groom import EAR_BOX, Head, beard_zones, unit  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "..", "skin_detail"))
+from beard_zones import zones_at  # noqa: E402
+from groom import EAR_BOX, Head, unit, zones_of  # noqa: E402
+from make_skin_detail import dilate, rasterise  # noqa: E402
 
 SDF_CELL = 0.008  # m
 SDF_BOX = ((-0.27, 1.18, -0.25), (0.27, 1.94, 0.23))  # head, neck and shoulders under long hair (m)
 SDF_CLAMP = 0.12
-CROWN = (0.012, 0.10, -0.055)
+CROWN = (0.012, 0.10, -0.055)  # the whorl, from the skull's centre (groom.Head.flow "crown")
 LOW_LINE_ROOM = 0.12  # sine of the elevation: the scalp reaches this far under the bank's line over the forehead
 LOW_LINE_AZIMUTH = 1.1  # rad from the front: the forehead's width, in front of the temples
-EAR_MARGIN = 0.012  # m: the scalp's edge this near the ears' box is theirs, not the hairline  # the whorl, from the skull's centre (groom.Head.flow "crown")
+EAR_MARGIN = 0.012  # m: the scalp's edge this near the ears' box is theirs, not the hairline
+BEARD_MAP_SIDE = 512  # texels of beard_map along the face's UV square (HairHead.BEARD_MAP_SIDE)
 
 
 def main():
@@ -130,22 +136,19 @@ def surface_part(head, keep):
 
 
 def beard_data(head):
-    zones = beard_zones(head)
-    jaw = zones["jaw"]
-    # Under the jaw: the neck. The front of the lower cheeks faces down a little too (normal y ~ -0.3): kept cheek.
-    under = smoothstep_np(-0.45, -0.75, head.normals[:, 1])
-    fields = np.stack([zones["moustache"], zones["chin"], jaw * (1.0 - under), jaw * under], 1)
+    fields = zones_of(head)
     vertex, tris, shell_vertex, uv, index, tangent = surface_part(head, fields.max(1) > 0.0)
+    skin = np.concatenate([head.verts[vertex], head.normals[vertex]], 1)[shell_vertex]
+    at, seen = rasterise(uv.astype(np.float64), index.reshape(-1, 3), skin, BEARD_MAP_SIDE)
+    texels = np.zeros((BEARD_MAP_SIDE, BEARD_MAP_SIDE, 4))
+    texels[seen] = zones_at(at[seen][:, :3].astype(np.float64), unit(at[seen][:, 3:].astype(np.float64)))
+    texels = dilate(texels, seen, 4)
     return {"beard_vertex": vertex.astype(np.int32), "beard_position": head.verts[vertex].astype(np.float32),
             "beard_normal": head.normals[vertex].astype(np.float32), "beard_zones": fields[vertex].astype(np.float32),
             "beard_triangles": tris.reshape(-1).astype(np.int32), "beard_shell_vertex": shell_vertex.astype(np.int32),
             "beard_shell_uv": uv.astype(np.float32), "beard_shell_index": index.astype(np.int32),
-            "beard_shell_tangent": tangent.astype(np.float32)}
-
-
-def smoothstep_np(a, b, x):
-    t = np.clip((x - a) / (b - a), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+            "beard_shell_tangent": tangent.astype(np.float32),
+            "beard_map": (np.clip(texels, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)}
 
 
 if __name__ == "__main__":

@@ -9,19 +9,12 @@ the face's dense shape; the creator's sliders are then fitted to that dense shap
 landmarks -- tells them apart.
 
     python3 regress.py train <human_bank.npz> <synthetic landmarks.npz> <model.npz>
-    python3 regress.py train-views <human_bank.npz> <model.npz> <front.npz> <turned.npz>...
     python3 regress.py apply <human_bank.npz> <model.npz> <landmarks.npz> <out.npz> [--report]
-
-train-views learns from the same faces seen from several sides (render_heads.tscn --random --seed=S --yaw=Y, the
-same S each time): one regression per set of views (the front, with one turned view a side at most), each view's
-landmarks aligned on that view's own mean -- what the game's FaceFit uses (pack_face_fit.tscn --model=). On FLAME
-faces: the front alone 1.80 mm, with a side at 40 degrees 1.25 mm, with both 1.09 mm (the mean face 2.97 mm).
 
 apply writes, per face: the predicted shape's components, the slider weights that best make it, and what
 the sliders could not make (the residual shape, per vertex) -- what the creator lacks.
 """
 import argparse
-import itertools
 import json
 import os
 import sys
@@ -36,7 +29,6 @@ CATALOGUE = "assets/_universe/characters/human/human_catalogue.json"
 FACE_VERTICES = 2500  # vertices of the face the shape is described by (evenly picked)
 COMPONENTS = 60
 HOLDOUT = 0.15
-MIN_FACES = 500  # a set of views MediaPipe found on fewer faces is not learnt (two profiles: 185 faces, no better)
 SEED = 1
 
 
@@ -142,92 +134,6 @@ def train(args):
                         x_mean=x_mean, x_std=x_std, mean_landmarks=mean_landmarks, test=test, deshrink=deshrink)
 
 
-def train_views(args):
-    """Joint regressions over views of the same faces (paired by file name), one per set of views holding the front,
-    each learnt on the faces MediaPipe found in all of its views (it misses many beyond 80 degrees)."""
-    bank = Bank(args.bank)
-    bank.path = args.bank
-    vertices = face_vertex_set(bank)
-    shapes_of = Shapes(bank, vertices)
-    views = []
-    for path in args.views:
-        z = np.load(path, allow_pickle=True)
-        views.append({os.path.basename(str(p)): (str(p), pts) for p, pts in zip(z["paths"], z["points"])})
-    heads = sorted(views[0])
-    truth = []
-    for h in heads:
-        info = json.load(open(os.path.splitext(views[0][h][0])[0] + ".json"))
-        truth.append(shapes_of.of(info["targets"], info["stature"]))
-    truth = np.array(truth)
-    mean_shape = truth.mean(0)
-    truth = np.array([procrustes(t, mean_shape) for t in truth])
-    mean_shape = truth.mean(0)
-    y = (truth - mean_shape).reshape(len(truth), -1)
-    _, s, vt = np.linalg.svd(y, full_matrices=False)
-    comps = vt[:COMPONENTS]
-    coeffs = y @ comps.T
-    feats, refs, turns, present = [], [], [], []
-    for v in views:
-        seen = np.array([h in v for h in heads])
-        points = np.array([v[h][1] for h in heads if h in v]).astype(np.float64)
-        x, ref = landmark_features(points)
-        full = np.full((len(heads), x.shape[1]), np.nan)
-        full[seen] = x
-        feats.append(full)
-        present.append(seen)
-        refs.append(ref)
-        # How the view's faces turn in the image (FaceFit.turn): the nose's tip (1) off the cheeks' middle, over
-        # their span, > 0 to the right; the front (the first) 0.
-        offset = np.median((points[:, 1, 0] - 0.5 * (points[:, 234, 0] + points[:, 454, 0]))
-                           / np.abs(points[:, 454, 0] - points[:, 234, 0]))
-        turns.append(float(offset) if turns else 0.0)
-    rng = np.random.default_rng(SEED)
-    order = rng.permutation(len(heads))
-    n_test = int(len(heads) * HOLDOUT)
-    test, rest = order[:n_test], order[n_test:]
-    check, fit_rows = rest[:n_test], rest[n_test:]  # the ridge's strength chosen on these, the test kept clean
-    out = {"vertices": vertices, "mean_shape": mean_shape, "components": comps, "mean_landmarks": np.array(refs),
-           "coeff_std": coeffs[fit_rows].std(0),
-           "view_turn": np.array(turns, dtype=np.float32), "test": test, "heads": np.array(heads)}
-    masks = []
-    for n in range(len(views)):
-        for subset in itertools.combinations(range(1, len(views)), n):
-            if len({np.sign(turns[i]) for i in subset}) < len(subset):
-                continue  # one photo a side
-            idx = (0,) + subset
-            mask = sum(1 << i for i in idx)
-            seen = np.all([present[i] for i in idx], 0)
-            if seen.sum() < MIN_FACES:
-                print(f"views {[os.path.basename(args.views[i]) for i in idx]}: only {seen.sum()} faces, left out")
-                continue
-            f_rows, c_rows, r_rows, t_rows = (r[seen[r]] for r in (fit_rows, check, rest, test))
-            x = np.concatenate([feats[i] for i in idx], 1)
-            x_mean, x_std = x[f_rows].mean(0), x[f_rows].std(0) + 1e-9
-            xs = (x - x_mean) / x_std
-            best = None
-            for alpha in (0.3, 1.0, 3.0, 10.0, 30.0, 100.0):
-                a = xs[f_rows]
-                beta = np.linalg.solve(a.T @ a + alpha * np.eye(a.shape[1]), a.T @ coeffs[f_rows])
-                err = np.median(shape_error(xs[c_rows] @ beta, coeffs[c_rows], comps))
-                if best is None or err < best[0]:
-                    best = (err, alpha)
-            a = xs[r_rows]
-            beta = np.linalg.solve(a.T @ a + best[1] * np.eye(a.shape[1]), a.T @ coeffs[r_rows])
-            err = np.median(shape_error(xs[t_rows] @ beta, coeffs[t_rows], comps))
-            if mask == 1:
-                out.update({"beta_1": beta, "x_mean_1": x_mean, "x_std_1": x_std})
-            front = np.median(shape_error(((feats[0][t_rows] - out["x_mean_1"]) / out["x_std_1"]) @ out["beta_1"],
-                                          coeffs[t_rows], comps))
-            print(f"views {[os.path.basename(args.views[i]) for i in idx]}: {len(r_rows)} faces, alpha {best[1]:.1f}, "
-                  f"held-out {err * 1000:.2f} mm median (on its {len(t_rows)} test faces; the front alone {front * 1000:.2f} mm)")
-            out.update({f"beta_{mask}": beta, f"x_mean_{mask}": x_mean, f"x_std_{mask}": x_std, f"error_{mask}": np.float32(err)})
-            masks.append(mask)
-    base = np.median(shape_error(np.zeros_like(coeffs[test]), coeffs[test], comps))
-    print(f"{len(heads)} faces, view turns {np.round(turns, 2)}; the mean face {base * 1000:.2f} mm")
-    out["masks"] = np.array(masks, dtype=np.int32)
-    np.savez_compressed(args.model, **out)
-
-
 def shape_error(pred, truth, comps):
     """Per face: rms over the face vertices of the shape difference (m)."""
     diff = (pred - truth) @ comps
@@ -292,10 +198,6 @@ def main():
     t.add_argument("bank")
     t.add_argument("landmarks")
     t.add_argument("model")
-    v = sub.add_parser("train-views")
-    v.add_argument("bank")
-    v.add_argument("model")
-    v.add_argument("views", nargs="+", help="landmarks of the same faces: the front first, then the turned ones")
     a = sub.add_parser("apply")
     a.add_argument("bank")
     a.add_argument("model")
@@ -308,7 +210,7 @@ def main():
                    help="fit the predicted shape with the creator's sliders, or FLAME's directions (+ gender, age)")
     a.add_argument("--prior", type=float, default=1.0, help="strength of FLAME's N(0, 1) law against the shape")
     args = ap.parse_args()
-    {"train": train, "train-views": train_views, "apply": apply}[args.cmd](args)
+    {"train": train, "apply": apply}[args.cmd](args)
 
 
 if __name__ == "__main__":

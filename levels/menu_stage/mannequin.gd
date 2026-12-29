@@ -8,6 +8,11 @@ extends Node3D
 ## An instance of mannequin.tscn, placed in menu_stage_world.tscn: move it, turn it (it faces its
 ## -Z, the arrow of the editor gizmo), pick its clip in the inspector.
 
+## Seconds between two measures of how far the camera is (HumanAppearance.near_eye).
+const NEAR_CHECK_S : float = 0.25
+## The camera this near (m), a seated figure's hands are laid on its thighs, which the clips have them inside of (BodyHands).
+const LAP_NEAR_M : float = 5.0
+const SEATED_CLIPS : String = "Sitting"
 ## The walk clip is tuned for 1 m/s (CharacterAnimator.WALK_REF_SPEED): feet do not slide at it.
 const WALK_SPEED : float = 1.0
 
@@ -29,6 +34,7 @@ const WALK_SPEED : float = 1.0
 var _anim : AnimationPlayer
 var _playing : StringName
 var _angle : float = 0.0
+var _hands : BodyHands = null
 
 @onready var _puppet : Node3D = $Puppet
 
@@ -37,11 +43,13 @@ func _ready() -> void:
 	# Off until the clip is known to play: Godot turns _process on for any script that has one, and
 	# a figure left standing (unknown clip, no walk) would divide by its zero walk radius there.
 	set_process(false)
+	_anim = _puppet.get_node("AnimationPlayer")
 	var looks := _puppet.get_node_or_null(^"HumanAppearance") as HumanAppearance
 	if looks != null:
 		looks.face_life = face_life
+		if walk_radius <= 0.0 and String(clip).begins_with(SEATED_CLIPS):
+			looks.appearance_applied.connect(_measure_hands)
 		looks.set_appearance(appearance())
-	_anim = _puppet.get_node("AnimationPlayer")
 	_playing = &"Walk" if walk_radius > 0.0 else clip
 	if not _anim.has_animation(_playing):
 		push_warning("Mannequin %s: no clip '%s'" % [name, _playing])
@@ -58,9 +66,24 @@ func _ready() -> void:
 	var on_screen := VisibleOnScreenNotifier3D.new()
 	on_screen.aabb = AABB(Vector3(-1.0 - walk_radius, 0.0, -1.0 - walk_radius),
 		Vector3(2.0 + 2.0 * walk_radius, 2.0, 2.0 + 2.0 * walk_radius))
-	on_screen.screen_exited.connect(_anim.pause)
-	on_screen.screen_entered.connect(func() -> void: _anim.play(_playing))
+	on_screen.screen_exited.connect(func() -> void:
+		_anim.pause()
+		if _hands != null:
+			_hands.pause())
+	on_screen.screen_entered.connect(func() -> void:
+		_lay_hands()
+		_anim.play(_playing))
 	add_child(on_screen)
+	if looks != null:
+		var near := Timer.new()
+		near.wait_time = NEAR_CHECK_S
+		near.autostart = true
+		near.timeout.connect(func() -> void:
+			var camera := get_viewport().get_camera_3d()
+			if camera != null and on_screen.is_on_screen():
+				looks.near_eye(camera.global_position)
+			_lay_hands())
+		add_child(near)
 
 
 ## Who the figure is: its chosen look, or the random one drawn from its seed.
@@ -69,6 +92,28 @@ func appearance() -> CharacterAppearance:
 	if look != "" and chosen == null:
 		push_warning("Mannequin %s: its look is not one, a random one instead" % name)
 	return chosen if chosen != null else CharacterAppearance.from_uuid(look_seed if look_seed != "" else String(name))
+
+
+## The body a seated figure has now: its hands go on those thighs.
+func _measure_hands() -> void:
+	var found : Array[Node] = _puppet.find_children("*", "Skeleton3D", true, false)
+	if found.is_empty():
+		return
+	if _hands != null:
+		_hands.remeasure(found[0] as Skeleton3D)
+		return
+	_hands = BodyHands.attach(found[0] as Skeleton3D)
+	if _hands != null:
+		_hands.pause()  # nobody has seen them yet: on its thighs from the first
+		_lay_hands()
+		_anim.mixer_applied.connect(func() -> void: _hands.drive(get_process_delta_time()))
+
+
+## A seated figure's hands lie on its thighs once the camera is near enough to tell. They are moved as its clip plays: on screen.
+func _lay_hands() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if _hands != null:
+		_hands.on_lap = camera != null and camera.global_position.distance_to(global_position) < LAP_NEAR_M
 
 
 func _process(delta: float) -> void:

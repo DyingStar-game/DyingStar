@@ -1,6 +1,6 @@
-// Human skin seen from afar (CharacterMaterials picks it past NEAR_DISTANCE): the engine's own lighting,
-// no micro relief. human_skin.gdshader is the close-up one; both read the same maps and the same
-// per-avatar values, so swapping them does not change a person's look.
+// Human skin seen from afar (CharacterMaterials picks it past NEAR_DISTANCE): one normal, no micro relief.
+// human_skin.gdshader is the close-up one; both read the same maps and the same per-avatar values, and take the
+// lights alike (human_skin_light.gdshaderinc), so swapping them does not change a person's look.
 //
 // One set of maps per body zone (face, torso, arms, legs), shared by every avatar; what differs from one
 // person to the next is three numbers.
@@ -44,7 +44,7 @@ uniform float transmittance_depth = 0.08;
 uniform float transmittance_boost : hint_range(0.0, 1.0) = 0.15;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
-// x = skin tone (0 lightest .. 1 darkest), y = warmth (0.5 neutral), z = age wrinkles (0 none .. 1 full),
+// x = skin tone (0 lightest .. 1 darkest), y = nothing yet, z = age wrinkles (0 none .. 1 full),
 // w = how much of a man the body is (0 a woman .. 1 a man).
 // instance_index is explicit (Godot allows 0..15): the instance uniform buffer is shared by every
 // material of an instance, and indexless uniforms collide (see terrain_blend.gdshader, which holds
@@ -52,6 +52,8 @@ uniform float transmittance_boost : hint_range(0.0, 1.0) = 0.15;
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
 #include "human_skin_detail.gdshaderinc"
+#include "human_lamp.gdshaderinc"
+#include "human_skin_light.gdshaderinc"
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
 const float TONE_CURVE = 0.6;
@@ -60,9 +62,12 @@ void fragment() {
 	vec3 light = texture(albedo_light, UV).rgb;
 	vec3 dark = texture(albedo_dark, UV).rgb;
 	vec3 albedo = mix(light, dark, pow(skin_look.x, TONE_CURVE));
-	float warmth = skin_look.y - 0.5;
 	float lips;
-	ALBEDO = skin_details_colour(albedo * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV, skin_look.x, false, lips);
+	float bearded;
+	float lined;
+	vec2 lids;
+	float painted;
+	ALBEDO = SHADE_TINT * skin_details_colour(albedo * skin_hue, UV, skin_look.x, false, lips, bearded, lined, lids, painted);
 	// The two reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;
@@ -70,10 +75,18 @@ void fragment() {
 	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = normal_strength;
 	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale + roughness_floor, 0.05, 1.0);
-	SPECULAR = specular_level;
+	SPECULAR = specular_level * (1.0 - bearded);
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
 	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, skin_look.x);
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;
 	SSS_TRANSMITTANCE_DEPTH = transmittance_depth;
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
+}
+
+void light() {
+	vec3 light_colour = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
+	DIFFUSE_LIGHT += skin_lit(skin_scattered(vec3(dot(NORMAL, LIGHT)), skin_look.x, 1.0) * light_colour);
+	// (Rougher towards the silhouette, as close up: a wet white line ran along a cheek lit from behind.)
+	float edge = 1.0 - max(dot(NORMAL, VIEW), 0.0);
+	SPECULAR_LIGHT += skin_shine(NORMAL, VIEW, LIGHT, min(ROUGHNESS * ROUGHNESS + 0.5 * edge * edge, 1.0), specular_level) * light_colour;
 }

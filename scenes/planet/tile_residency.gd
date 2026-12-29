@@ -199,7 +199,7 @@ const PUBLISHED_NONE := -2     # rien de publié jusqu'à nside_min : sans espoi
 ## une carte de présence absente est mise en file par presence_of() et rend
 ## PUBLISHED_UNKNOWN. Avec [param queue] vrai, la tuile publiée absente est demandée.
 static func finest_published_ancestor_state(data: PlanetData, ipix: int, nside: int,
-		queue: bool = false) -> int:
+		queue: bool = false, on_hand: bool = false) -> int:
 	var ns := nside
 	var ip := ipix
 	while ns >= data.export_nside_min:
@@ -207,7 +207,7 @@ static func finest_published_ancestor_state(data: PlanetData, ipix: int, nside: 
 		if state == RemoteTileSource.PRESENCE_UNKNOWN:
 			return PUBLISHED_UNKNOWN
 		if state == RemoteTileSource.PRESENCE_YES:
-			if not data.load_chunk_floats(ip, ns).is_empty():
+			if _held(data, ip, ns, on_hand):
 				return PUBLISHED_PRESENT
 			if queue:
 				data.remote_source.queue(ns, ip)
@@ -215,6 +215,11 @@ static func finest_published_ancestor_state(data: PlanetData, ipix: int, nside: 
 		ns >>= 1
 		ip >>= 2
 	return PUBLISHED_NONE
+
+
+## Can this tile be read: loaded here and now, or only [param on_hand] (PlanetData.tile_on_hand)?
+static func _held(data: PlanetData, ipix: int, nside: int, on_hand: bool) -> bool:
+	return data.tile_on_hand(ipix, nside) if on_hand else not data.load_chunk_floats(ipix, nside).is_empty()
 
 
 ## Met en file ce qui manque pour construire ce chunk, et rend true si tout est déjà là.
@@ -227,8 +232,11 @@ static func finest_published_ancestor_state(data: PlanetData, ipix: int, nside: 
 ## resident too. Without it the border fell back to whatever ancestor was on
 ## disk (the coarse floor levels), hundreds of metres off on a cliff: a wall
 ## along the chunk edge, 400-1300 m tall, seen from 7-27 km (2026-09-14).
+## [param on_hand] — a tile in the disk cache is enough, it is not read here: for a caller whose build
+## runs on a worker, which reads it there. Read here, the tiles of the chunks waiting for a build took the
+## main thread up to 230 ms a second on a flight over new ground (2026-12-22).
 static func request_chunk_tiles(data: PlanetData, hp_nside: int, hp_ipix: int,
-		with_parent: bool = false) -> bool:
+		with_parent: bool = false, on_hand: bool = false) -> bool:
 	# The modifier tiles first, and all of them: each one is queued as it is looked at. Not even
 	# listed with a local pack, which has them all: this runs per waiting chunk and per frame.
 	var mods_ready := data.remote_modifiers == null \
@@ -242,7 +250,7 @@ static func request_chunk_tiles(data: PlanetData, hp_nside: int, hp_ipix: int,
 	if with_parent and hp_nside >= 2:
 		tiles.append_array(stitch_parent_tile_set(data, hp_nside, hp_ipix))
 	for t in tiles:
-		if not data.load_chunk_floats(t.x, t.y).is_empty():
+		if _held(data, t.x, t.y, on_hand):
 			continue
 		# Demander la plus fine tuile réellement publiée : sur un pack creux la tuile
 		# exacte peut ne pas exister, et c'est son ancêtre qu'il faut rapatrier.
@@ -252,7 +260,7 @@ static func request_chunk_tiles(data: PlanetData, hp_nside: int, hp_ipix: int,
 		# Appelé pour chaque chunk en attente à chaque frame, cela a fait tomber le jeu
 		# à 0,2 FPS. Ici, une carte inconnue met le chunk en attente d'une frame de plus
 		# — le fil de téléchargement la rapatrie pendant ce temps.
-		var state := finest_published_ancestor_state(data, t.x, t.y, true)
+		var state := finest_published_ancestor_state(data, t.x, t.y, true, on_hand)
 		if state == PUBLISHED_PRESENT:
 			climbed.append(t)
 			continue
@@ -342,7 +350,7 @@ static func prefetch_chunks(data: PlanetData, keys: Array) -> int:
 				continue
 			# Même remontée que le garde : sur un pack creux la tuile exacte peut ne pas
 			# exister, et c'est son ancêtre qu'il faut rapatrier. presence_of() ne bloque
-			# jamais — ce code tourne sur le thread principal.
+			# jamais.
 			var ns: int = t.y
 			var ip: int = t.x
 			while ns >= data.export_nside_min:
@@ -355,6 +363,28 @@ static func prefetch_chunks(data: PlanetData, keys: Array) -> int:
 				ns >>= 1
 				ip >>= 2
 	return n
+
+
+## How long (ms) the tiles asked for a chunk are given before prefetch_chunks looks at that chunk again.
+const PREFETCH_AGAIN_MS := 1000
+
+
+## The chunks among [param keys] whose tiles prefetch_chunks has to ask for now: those never asked for, or not since
+## PREFETCH_AGAIN_MS. [param asked] remembers when (chunk → ms) and forgets the others. A residency sweep comes eight times
+## a second with the same chunks as long as their ground is loading, and looking at every tile of a zone again held the
+## server 13 to 35 ms each time (Tarsis 4, 2026-12-24).
+static func prefetch_due(asked: Dictionary, keys: Array, now_ms: int) -> Array:
+	var due: Array = []
+	var still := {}
+	for key: Vector2i in keys:
+		var since: int = asked.get(key, -PREFETCH_AGAIN_MS)
+		if now_ms - since >= PREFETCH_AGAIN_MS:
+			due.append(key)
+			since = now_ms
+		still[key] = since
+	asked.clear()
+	asked.merge(still)
+	return due
 
 
 ## Multiplicateur appliqué au déplacement récent pour viser en avant du joueur. 8 fois la

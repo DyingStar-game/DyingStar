@@ -127,6 +127,8 @@ const RUNTIME_SURFACES: Array[String] = [
 	"res://scenes/ui/star_map/star_map.gd",
 	# The arrival on a planet: its ground, the massifs' rock, the dust, the shuttle's fire.
 	"res://scenes/globals/arrival_surfaces.gd",
+	# The chips, dust and sparks of broken rock (RockSpray), made at a drill's first strike.
+	"res://scenes/common/rock_spray/rock_spray.gd",
 ]
 ## Shaders compiled on the main thread when a material first uses them, on no mesh the warm-up draws: the
 ## sky and the aerial perspective, with their tables. The first player in the world paid them as it appeared,
@@ -161,6 +163,8 @@ const CATALOGUES: Array[String] = [
 ]
 ## The puppet a baked person is put out on (hidden), in its close-up materials then its far ones.
 const PERSON_SCENE := "res://scenes/_universe/characters/humanoids/human_puppet.tscn"
+## The last _person_step.
+const PERSON_DONE: int = 7
 ## The first subsurface scattering DRAWN in a session (any viewport) turns on the engine's "advanced" shader
 ## group, and every shader then in memory compiles that group again (ShaderRD.enable_group): 4-6 s in one
 ## frame once the scenes below are loaded, even with warm caches. SSS_PRIMER is drawn before they are, when
@@ -203,8 +207,8 @@ var _picture: PrimerScript = null
 var _done: bool = false
 var _person: Node = null
 var _person_look: CharacterAppearance = null
-## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 far materials to put out,
-## 5 to free, 6 done
+## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 hair and beards hair by hair, 5 far
+## materials to put out, 6 to free, PERSON_DONE
 var _person_step: int = 0
 ## Frames run since the warm-up began, and the one in which something was last put out (-1: none waiting).
 var _frames: int = 0
@@ -222,9 +226,23 @@ var _said_waiting: bool = false
 static func person_shaders() -> Array[Shader]:
 	return [
 		CharacterMaterials.SKIN_SHADER, CharacterMaterials.SKIN_FAR_SHADER, CharacterMaterials.EYE_SHADER, CharacterMaterials.DYED_SHADER,
-		CharacterMaterials.EYE_WET_SHADER, CharacterMaterials.IRIS_SHADER, CharacterMaterials.HAIR_SHADER,
-		CharacterMaterials.HAIR_STRANDS_SHADER, CharacterMaterials.HAIR_SHELL_SHADER, CharacterMaterials.HAIR_SCALP_SHADER,
+		CharacterMaterials.EYE_WET_SHADER, CharacterMaterials.IRIS_SHADER, CharacterMaterials.MOUTH_SHADER,
+		CharacterMaterials.HAIR_SHADER,
+		CharacterMaterials.HAIR_STRANDS_SHADER, CharacterMaterials.HAIR_SCALP_SHADER,
+		HairPortrait.SHADER, HairPortrait.BEARD_SHADER,
 	]
+
+
+## The hair and the beards of the nearest people, drawn hair by hair (HairPortrait): their shaders on a few hairs of a mesh
+## like theirs, whose format the pipelines depend on -- a head of them takes seconds to build. [[mesh, material]].
+static func portrait_surfaces() -> Array:
+	if not HairPortrait.wanted():
+		return []
+	return [HairPortrait.SHADER, HairPortrait.BEARD_SHADER].map(func(shader: Shader) -> Array:
+			var material := ShaderMaterial.new()
+			material.shader = shader
+			# (Some hairs in every layer, at every level of detail.)
+			return [HairPortrait.mesh_of(1, HairPortrait.HAIRS_STEP), material])
 
 
 ## Start the warm-up once per session, where something is drawn; [param trace]: with the start's trace in the log
@@ -444,7 +462,7 @@ func _process(_delta: float) -> void:
 		_requested = true
 		_request_loads()
 		return
-	if _loading.is_empty() and _person_step < 6:
+	if _loading.is_empty() and _person_step < PERSON_DONE:
 		BootTrace.step("warmup: person, step %d" % _person_step, true)
 		_step_person()
 		return
@@ -601,7 +619,7 @@ func _step_person() -> void:
 			if _person.get_node_or_null(^"HumanAppearance") == null or skeletons.is_empty():
 				_person.free()
 				_person = null
-				_person_step = 6
+				_person_step = PERSON_DONE
 				return
 			HumanMeshCache.set_template(skeletons[0] as Skeleton3D)  # as its HumanAppearance does in the tree
 			# The materials its CharacterAnimator gives the imported body (CharacterMaterials.apply), made
@@ -642,13 +660,17 @@ func _step_person() -> void:
 			_put_out_at = _frames
 			_person_step = 4
 		4:
-			(_person.get_node(^"HumanAppearance") as HumanAppearance).set_detail(false)
+			_batch.append_array(portrait_surfaces().map(func(surface: Array) -> Node: return _instance(surface[0], surface[1])))
 			_put_out_at = _frames
 			_person_step = 5
+		5:
+			(_person.get_node(^"HumanAppearance") as HumanAppearance).set_detail(false)
+			_put_out_at = _frames
+			_person_step = 6
 		_:
 			_person.queue_free()
 			_person = null
-			_person_step = 6
+			_person_step = PERSON_DONE
 
 
 ## How far it is (0..1): the scenes loaded for one half, the meshes drawn for the other. Pure.

@@ -10,7 +10,8 @@ uniform sampler2D albedo_light : source_color, filter_linear_mipmap_anisotropic,
 uniform sampler2D albedo_dark : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D roughness_texture : hint_roughness_r, filter_linear_mipmap, repeat_disable;
-uniform float warmth = 0.5;
+// What the painted skins are multiplied by for this person's (CharacterAppearance.skin_hue), as light.
+uniform vec3 skin_hue = vec3(1.0);
 
 varying flat int colours;
 varying vec4 cover;
@@ -26,8 +27,7 @@ void vertex() {
 
 void fragment() {
 	vec3 skin = mix(texture(albedo_light, UV).rgb, texture(albedo_dark, UV).rgb, pow(tones[colours >> 8], 0.6));
-	float w = warmth - 0.5;
-	ALBEDO = mix(skin * vec3(1.0 + w * 0.1, 1.0 + w * 0.02, 1.0 - w * 0.3), cover.rgb, cover.a);
+	ALBEDO = mix(skin * skin_hue, cover.rgb, cover.a);
 	NORMAL_MAP = texture(normal_texture, UV).rgb;
 	ROUGHNESS = clamp(texture(roughness_texture, UV).r + 0.22, 0.05, 1.0);
 	SPECULAR = 0.35;

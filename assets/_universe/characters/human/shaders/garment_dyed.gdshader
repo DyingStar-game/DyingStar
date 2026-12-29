@@ -8,7 +8,8 @@ uniform sampler2D ao_texture : hint_default_white, filter_linear_mipmap, repeat_
 uniform float roughness = 0.88;
 // Under 0: the dye is the person's (garment_dye), so that changing it changes no material (GarmentTint.WORN_BY_EACH).
 uniform vec3 dye = vec3(0.6, 1.0, 1.0);
-instance uniform vec3 garment_dye : instance_index(5) = vec3(0.6, 1.0, 1.0);
+// (The slot of the eyes' colour: all 16 are taken, and no mesh has both eyes and garments.)
+instance uniform vec3 garment_dye : instance_index(10) = vec3(0.6, 1.0, 1.0);
 
 #include "garment_dye.gdshaderinc"
 

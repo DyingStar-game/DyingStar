@@ -16,7 +16,7 @@ extends RefCounted
 
 ## The steps, oldest first.
 static func steps() -> Array[Callable]:
-	return [outfit_to_garments]
+	return [outfit_to_garments, hue_in_two]
 
 
 ## 1 -> 2: the character wears garments (GDD equipment), no longer one outfit. An outfit was a MakeHuman suit and
@@ -31,6 +31,20 @@ static func outfit_to_garments(doc: Dictionary) -> Dictionary:
 			for id: Variant in entry.get("garments", []):
 				garments.append({"id": String(id), "tint": 0})
 	out["garments"] = garments
+	return out
+
+
+## 2 -> 3: a skin has two hues, "warmth" and "rose"; the one it had went less far.
+static func hue_in_two(doc: Dictionary) -> Dictionary:
+	var out: Dictionary = doc.duplicate(true)
+	var skin: Variant = out.get("skin", {})
+	if skin is Dictionary and not (skin as Dictionary).has("rose"):
+		var was: Variant = skin.get("warmth", 0.5)
+		var look := CharacterAppearance.new()
+		look.wear_warmth_before(float(was) if was is int or was is float else 0.5)
+		skin["warmth"] = look.skin_warmth
+		skin["rose"] = look.skin_rose
+		out["skin"] = skin
 	return out
 
 

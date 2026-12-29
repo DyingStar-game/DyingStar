@@ -82,6 +82,8 @@ class Zone:
 	## ground under it stays the base, and the massif is the fine mesh the client draws and the server collides with.
 	## The record's outline still tells where it stands (envelope: its mask).
 	var dm: RefCounted = null
+	## Its highest summits (m), as its shape was configured.
+	var dm_height_m := 0.0
 	## Names the massif's fine mesh field: one field a massif, whatever the tiles its record is cut into.
 	var dm_key := ""
 	## A plain inside a Dying Mountain massif (record `relief` = RELIEF_DM_HOLE): the key of the massif it opens,
@@ -152,6 +154,7 @@ static func prepare_zone(z: Dictionary, m_per_deg: float = 0.0) -> Zone:
 		massif.Configure(HEALPix.lonlat2vec(centre.x, centre.y), (m_per_deg * 180.0 / PI if m_per_deg > 0.0 else DM_RADIUS_DEFAULT_M), height,
 				maxf(out.prm.wavelength_m, 200.0), out.prm.seed)
 		out.dm = massif
+		out.dm_height_m = height
 		out.dm_key = "%s_%d_%.5f_%.5f" % [out.name, out.prm.seed, centre.x, centre.y]
 		# The whole height goes to the fine mesh: the terrain layer of this massif adds nothing, nor does it tint the
 		# ground (its ore colour would draw a grey band on the plain along its foot).
@@ -210,7 +213,7 @@ static func prepare_ridge(z: Dictionary, m_per_deg: float) -> Ridge:
 		out.cum[i] = acc
 	out.length_m = acc
 	if cl.size() >= 2:
-		var lat_c := cos(deg_to_rad(clampf(cl[0].y, -89.5, 89.5)))
+		var lat_c := PortableMath.cosine(deg_to_rad(clampf(cl[0].y, -89.5, 89.5)))
 		out.bbox = _bounds(cl, out.reach_m() / m_per_deg / maxf(lat_c, 0.05))
 	if native_available():
 		var nr: RefCounted = _ridge_script.new()
@@ -559,7 +562,7 @@ static func envelope(ll: Vector2, zone: Zone, m_per_deg: float, feather_m: float
 	var poly := zone.polygon
 	if not _point_in_polygon(ll, poly):
 		return 0.0
-	var lat_scale := cos(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
 	if lat_scale < 1e-6:
 		lat_scale = 1e-6
 	var feather := feather_m if feather_m > 0.0 else zone.prm.feather_m
@@ -595,7 +598,7 @@ static func _ridge_profile(ll: Vector2, dir: Vector3, radius: float, rd: Ridge) 
 	if rd.centerline.size() < 2 or not rd.bbox.has_point(ll):
 		return Vector3.ZERO
 	var m_per_deg := radius * PI / 180.0
-	var lat_scale := cos(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
 	if lat_scale < 1e-6:
 		lat_scale = 1e-6
 	var cl := rd.centerline
@@ -665,7 +668,7 @@ static func _bounds(pts: PackedVector2Array, pad_deg: float) -> Rect2:
 
 
 static func _seg_len_m(a: Vector2, b: Vector2, m_per_deg: float) -> float:
-	var lat_scale := cos(deg_to_rad(clampf((a.y + b.y) * 0.5, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf((a.y + b.y) * 0.5, -89.5, 89.5)))
 	var dx := (b.x - a.x) * lat_scale
 	var dy := b.y - a.y
 	return sqrt(dx * dx + dy * dy) * m_per_deg

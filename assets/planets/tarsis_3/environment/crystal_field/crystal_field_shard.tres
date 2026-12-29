@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/crystal_field.gdshader" id="1"]
+
+[resource]
+resource_name = "crystal_field_shard"
+shader = ExtResource("1")
+shader_parameter/deep = false
+shader_parameter/patch_share = 0.24
+shader_parameter/patch_m = 26
+shader_parameter/patch_soft = 0.3
