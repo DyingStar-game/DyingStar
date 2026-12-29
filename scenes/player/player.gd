@@ -1334,11 +1334,14 @@ func server_toggle_lying(bed: Node3D) -> void:
 const OVER_AT_SPAWN := { "conversation": null, "shout": null, "lent": null }
 
 ## Server: tell Horizon and every client the posture this server holds for the body (see
-## PlayerServer.spawn_state). Called once the player is registered and its updates are wired.
-func server_publish_spawn_state() -> void:
+## PlayerServer.spawn_state). Called once the player is registered and its updates are wired. [param is_handed_over]: it comes
+## from another server in the middle of what it does, whom it stands for is not over (CrowdBorrowServer.adopt says so if it is).
+func server_publish_spawn_state(is_handed_over := false) -> void:
 	if _role != null and _role.has_method("spawn_state"):
 		var state: Dictionary = _role.spawn_state()
 		state.merge(OVER_AT_SPAWN)
+		if is_handed_over:
+			state.erase("lent")
 		server_send_properties_to_client(state)
 
 func server_action_received(data: Dictionary) -> void:

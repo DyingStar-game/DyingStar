@@ -2408,7 +2408,7 @@ func _register_player(spawned_entity_instance: Node, player_uuid: String, adopte
 		if bool(spawned_entity_instance.get("owns_mining_tool")):
 			spawned_entity_instance.server_stow_tools()
 	# Updates wired and seat settled: the posture this server holds, sent even at its defaults.
-	spawned_entity_instance.server_publish_spawn_state()
+	spawned_entity_instance.server_publish_spawn_state(not arriving)
 	players_list_creationdate[player_uuid] = Time.get_ticks_msec() + 500
 	_stream_adopt_waiting(player_uuid)  # what they carry, if it arrived first
 
