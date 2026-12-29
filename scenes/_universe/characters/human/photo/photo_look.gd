@@ -38,6 +38,9 @@ const BEARD_SETTINGS: Array[StringName] = [&"moustache", &"chin", &"cheeks", &"n
 const TONE_LAW := Vector3(-0.028, 0.592, 0.448)
 const TONES_USUAL: Array[float] = [0.16, 0.58, 0.26, 0.19, 0.28, 0.36, 0.21]
 const TONE_OVER: float = 0.08
+## How much darker it reads the skin of whoever wears glasses (500 of FFHQ's people beside 500 of their sexes, ages and origins without;
+## tools/character/face_survey/glasses_law.py, 2026-12-29).
+const TONE_BEHIND_GLASSES: float = 0.06
 ## The hair's pigments that look, drawn on our heads, as photographed hair does of which the network reads so much: x read, y to wear. It
 ## learnt to tell our own characters' hair, which under the creator's light is lighter over the skin than photographed hair of the same
 ## name: worn as read, hair came out twice as light as its photo's, and black hair brown (4 819 of FFHQ's photos, 2026-12-26: hair read
@@ -294,11 +297,12 @@ static func beard_grey(years: float, over := Vector2(NAN, NAN), shows: float = 1
 
 ## The colours [param read] tells: { field of CharacterAppearance: value }, on someone of [param years] whose hair is as likely grey as
 ## [param grey] and whose origins are [param groups] (PhotoTraits' odds).
-static func colours_of(read: Dictionary, grey: float = 1.0, groups := PackedFloat32Array(), years: float = 40.0) -> Dictionary:
+static func colours_of(read: Dictionary, grey: float = 1.0, groups := PackedFloat32Array(), years: float = 40.0,
+		glasses: bool = false) -> Dictionary:
 	var told: Dictionary = read["colours"]
 	var told_grey: float = float(told[&"hair_grey"])
 	return {
-		&"skin_tone": _tone(float(told[&"skin_tone"]), groups),
+		&"skin_tone": _tone(float(told[&"skin_tone"]) - (TONE_BEHIND_GLASSES if glasses else 0.0), groups),
 		&"hair_eumelanin": _worn(EUMELANIN_WORN, told[&"hair_eumelanin"]),
 		&"hair_pheomelanin": _worn(PHEOMELANIN_WORN, told[&"hair_pheomelanin"]),
 		&"hair_grey": GREY_WORN * told_grey * smoothstep(GREY_SHOWS.x, GREY_SHOWS.y, greying(told_grey, grey, years)),

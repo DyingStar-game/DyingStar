@@ -439,6 +439,28 @@ a shadow is right for four in ten only, the others taking one next to it.
 Learn it again when the lines are drawn otherwise (`../skin_detail/make_face_lines.py`, `skin_details_lines`), the dimple
 (`human_skin_cleft.gdshaderinc`: `cleft_measure.py` first) or the make-up (`makeup_read.py law` then prints `PhotoMakeup`'s constants).
 
+### Somebody with glasses
+
+Every reading here leaves people with glasses out, and so did what the three networks learnt from: nobody with a pair on had been tried
+until 2026-12-29. Behind the glass hardly a line about the eyes is found, so that people of 50 to 60 had the wrinkles usual at 30 (0.18,
+where people of that age without have 0.61); the light on the lenses gave blue eyes to 31 Black and Indian people in 100; four lines
+drawn along the lashes in five were missed; and the skin was read a little too dark.
+
+`PhotoLines` tells the glasses by that silence, and by the network's own doubt of it: 97 pairs in 100, and one on 2 bare faces in 100. The
+zones they hide are then left to the age that the others tell, and the forehead is read deeper (0.50 at 50 to 60). How far an iris is
+believed against the odds of its people has a limit, on every photo (`PhotoAppearance.EYE_FAMILY_SURE`), and brown is a little likelier
+behind a lens than it looks. A line and a mascara are drawn at smaller odds (`PhotoMakeup.GLASSES_TAKE`): 6 lines in 10 are found, and one
+is drawn on 2 bare eyes in 10. The player is asked to take them off all the same (`FacePhotoCheck.Problem.GLASSES`): whoever has more or
+fewer lines about the eyes than is usual, or a shadow on the lids, is not told through them. The game has no glasses to wear.
+
+```bash
+python $SURVEY/glasses_law.py photos glasses.txt            # 560 photos with a pair on, by their numbers (glasses_told.json)
+# (in ~/datasets/ffhq) .venv/bin/python tools/fetch_adults.py --keep glasses.txt, then landmarks.py on them, in that order
+ONNX=$HOME/datasets/ffhq/.onnx/bin/python
+$ONNX $SURVEY/glasses_law.py read glasses_lm.npz $HOME/datasets/ffhq/features/json $LABELS $FFHQ read.npz
+python $SURVEY/glasses_law.py law read.npz measures.json    # (measure_photos.tscn's, of the same people: the colour of their eyes)
+```
+
 ### Is it that person?
 
 `photo_likeness.tscn` makes characters from a list of photos as the creator does -- from the photo alone, then drawn, looked at and
@@ -473,6 +495,10 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   soft one: its shade spreads over 3 to 4 mm on each side, takes a fifth to a quarter of the light with the lips shut and a third on the
   teeth, two thirds as much of the red as of the green. Past 48 it is there at rest, and a smile adds little. Ours was a relief, whose
   far side caught the light in a pale ridge that no photo has.
+- **How far the lids go with the eyes**: `gaze_lids.py`. On 22 600 adults of FFHQ seen from the front, one in eleven looks down, and eyes
+  that do are half as open: read as the face's own, a character kept for good the lids of somebody who looked at their screen when the
+  photo was taken. `PhotoGaze` puts them back on the camera. Shut eyes, and those a laugh or the sun narrows (one in twenty-five), get what is
+  usual at that age.
 - **What a mouth shows**: `mouth_measure.py`. On 520 smiles and laughs of FFHQ the front teeth are 1.35 times as bright as the
   skin (red over green 1.25 to 1.3), half of that at the canines, a tenth at the corners, where a smile shows the dark inside of the
   cheeks (`../skin_detail/bake_mouth_shade.py`); the tongue is 0.66, the gap between
@@ -524,6 +550,13 @@ taken off what the photo's brow is asked. Keeping the round that read the neares
 2026-12-28 a character is compared holding its breath, and one drawing reads as the next: a style that was drawn is judged by what it
 showed itself, and the last brows are chosen among those drawn. By the tables alone a dark-haired man got brows that are his on other
 heads and end too soon on his, when the right ones had been drawn: of 25 people the tail's mass is 0.012 off the photo's, for 0.016.)
+
+How dark a brow looks is also its photo's doing. In a light that comes from all sides, or on a pale print, the pupils and the nostrils
+are pale too, and black brows look brown: 0.63 deep on the fifth of FFHQ's photos with the lightest hollows, 0.81 on that with the
+darkest, for the same hair, sex, age and origins; 0.55 on Ava-256's, for people whose brows should read 0.72. `PhotoBrows.lit` tells it
+by those hollows (`hollows`) and gives the photo's brows the depth an ordinary light would show (`brow_light.py` makes its constants from
+`measure_photos.tscn --only=brows`). NoW, whose people are photographed several times, judged it: how deep one person's brows read moved
+0.59 times as much as from one person to another, and 0.52 times once put right. Our own drawings are taken as they are: the tables were.
 
 Nothing in the creator moved a brow's tail, and it is where brows differ the most: 2.4 mm from one person to the next, falling with age,
 lower on men (over the brow's own middle, 22 mm out from the eye's: women -2.1 mm at 17-30, -3.3 at 45-58; men -2.3 and -4.5). Judged on

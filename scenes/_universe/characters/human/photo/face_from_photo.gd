@@ -6,9 +6,9 @@ extends RefCounted
 ## (FacePhotoCheck), its face found (FaceDetectNative: ONNX Runtime), and who it shows read from the front one by the photo's
 ## network: a woman or a man, how old, of which origins (PhotoTraits; the player's word over it), the haircut, the beard and the
 ## colours (PhotoLook). The face's shape is that of the likeliest person of theirs who looks as the photos do (PhotoShape) and whose
-## landmarks fall on theirs (FaceFit). The skin's warmth, the eyes, a lipstick (PhotoAppearance) and the make-up of the eyes
-## (PhotoMakeup) are read from the front one's colours, its eyebrows measured (PhotoBrows), its lines and its chin's dimple read
-## (PhotoLines), and the haircut read is laid over the photo and moved until it covers its hair (PhotoHairFit).
+## landmarks fall on theirs (FaceFit), their eyes on the camera (PhotoGaze). The skin's warmth, the eyes, a lipstick (PhotoAppearance)
+## and the make-up of the eyes (PhotoMakeup) are read from the front one's colours, its eyebrows measured (PhotoBrows), its lines and its
+## chin's dimple read (PhotoLines), and the haircut read is laid over the photo and moved until it covers its hair (PhotoHairFit).
 ## (Where the face ends on its photo was read too, along 14 rays, to make the head as full. Since PhotoShape reads the picture, that took
 ## it further from the true one: 0.34 of what sets a face apart told instead of 0.33 at rest, 0.19 instead of 0.16 in a smile, by
 ## 192 photos of 96 people whose heads are known, 2026-12-28.)
@@ -65,17 +65,20 @@ static func shape_of(base: CharacterAppearance, front: PackedVector3Array, sides
 
 
 ## One photo, read: { "detection": FaceDetectNative's, "check": FacePhotoCheck.measure's, "problems":
-## Array[FacePhotoCheck.Problem] for [param role] }, for a front one (segmented) "traits": who it shows (PhotoTraits.read's),
-## and for a profile (segmented) "profile": PhotoProfile.measure's
+## Array[FacePhotoCheck.Problem] for [param role] }, for a front one (segmented) "traits": who it shows (PhotoTraits.read's), and "lines":
+## PhotoLines.read's, and for a profile (segmented) "profile": PhotoProfile.measure's
 ## outline ({} when none could be read: NO_PROFILE). Without [param segment] the detection has no mask (the hair's
 ## and colours' measures, a profile's outline need it) but costs a fifth: the webcam's live check.
 static func read(image: Image, role: FacePhotoCheck.Role, segment: bool = true) -> Dictionary:
 	var detection: Dictionary = detector().call("Detect", image, segment) if detector() != null else {"found": false}
 	var check: Dictionary = FacePhotoCheck.measure(image, detection)
-	var problems: Array[FacePhotoCheck.Problem] = FacePhotoCheck.problems(check, role)
-	var out: Dictionary = {"detection": detection, "check": check, "problems": problems}
+	var out: Dictionary = {"detection": detection, "check": check}
 	if role == FacePhotoCheck.Role.FRONT and segment:
 		out["traits"] = PhotoTraits.read(image, detection, detector())
+		out["lines"] = PhotoLines.read(image, detection, detector())
+		check["glasses"] = (out["lines"] as Dictionary).get("glasses", 0.0)
+	var problems: Array[FacePhotoCheck.Problem] = FacePhotoCheck.problems(check, role)
+	out["problems"] = problems
 	if role == FacePhotoCheck.Role.PROFILE and segment and detection.get("found", false):
 		out["profile"] = PhotoProfile.measure(image, detection)
 		if (out["profile"] as Dictionary).is_empty() and not problems.has(FacePhotoCheck.Problem.NO_PROFILE):
@@ -135,10 +138,12 @@ static func uneven_smile(front: PackedVector3Array, face: Dictionary) -> float:
 
 
 ## Everything the photos show (make()'s arguments): { "problems", "profile_problems" } and, when the front one shows a face,
-## "reads": read()'s of each, "used": the places in [param photos] of those that serve, "photos", "front": its landmarks,
+## "reads": read()'s of each, "used": the places in [param photos] of those that serve, "photos", "front": its landmarks, their eyes on
+## the camera (PhotoGaze),
 ## "sides": theirs, "shape": what they all show of the face's (PhotoShape.together()'s), "traits", "base": the new character they
 ## are the character of (PhotoTraits.blank), "beard": _beard_of()'s and its looks "over" the skin (PhotoAppearance.beard_over_skin),
-## "colours": PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "lines": PhotoLines.read's, "bridge": the profile's outline }.
+## "colours": PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "lines": PhotoLines.read's (its "glasses" in the traits too),
+## "bridge": the profile's outline }.
 static func see(photos: Array[Image], profile: Image = null, said: Dictionary = {}) -> Dictionary:
 	var problems: Array = []
 	var reads: Array[Dictionary] = []
@@ -167,14 +172,17 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 	out["photos"] = photos
 	out["reads"] = reads
 	out["used"] = used
-	out["front"] = front["points"]
 	out["sides"] = sides
 	out["shape"] = PhotoShape.together(shapes)
 	out["traits"] = PhotoTraits.told(reads[0]["traits"], said)
+	out["lines"] = reads[0]["lines"]
+	out["traits"]["glasses"] = (out["lines"] as Dictionary).get("glasses", 0.0)
 	var whose: Dictionary = (out["traits"] as Dictionary).duplicate()
 	whose["groups"] = PhotoShape.kin(out["shape"], out["traits"])
 	var base: CharacterAppearance = PhotoTraits.blank(whose)
 	out["base"] = base
+	out["front"] = PhotoGaze.ahead(front["points"], PhotoGaze.usual(base.is_female(), base.years(), whose["groups"],
+			PhotoShape.smile(out["shape"])))
 	out["traits"]["look"] = (out["traits"]["look"] as Dictionary).duplicate()
 	out["traits"]["look"]["tied"] = PhotoLook.tied(out["traits"]["look"], base.is_female(), float(out["traits"]["hat"]),
 			PhotoHair.amount_of(front))
@@ -186,8 +194,7 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 	if not profile_read.is_empty() and (profile_read["problems"] as Array).is_empty():
 		out["bridge"] = profile_read["profile"]
 	out["colours"] = PhotoAppearance.measure(photos[0], front)
-	out["brows"] = PhotoBrows.measure(photos[0], front)
-	out["lines"] = PhotoLines.read(photos[0], front, detector())
+	out["brows"] = PhotoBrows.measure(photos[0], front, PhotoBrows.lit(photos[0], front))
 	return out
 
 
@@ -270,7 +277,8 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 ## than that over the skin (as a logarithm: what PhotoMirror finds it lacks).
 static func wear_colours(look: CharacterAppearance, seen: Dictionary, lighter: float = 0.0) -> void:
 	var traits: Dictionary = seen["traits"]
-	var told: Dictionary = PhotoLook.colours_of(traits["look"], float(traits["hair"][&"grey"]), traits["groups"], float(traits["years"]))
+	var told: Dictionary = PhotoLook.colours_of(traits["look"], float(traits["hair"][&"grey"]), traits["groups"], float(traits["years"]),
+			PhotoLines.wears_glasses(traits))
 	for key: StringName in told:
 		look.set(key, told[key])
 	PhotoLook.lighten_hair(look, lighter)

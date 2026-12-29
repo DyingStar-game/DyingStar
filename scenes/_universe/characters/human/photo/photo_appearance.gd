@@ -122,6 +122,13 @@ const EYE_LIGHTNESS_SPREAD: float = 3.375
 ## people's: the 260 labelled by eye, and those too dark to be (hazel or green: 0.35, where 0.2 had been taken for granted).
 const EYE_FAMILY_ODDS: Array[Vector3] = [Vector3(0.36, 0.35, 0.29), Vector3(0.985, 0.01, 0.005), Vector3(0.85, 0.1, 0.05),
 		Vector3(0.985, 0.01, 0.005), Vector3(0.985, 0.01, 0.005), Vector3(0.95, 0.035, 0.015), Vector3(0.85, 0.1, 0.05)]
+## How much likelier at most its colour makes one family than another (a logarithm, beside those odds): what a lamp or a window leaves on an
+## eye, or on the glass before it, is as blue as no iris is, and said more than its people's odds could ever outweigh. (Of FFHQ's Black and
+## Indian people 31 in 100 were given blue eyes behind glasses, none with this. On 484 people without glasses it changes nothing.)
+const EYE_FAMILY_SURE: float = 3.0
+## How much likelier brown eyes are than they look behind glasses (the same), which put a blue veil over them: of 54 White people's told
+## by eye, 40 are then told right in place of 36 (tools/character/face_survey/glasses_law.py, 2026-12-29).
+const EYE_BEHIND_GLASSES: float = 1.0
 ## An iris this dark (linear luminance) is brown whatever its hue, a near-black's being the noise's: in shaded
 ## sockets, 18 of 31 African-origin faces came out blue-eyed, their irises at 0.002 to 0.009 where the darkest blue
 ## ones of 59 are at 0.010.
@@ -316,7 +323,10 @@ static func estimate(measures: Dictionary, skin_tone: float, who: Dictionary = {
 	var sclera: Vector3 = measures.get("sclera", Vector3.ZERO)
 	if iris != Vector3.ZERO and sclera != Vector3.ZERO:
 		var cheek: Vector3 = skin if skin != Vector3.ZERO else sclera * EYE_SKIN_USUAL
-		var family: int = 0 if skin_tone >= DARK_SKIN_TONE else eye_family(iris, sclera, cheek, eye_odds(groups), colourless)
+		var odds: Vector3 = eye_odds(groups)
+		if PhotoLines.wears_glasses(who):
+			odds.x *= exp(EYE_BEHIND_GLASSES)
+		var family: int = 0 if skin_tone >= DARK_SKIN_TONE else eye_family(iris, sclera, cheek, odds, colourless)
 		var seen: Vector3 = _iris_over(iris, cheek, measures.get("iris_radius", INF), colourless)
 		seen.x -= CHEEK_DARKER.y * maxf(skin_tone - CHEEK_DARKER.x, 0.0)
 		out["eye_colour"] = eye_colour_for(seen, EYE_FAMILIES[family])
@@ -438,8 +448,8 @@ static func lip_colour_of(over_skin: Vector3, worn: float, tone: float) -> int:
 
 
 ## The family (EYE_FAMILIES) an iris is most likely of ([param iris], the [param sclera] beside it and the cheeks' [param skin], linear),
-## each coming as often as [param odds]: EYE_FAMILY_LAW. Brown for an iris too dark to have a hue (DARK_IRIS); by its lightness alone on
-## a [param colourless] photo.
+## each coming as often as [param odds]: EYE_FAMILY_LAW, as far as it is believed (EYE_FAMILY_SURE). Brown for an iris too dark to have a
+## hue (DARK_IRIS); by its lightness alone on a [param colourless] photo.
 static func eye_family(iris: Vector3, sclera: Vector3, skin: Vector3, odds: Vector3 = Vector3.ONE / 3.0, colourless: bool = false) -> int:
 	var light: float = luminance(iris)
 	if light < DARK_IRIS:
@@ -449,14 +459,16 @@ static func eye_family(iris: Vector3, sclera: Vector3, skin: Vector3, odds: Vect
 	var beside: Vector2 = _hue(skin)
 	for hue: Vector2 in [_hue(iris), beside + (_hue(sclera) - beside).clamp(EYE_WHITE_LEAST, EYE_WHITE_MOST), beside]:
 		told.append_array([hue.x, hue.y])
-	var likely := Vector3.ZERO
+	var says := Vector3.ZERO
 	for k in 3:
-		likely[k] = log(maxf(odds[k], 1e-4))
 		if colourless:
-			likely[k] -= 0.5 * EYE_LIGHTNESS_SPREAD * pow(over_white - EYE_LIGHTNESS[k], 2.0)
+			says[k] = -0.5 * EYE_LIGHTNESS_SPREAD * pow(over_white - EYE_LIGHTNESS[k], 2.0)
 			continue
 		for i in told.size():
-			likely[k] += told[i] * EYE_FAMILY_LAW[k][i]
+			says[k] += told[i] * EYE_FAMILY_LAW[k][i]
+	var likely := Vector3.ZERO
+	for k in 3:
+		likely[k] = log(maxf(odds[k], 1e-4)) + maxf(says[k], says[says.max_axis_index()] - EYE_FAMILY_SURE)
 	return likely.max_axis_index()
 
 

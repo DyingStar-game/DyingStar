@@ -60,8 +60,11 @@ MOUTH_FOLD = ((0.4185, 0.460), (0.414, 0.470), (0.411, 0.478), (0.404, 0.494), (
               (0.356, 0.574), (0.350, 0.590), (0.347, 0.606), (0.347, 0.622), (0.350, 0.638), (0.354, 0.654), (0.355, 0.670))
 # Where a smile stops deepening it (v, from none of it to all): the mouth's corner is at 0.613.
 SMILE_ENDS = (0.645, 0.6)
-# From the mouth's corner to the jaw, where the fold above goes on, bending in under the lip.
-MOUTH_LINE = ((0.3555, 0.596), (0.3525, 0.612), (0.3515, 0.628), (0.3515, 0.645), (0.353, 0.662), (0.356, 0.678), (0.361, 0.694))
+# From the mouth's corner, out over the end of the lips' own crease and down towards the jaw, bending in under the lip: past fifty the
+# tracers' lines crowd at (0.353, 0.643), and lead there from the corner (0.385, 0.630). (Drawn from beside the corner straight down until
+# 2026-12-29, it was a bar of its own on each side of the mouth: a puppet's jaw.)
+MOUTH_LINE = ((0.3795, 0.6315), (0.3690, 0.6335), (0.3600, 0.6375), (0.3545, 0.6450), (0.3522, 0.6555), (0.3522, 0.6675), (0.3545, 0.6810),
+              (0.3590, 0.6960))
 # The crease under the lower lid, from beside the outer corner inward: where the longest line the tracers put under each of 830 eyes runs,
 # 5 mm under the lid by the nose, 8 under the pupil, 10 beside it.
 LID_CREASE = ((0.2924, 0.3824), (0.3032, 0.3887), (0.3172, 0.3940), (0.3397, 0.3990), (0.3624, 0.3988), (0.3852, 0.3955), (0.4082, 0.3909),
@@ -357,10 +360,12 @@ def mouth_folds(canvas, rng, kind):
         canvas.line(points, rng.uniform(0.6, 0.7), rng.uniform(1.0, 1.3), rng, ends=(0.12, 0.7), wavers=0.08, swell=0.2, slopes=0.75 * cheek)
         canvas.line(points[3:int(0.92 * len(points))], rng.uniform(0.75, 0.9), rng.uniform(0.6, 0.75), rng, ends=(0.1, 0.65), wavers=0.12,
                     swell=0.1)
-        # From the mouth's corner down: the cheek's edge, that hangs a little over the chin's side.
-        points = resampled(along(MOUTH_LINE, 0.003, side, rng))
-        canvas.line(points[int(rng.uniform(0.0, 0.2) * len(points)):], corner * rng.uniform(0.8, 0.95), rng.uniform(0.8, 1.1), rng,
-                    ends=(0.35, 0.4), wavers=0.12, swell=0.25, hangs=0.6 * cheek, slopes=0.6 * cheek)
+        # From the mouth's corner down: the cheek's edge, that hangs a little over the chin's side. A soft shade, the darkest by the corner,
+        # gone 1 cm lower. (As thin as a wrinkle and the darkest halfway, it was a comma beside the chin.)
+        points = resampled(along(MOUTH_LINE, 0.002, side, rng))
+        points = points[:int(rng.uniform(0.75, 1.0) * len(points))]
+        canvas.line(points, corner * rng.uniform(0.6, 0.7), rng.uniform(1.6, 2.1), rng, ends=(0.15, 0.8), wavers=0.12, swell=0.2,
+                    hangs=0.6 * cheek, slopes=0.6 * cheek, far=3.0)
 
 
 def cheeks(canvas, rng, kind):

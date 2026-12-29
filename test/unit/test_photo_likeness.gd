@@ -527,7 +527,7 @@ func test_a_character_is_put_right_by_what_it_shows() -> void:
 	var from_again: Dictionary = mirror.view()
 	mirror.put_right(_as_seen(image, from_again), from_again)
 	gut.p("gaps %s, of the hair %s, of the brows %s" % [mirror.gaps, mirror.hair_gaps, mirror.brow_gaps])
-	assert_lt(mirror.gaps[1], 0.15, "the photo itself is no way from it, but for the little it smiles, which is taken off")
+	assert_lt(mirror.gaps[1], 0.2, "the photo itself is no way from it, but for the little it smiles and looks down, which is taken off")
 	assert_gt(mirror.gaps[0], 2.0 * mirror.gaps[1], "the wide face was")
 	assert_lt(mirror.hair_gaps[1], mirror.hair_gaps[0], "and its hair")
 	assert_lt(mirror.brow_gaps[1], 0.8, "the photo's brows are the photo's (seen a tenth wider, they were a little lower)")

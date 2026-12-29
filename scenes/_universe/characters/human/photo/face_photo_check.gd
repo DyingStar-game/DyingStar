@@ -8,7 +8,7 @@ extends RefCounted
 
 enum Role { FRONT, SIDE, PROFILE }
 enum Problem { NO_FACE, SEVERAL_FACES, TOO_SMALL, NOT_FRONT, NOT_TURNED, TOO_DARK, TOO_BRIGHT, BLURRY, NOT_NEUTRAL, TOO_TURNED,
-	NO_PROFILE }
+	NO_PROFILE, GLASSES }
 
 ## Each problem's text (tools/localization/localisation.csv).
 const TEXT: Dictionary = {
@@ -23,6 +23,7 @@ const TEXT: Dictionary = {
 	Problem.NOT_NEUTRAL: "%%PHOTO_CHECK_NOT_NEUTRAL",
 	Problem.TOO_TURNED: "%%PHOTO_CHECK_TOO_TURNED",
 	Problem.NO_PROFILE: "%%PHOTO_CHECK_NO_PROFILE",
+	Problem.GLASSES: "%%PHOTO_CHECK_GLASSES",
 }
 ## The face's height (forehead's top to chin, pixels) under which MediaPipe's landmarks get loose (a 100 px face
 ## gave a poor fit, 200 px good ones).
@@ -68,7 +69,7 @@ const MAX_EXPRESSION: Dictionary = {
 
 ## What the checks look at, from [param image] and FaceDetectNative.Detect's [param detection]: { "found",
 ## "faces", "height" (px), "box_height" (the face detector's, px: a profile's landmarks are loose), "turn", "smile"
-## (smile_chance()), "lips_gap", "brightness", "clipped", "sharpness" }.
+## (smile_chance()), "lips_gap", "eyes_shut", "brightness", "clipped", "sharpness" }.
 static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	var out: Dictionary = {"found": bool(detection.get("found", false)), "faces": int(detection.get("faces", 0))}
 	if not out["found"]:
@@ -79,6 +80,7 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	out["turn"] = FaceFit.turn(points)
 	out["smile"] = smile_chance(points)
 	out["lips_gap"] = _mouth(points)[0]
+	out["eyes_shut"] = PhotoGaze.shut(points)
 	var bounds := Rect2(points[0].x, points[0].y, 0.0, 0.0)
 	for p in points:
 		bounds = bounds.expand(Vector2(p.x, p.y))
@@ -162,8 +164,8 @@ static func _mouth(points: PackedVector3Array) -> PackedFloat32Array:
 	])
 
 
-## The problems of a photo for [param role] from its [param measures] (measure()) and, once fitted, the photo's
-## [param expressions] (FaceFit.fit "weights": the FACS keys').
+## The problems of a photo for [param role] from its [param measures] (measure()'s; and "glasses", PhotoLines', where its lines were read)
+## and, once fitted, the photo's [param expressions] (FaceFit.fit "weights": the FACS keys').
 static func problems(measures: Dictionary, role: Role, expressions: Dictionary = {}) -> Array[Problem]:
 	var out: Array[Problem] = []
 	if not measures.get("found", false):
@@ -191,10 +193,16 @@ static func problems(measures: Dictionary, role: Role, expressions: Dictionary =
 			out.append(Problem.TOO_BRIGHT)
 		if float(measures["sharpness"]) < MIN_SHARPNESS:
 			out.append(Problem.BLURRY)
+	if role == Role.FRONT and PhotoLines.wears_glasses(measures):
+		out.append(Problem.GLASSES)
 	if role == Role.FRONT and (float(measures.get("smile", 0.0)) >= MAX_SMILE or float(measures.get("lips_gap", 0.0)) >= MAX_LIPS_GAP):
 		out.append(Problem.NOT_NEUTRAL)
 		return out
 	if role == Role.FRONT:
+		# (Shut eyes are told of a photo taken: whoever looks at themselves in the webcam's window blinks.)
+		if bool(measures.get("eyes_shut", false)) and not expressions.is_empty():
+			out.append(Problem.NOT_NEUTRAL)
+			return out
 		for key: String in MAX_EXPRESSION:
 			if float(expressions.get(key, 0.0)) > float(MAX_EXPRESSION[key]):
 				out.append(Problem.NOT_NEUTRAL)

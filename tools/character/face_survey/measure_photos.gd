@@ -2,14 +2,15 @@ extends Node
 
 ## Measures photos as the game's photo-to-character does (FaceDetectNative, PhotoAppearance.measure,
 ## FacePhotoCheck.measure) and writes the numbers, what its network reads ("traits": PhotoTraits.read) and the colours
-## they give ("estimate": PhotoLook.colours_of, PhotoAppearance.estimate), to check it on real photos. Run headless:
+## they give ("estimate": PhotoLook.colours_of, PhotoAppearance.estimate; glasses are not looked for: PhotoLines), to check it on real
+## photos. Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --list=<paths.txt> --out=<measures.json>
 ##       [--only=brows|hair|cuts]
 ## --only=brows writes the eyebrows' measures alone (PhotoBrows.measure, where their hairs run, "line": PhotoBrows.line, null where they are
-## not read, and the ones they give a dark-haired woman and man, "female" and "male": PhotoBrows.look_for, with how likely they are each of
-## the catalogue's, "styles"): fast, the face is not segmented.
-## What PhotoBrows' tables are made with, on our renders (STYLE_MASS_* and brow_lines.py's), and what hair_stats.py learns the brows people
-## have from.
+## not read, how dark the face's hollows are, "hollows": PhotoBrows.hollows, and the ones they give a dark-haired woman and man, "female"
+## and "male": PhotoBrows.look_for, with how likely they are each of the catalogue's, "styles"): fast, the face is not segmented.
+## What PhotoBrows' tables are made with, on our renders (STYLE_MASS_* and brow_lines.py's), what brow_light.py learns a photo's light from
+## and hair_stats.py the brows people have.
 ## --only=hair writes the hair's shape alone (PhotoHair.measure, as "hair_shape"), without the colours, which take most of
 ## the time: what pack_hair_library.py makes the hair library with, on our renders of its cuts.
 ## --only=cuts reads no photo: --list is a file --only=hair wrote, and each of its heads gets the cut of the library that
@@ -59,7 +60,9 @@ func _ready() -> void:
 			var found: Dictionary = detector.call("Detect", image, false)
 			var brows: Dictionary = PhotoBrows.measure(image, found)
 			var line: Array = Array(PhotoBrows.line(image, found)).map(func(v: float) -> Variant: return null if is_nan(v) else v)
-			var row: Dictionary = {"path": path.strip_edges(), "brows": brows, "line": line}
+			var dark: Vector2 = PhotoBrows.hollows(image, found)
+			var row: Dictionary = {"path": path.strip_edges(), "brows": brows, "line": line,
+					"hollows": [dark.x, dark.y] if dark.is_finite() else null}
 			row.merge(brows_of(brows))
 			out.append(row)
 			continue

@@ -110,8 +110,56 @@ func test_a_photo_is_checked_before_it_is_used() -> void:
 	assert_eq(nothing, [FacePhotoCheck.Problem.NO_FACE] as Array[FacePhotoCheck.Problem], "no face")
 	var smiling: Array[FacePhotoCheck.Problem] = FacePhotoCheck.problems(measures, FacePhotoCheck.Role.FRONT, {FaceFit.SMILE: 0.6})
 	assert_eq(smiling, [FacePhotoCheck.Problem.NOT_NEUTRAL] as Array[FacePhotoCheck.Problem], "a smile on the front photo")
+	var blinking: Dictionary = measures.merged({"eyes_shut": true}, true)
+	assert_false(measures["eyes_shut"], "the render's eyes are open")
+	assert_has(FacePhotoCheck.problems(blinking, FacePhotoCheck.Role.FRONT, {FaceFit.SMILE: 0.0}), FacePhotoCheck.Problem.NOT_NEUTRAL,
+			"a photo taken in a blink")
+	assert_does_not_have(FacePhotoCheck.problems(blinking, FacePhotoCheck.Role.FRONT), FacePhotoCheck.Problem.NOT_NEUTRAL,
+			"who looks at themselves in the webcam's window may blink")
 	for problem: int in FacePhotoCheck.Problem.values():
 		assert_true(FacePhotoCheck.TEXT.has(problem), "every problem has its text")
+
+
+func test_eyes_that_look_down_are_put_back_on_the_camera() -> void:
+	var points := PackedVector3Array()
+	for p: Array in JSON.parse_string(FileAccess.get_file_as_string(FACE_LANDMARKS))["points"]:
+		points.append(Vector3(p[0], p[1], 0.0))
+	var apart: float = points[33].distance_to(points[263])
+	# (Our render is seen from a little above, and looks straight ahead: its irises are raised to the camera first.)
+	var under: float = PhotoGaze.down(points) * (PhotoGaze.DOWN.x - PhotoGaze.DOWN.y) + 0.002
+	for eye: Dictionary in PhotoGaze.EYES:
+		for i: int in eye["iris"]:
+			points[i].y -= apart * under
+	assert_eq(PhotoGaze.down(points), 0.0, "eyes on the camera")
+	assert_eq(PhotoGaze.ahead(points, 0.1), points, "are left as they are")
+	var open := func(of: PackedVector3Array) -> float: return 0.5 * (of[145].y - of[159].y + of[374].y - of[386].y) / apart
+	var as_it_was: float = open.call(points)
+	for shut: bool in [false, true]:
+		var low: PackedVector3Array = points.duplicate()  # the irises go down, and the upper lids with them
+		for eye: Dictionary in PhotoGaze.EYES:
+			for i: int in eye["iris"]:
+				low[i].y += apart * (0.05 if shut else 0.02)
+			for i: int in eye["with"]:
+				low[i].y += apart * float(eye["with"][i]) * (as_it_was / 1.15 if shut else 0.02 * PhotoGaze.LID_FOLLOWS)
+		assert_eq(PhotoGaze.shut(low), shut)
+		assert_gt(PhotoGaze.down(low), 0.99 if shut else 0.05, "they look down")
+		if shut:
+			assert_true(low[159].y > points[159].y, "their upper lids are down")
+		var up: PackedVector3Array = PhotoGaze.ahead(low, as_it_was)
+		assert_almost_eq(float(open.call(up)), as_it_was, 0.012, "the eyes are open again (shut: %s)" % shut)
+		assert_almost_eq(PhotoGaze.down(up), 0.0, 0.05 if shut else 1.0, "on the camera")
+		for i: int in [33, 133, 263, 362, 105, 334, 61, 291, 1, 152]:
+			assert_eq(up[i], low[i], "landmark %d, no part of an eye that moves, stays" % i)
+	var winking: PackedVector3Array = points.duplicate()  # one eye shut, and the other as it was
+	for i: int in PhotoGaze.EYES[0]["with"]:
+		winking[i].y += apart * float(PhotoGaze.EYES[0]["with"][i]) * as_it_was / 1.15
+	assert_false(PhotoGaze.shut(winking), "a wink is no blink")
+	var open_again: PackedVector3Array = PhotoGaze.ahead(winking, as_it_was)
+	assert_almost_eq((open_again[145].y - open_again[159].y) / apart, as_it_was, 0.012, "the eye that winks is open again")
+	assert_eq(open_again[386], winking[386], "the other has not moved")
+	var asian: PackedFloat32Array = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+	assert_lt(PhotoGaze.usual(true, 35.0, asian), PhotoGaze.usual(true, 35.0), "eyes are not as open everywhere")
+	assert_lt(PhotoGaze.usual(true, 35.0, asian, 1.0), PhotoGaze.usual(true, 35.0, asian), "and less in a smile")
 
 
 func test_a_photos_colours_are_read_back_on_the_creators_scales() -> void:
@@ -512,6 +560,38 @@ func test_the_eyebrows_are_matched_to_a_style() -> void:
 		assert_almost_eq(float(read_small.get(station, -1.0)), float(read[station]), 0.03, "a small face's brows read as heavy at the " + station)
 	var points_only: Dictionary = {"found": true, "points": points * Transform3D(Basis.from_scale(Vector3.ONE * 10.0 / pupils), Vector3.ZERO)}
 	assert_true(PhotoBrows.measure(image, points_only).is_empty(), "and none on a face too small to show them")
+
+
+# Was (2026-12-29): in a studio lit from all sides, where the pupils and the nostrils are pale too, black brows read as brown ones and
+# were drawn so (0.55 deep for 0.72 on 60 people). The same face, its dark places paled as such a light does, asks for the same brows.
+func test_a_pale_photo_does_not_pale_the_brows() -> void:
+	var script: Script = NativeScript.load_usable("res://scenes/_universe/characters/human/native/FaceDetectNative.cs", ["Detect"])
+	if script == null:
+		fail_test("FaceDetectNative.cs must load (rebuild the C#)")
+		return
+	var detector: Object = script.new()
+	detector.call("Load", "res://assets/_universe/characters/human/face_models")
+	var image: Image = load(FACE).get_image()
+	var found: Dictionary = detector.call("Detect", image, false)
+	var pale: Image = image.duplicate()
+	pale.convert(Image.FORMAT_RGB8)
+	for y in pale.get_height():
+		for x in pale.get_width():
+			var c: Color = pale.get_pixel(x, y).srgb_to_linear()
+			pale.set_pixel(x, y, Color(pow(c.r + 0.004, 0.6), pow(c.g + 0.004, 0.6), pow(c.b + 0.004, 0.6)).linear_to_srgb())
+	var dark: Vector2 = PhotoBrows.hollows(image, found)
+	assert_true(dark.is_finite() and dark.x < 0.1 and dark.y < 0.3, "the hollows of our render are dark (%s)" % dark)
+	assert_gt(PhotoBrows.hollows(pale, found).x, dark.x * 2.0 + 0.02, "and not on the pale one")
+	var lit: float = PhotoBrows.lit(image, found)
+	var lit_pale: float = PhotoBrows.lit(pale, found)
+	gut.p("lit %.3f, the pale one %.3f" % [lit, lit_pale])
+	assert_gt(lit_pale, lit * 1.05, "so its brows take more of the light than they show")
+	var read: float = float(PhotoBrows.measure(image, found, lit)["depth"])
+	var as_it_is: float = read - float(PhotoBrows.measure(pale, found)["depth"])
+	var put_right: float = read - float(PhotoBrows.measure(pale, found, lit_pale)["depth"])
+	assert_lt(absf(put_right), as_it_is, "how dark they are is read nearer the truth (%.3f off for %.3f)" % [put_right, as_it_is])
+	assert_eq(PhotoBrows.measure(image, found, 1.0), PhotoBrows.measure(image, found), "a drawing is taken as it is")
+	assert_eq(PhotoBrows.lit(image, {"found": false}), 1.0, "nothing to tell the light by without a face")
 
 
 # Was (2026-12-14, the ten photos of the series): every face made from a photo wore brows of its hair's colour -- a

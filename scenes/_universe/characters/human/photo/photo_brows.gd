@@ -94,6 +94,23 @@ const FOLLOW_DEPTH: float = 0.22
 ## between the pupils, the masses still follow the full-size photo's (r = 0.97 and 0.96 at the head, 0.95 at the
 ## body) and 119 and 120 take the same style, where 144 do at 43 px.
 const MIN_PUPILS_PX: float = 18.0
+## A photo's light (lit()): how dark the hollows of a face usually are in it over its skin, its darker pupil and its nostrils, x and y
+## (hollows(), the median of 6 439 people of FFHQ), and the power of each the light a brow takes goes by, the hair, the sex, the age and
+## the origins alike (tools/character/face_survey/brow_light.py): 0.81 deep on the fifth of photos with the darkest hollows, 0.63 on that
+## with the lightest, and in a studio lit from all sides, where black brows were read as brown, 0.55 for 0.72. One person photographed
+## several times follows the same powers (81 people of NoW, a judge only: 0.15 and 0.09 taken one by one), and is then read an eighth
+## nearer to themselves. No further than LIGHT_MOST. The hollows are looked at with so many pixels between the pupils, at the most.
+const LIGHT_USUAL := Vector2(0.0188, 0.0643)
+const LIGHT_TELLS := Vector2(0.097, 0.066)
+const LIGHT_MOST: float = 1.5
+const HOLLOWS_PUPILS: float = 80.0
+## The skin looked at there, on the cheeks and the forehead, and the nostrils' (MediaPipe's landmarks about them); the pupil within this
+## share of the iris; the shares of a hollow's pixels, the darkest, that tell how dark it is.
+const LIT_SKIN: Array = [[50, 101, 118, 117, 123], [280, 330, 347, 346, 352], [9, 107, 66, 69, 108, 151, 337, 299, 296, 336]]
+const NOSTRILS: Array[int] = [98, 97, 2, 326, 327, 294, 278, 344, 440, 275, 4, 45, 220, 115, 48, 64]
+const PUPIL_REACH: float = 0.55
+const PUPIL_DARKEST: float = 0.1
+const NOSTRILS_DARKEST: float = 0.02
 ## The catalogue's eyebrow styles as this measure reads them on our own renders (x the head's mass, y the body's,
 ## z the tail's), on a woman's face and on a man's (a woman's brows are drawn thinner and her brow bone shades them
 ## less), and how deep each reads (STYLE_DEPTH: a sparse style shows the skin between its hairs): each style drawn on
@@ -216,6 +233,12 @@ class Band:
 			out._falls.append(clampf(1.0 - profile[i] / lerpf(top, bottom, i / float(n - 1)), 0.0, 1.0))
 		return out
 
+	## The same as an ordinary light would show it: the light it takes, as a logarithm, times [param lit] (PhotoBrows.lit()).
+	func under(lit: float) -> Band:
+		for i in _falls.size():
+			_falls[i] = 1.0 - pow(1.0 - _falls[i], lit)
+		return self
+
 	## How heavy it is: how far the light falls, summed down the line.
 	func mass() -> float:
 		var total := 0.0
@@ -296,8 +319,9 @@ class Band:
 ## "depth": how far the light falls at the band's darkest, 0 (the skin's) .. 1 (black), the mean of the head's and the
 ## body's (-1 when neither was read): the brows' colour against the skin's, where the mass is their colour times their
 ## height, "thick": that height, where they are at least half as dark as at their darkest (distances between the pupils; -1 when it was
-## not read) }, {} without a face large enough.
-static func measure(image: Image, detection: Dictionary) -> Dictionary:
+## not read) }, {} without a face large enough. [param lit]: the photo's (lit()), for the brows it would show under an ordinary light; a
+## drawing of ours is taken as it is, as the tables below were.
+static func measure(image: Image, detection: Dictionary, lit: float = 1.0) -> Dictionary:
 	if not detection.get("found", false):
 		return {}
 	var points: PackedVector3Array = detection["points"]
@@ -315,13 +339,13 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 		for k in STATIONS.size():
 			var band: Band = Band.across(img, _along(middle, STATIONS[k]), pupils)
 			if band != null:
-				sums[k] += band.mass()
+				sums[k] += band.under(lit).mass()
 				counts[k] += 1
 				if k < 2:
 					depth += Vector2(band.depth(), 1.0)
 		for at: float in THICK_AT:
 			var band: Band = Band.across(img, _along(middle, at), pupils)
-			if band != null and band.depth() >= THICK_DEPTH:
+			if band != null and band.under(lit).depth() >= THICK_DEPTH:
 				band.add_to(section)
 	var out: Dictionary = {}
 	var names: Array[String] = ["head", "body", "tail"]
@@ -331,6 +355,73 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	var thick: float = _half_width(section) * SECTION_STEP
 	out["thick"] = thick if thick > 0.0 else -1.0
 	return out
+
+
+## How much more of the light the brows of a photo ([param image], FaceDetectNative.Detect's [param detection]) would take under an
+## ordinary light, as a logarithm: over 1 where the light comes from all sides or the photo is pale, its hollows no darker than so
+## (LIGHT_USUAL); under 1 where it is a hard one; 1 where they are not read.
+static func lit(image: Image, detection: Dictionary) -> float:
+	var dark: Vector2 = hollows(image, detection)
+	if not dark.is_finite():
+		return 1.0
+	return clampf(pow(maxf(dark.x, 2e-3) / LIGHT_USUAL.x, LIGHT_TELLS.x) * pow(maxf(dark.y, 2e-3) / LIGHT_USUAL.y, LIGHT_TELLS.y),
+			1.0 / LIGHT_MOST, LIGHT_MOST)
+
+
+## How light the darker pupil of a face and its nostrils are over its skin, x and y; not finite where they are not read.
+static func hollows(image: Image, detection: Dictionary) -> Vector2:
+	var none := Vector2(NAN, NAN)
+	if not detection.get("found", false):
+		return none
+	var points: PackedVector3Array = detection["points"]
+	var pupils: float = Vector2(points[468].x, points[468].y).distance_to(Vector2(points[473].x, points[473].y))
+	if pupils < MIN_PUPILS_PX:
+		return none
+	var box := Rect2(points[468].x, points[468].y, 0.0, 0.0)
+	for ring: Array in LIT_SKIN + [NOSTRILS]:
+		for i: int in ring:
+			box = box.expand(Vector2(points[i].x, points[i].y))
+	var part := Rect2i(box.grow(0.1 * pupils)).intersection(Rect2i(Vector2i.ZERO, image.get_size()))
+	if not part.has_area():
+		return none
+	var img: Image = _rgb(image).get_region(part)
+	var shrunk: float = minf(HOLLOWS_PUPILS / pupils, 1.0)
+	if shrunk < 1.0:
+		img.resize(maxi(roundi(part.size.x * shrunk), 1), maxi(roundi(part.size.y * shrunk), 1), Image.INTERPOLATE_TRILINEAR)
+	var at := func(i: int) -> Vector2: return (Vector2(points[i].x, points[i].y) - Vector2(part.position)) * shrunk
+	var skins := PackedFloat32Array()
+	for ring: Array in LIT_SKIN:
+		skins.append(_darkest_of(_lights_in(img, PackedVector2Array(ring.map(at))), 0.5))
+	var pupil: float = INF
+	for iris: int in [468, 473]:
+		var radius: float = 0.0
+		for k in range(1, 5):
+			radius += 0.25 * (at.call(iris) as Vector2).distance_to(at.call(iris + k))
+		var disc := PackedVector2Array()
+		for k in 12:
+			disc.append((at.call(iris) as Vector2) + Vector2.from_angle(TAU * k / 12.0) * PUPIL_REACH * radius)
+		pupil = minf(pupil, _darkest_of(_lights_in(img, disc), PUPIL_DARKEST))
+	skins.sort()
+	return Vector2(pupil, _darkest_of(_lights_in(img, PackedVector2Array(NOSTRILS.map(at))), NOSTRILS_DARKEST)) / maxf(skins[1], 1e-3)
+
+
+## The light (linear) of the pixels of [param img] inside [param outline], sorted.
+static func _lights_in(img: Image, outline: PackedVector2Array) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var box := Rect2(outline[0], Vector2.ZERO)
+	for corner in outline:
+		box = box.expand(corner)
+	for y in range(maxi(ceili(box.position.y), 0), mini(floori(box.end.y), img.get_height() - 1) + 1):
+		for x in range(maxi(ceili(box.position.x), 0), mini(floori(box.end.x), img.get_width() - 1) + 1):
+			if Geometry2D.is_point_in_polygon(Vector2(x, y), outline):
+				out.append(img.get_pixel(x, y).srgb_to_linear().get_luminance())
+	out.sort()
+	return out
+
+
+## The light [param share] of the pixels of [param sorted] (_lights_in()'s) are under; INF without enough of them.
+static func _darkest_of(sorted: PackedFloat32Array, share: float) -> float:
+	return sorted[int(share * (sorted.size() - 1))] if sorted.size() >= 6 else INF
 
 
 ## The catalogue's eyebrow style nearest [param measures] (measure()'s) on a [param female] or male face, by its head,

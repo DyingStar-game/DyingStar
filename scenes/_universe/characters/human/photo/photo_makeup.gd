@@ -32,6 +32,10 @@ const SHADOW_FROM: float = 0.5
 const SHADOW_ADDS: Array[float] = [2.2, 2.9, 1.9]
 ## The odds of make-up from which some is worn: a mascara, whatever else.
 const WORN_FROM: float = 0.5
+## What a pair of glasses takes off what the network gives of the first six (their logarithms; it learnt on eyes that wore none): with it
+## put back, as many women are told made up behind glasses as without. Of 65 told by eye behind theirs (tools/character/face_survey/
+## glasses_law.py, 2026-12-29), it finds a line on 6 in 10 of those who wear one, 2 in 10 without this; a shadow it does not tell there.
+const GLASSES_TAKE: Array[float] = [1.0, 1.7, 1.4, 0.9, 1.2, 1.0]
 ## The line made-up eyes are given where only PhotoTraits' network saw them: the usual one, thin.
 const LINE_UNTOLD: int = 1
 
@@ -109,11 +113,16 @@ static func lids(image: Image, points: PackedVector3Array) -> Dictionary:
 
 ## What of CharacterAppearance's a woman's eyes wear: { "eye_liner", "eye_under", "eye_shadow", "shadow_colour", "eyelashes" }, nothing
 ## (0) of each for bare ones. [param told]: what the eyes' network gives (TOLD numbers; empty without it), [param read]: lids()' (and
-## "white": the light of the white of the eyes, linear, as far as it was read; {} where nothing was), [param traits]: PhotoTraits.read()'s.
+## "white": the light of the white of the eyes, linear, as far as it was read; {} where nothing was), [param traits]: PhotoTraits.read()'s
+## (and "glasses", PhotoLines': GLASSES_TAKE).
 static func of(told: PackedFloat32Array, read: Dictionary, traits: Dictionary) -> Dictionary:
 	var out: Dictionary = {"eye_liner": 0, "eye_under": 0, "eye_shadow": 0, "shadow_colour": 0, "eyelashes": 0}
 	var worn: bool = float(traits.get("eyes", 0.0)) >= WORN_FROM
 	if told.size() == TOLD:
+		if PhotoLines.wears_glasses(traits):
+			told = told.duplicate()
+			for k in GLASSES_TAKE.size():
+				told[k] += GLASSES_TAKE[k]
 		out["eye_liner"] = _steps(told, LINE_TOLD, LINE_FROM)
 		out["eye_under"] = _steps(told, UNDER_TOLD, UNDER_FROM)
 		var colour: int = colour_of(told, read, traits["groups"])
