@@ -181,6 +181,7 @@ uniform sampler2D nova_grain : filter_linear_mipmap_anisotropic, repeat_enable;
 // Far lighting (terrain_far_light.gdshaderinc) is included by terrain_biome.gdshader and
 // terrain_biome_nova.gdshader themselves, before this body: FarGround.lights_itself looks for that
 // include in the shader's own code.
+#include "res://assets/_universe/environment/terrain/terrain_stand_in.gdshaderinc"
 // Must match `_wrap` in planet_terrain.gd.  Tiling scales are snapped to
 // integer multiples of 1/WRAP so the pattern is seamless across the wrap
 // (UV differs by scale×WRAP×integer between chunks → integer = no seam).
@@ -1056,6 +1057,7 @@ vec3 nova_tri_normal(float layer, mat3 pm, float s, vec3 w, vec3 n, float k, vec
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	// Recover the surface position for triplanar UV.
 	// For terrain vertices CUSTOM0 is zero so VERTEX + CUSTOM0 == VERTEX.
 	// For skirt vertices VERTEX is at the dropped position and CUSTOM0
@@ -1111,6 +1113,9 @@ bool in_depth_pass(mat4 inv_view, mat4 projection) {
 
 
 void fragment() {
+	if (stand_in_underside(VERTEX)) {
+		discard;
+	}
 	// ── Base biome colour from vertex color ─────────────────────────
 	vec3 biome_color = mix(base_color.rgb, COLOR.rgb, vertex_color_strength);
 

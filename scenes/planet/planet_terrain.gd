@@ -90,6 +90,13 @@ const LOD_MORPH_NEAR_M := 1500.0
 const SPEED_LOD_STEPS := [[1000.0, 0.5], [3000.0, 0.25]]
 ## A step already taken is left only below this share of its speed...
 const SPEED_LOD_EXIT := 0.8
+## Only chunks crossed in less than this (s) are coarsened so: a wider one is few, and stays in sight for long. Without it
+## the scale reached the base pixels, their centres being thousands of km away: from 3 000 m/s on, the whole planet was
+## drawn with 4 chunks, a coast as straight as their cells (2026-12-22).
+const SPEED_LOD_CROSS_S := 8.0
+## Nor is the chunk the camera flies over, this share of its width away or nearer: its centre being tens of km off, the scale
+## put the camera, 6 km above the ground, over a chunk 94 km wide, for two seconds of a descent (2026-12-23).
+const SPEED_LOD_OVER := 0.75
 ## ...and only once the speed has stayed there this long (ms): a ship easing off for a moment
 ## does not rebuild the fine ring just to drop it again.
 const SPEED_LOD_HOLD_MS := 2000
@@ -132,6 +139,10 @@ const NEAR_SLOTS_KEPT := 2
 ## or more, and on a smaller one, whose workers also load the scenes and the shaders.
 const NEAR_SLOTS_KEPT_UNSEEN := 0
 const NEAR_SLOTS_KEPT_UNSEEN_FEW_THREADS := 1
+## A backlog drain that started nothing waits DRAIN_BARREN_BASE_MS << n before the next (n drains in a row, at
+## most DRAIN_BARREN_MAX_STEPS: 32 ms, 64 ms… 1 s). See _drain_barren.
+const DRAIN_BARREN_BASE_MS := 16
+const DRAIN_BARREN_MAX_STEPS := 6
 ## Threads from which the far lane comes on top of the near slots; below, it is one of them (_near_slot_count).
 const FAR_LANE_OWN_THREADS := 8
 ## Every stitch mask (PlanetChunk.STITCH_LEFT | RIGHT | BOTTOM | TOP).
@@ -182,6 +193,23 @@ const CHUNK_WORK := preload("res://scenes/planet/chunk_work.gd")
 ## Maximum concurrent mesh-generation worker tasks.
 ## Set to 4 so all 4 HEALPix children of a split pixel compute in parallel.
 @export_range(1, 8) var max_mesh_tasks: int = 4
+
+## Visual mesh tasks of ALL client terrains together on the WorkerThreadPool: a third of its threads (at least one).
+## A mesh task ends by writing the disk cache (ChunkDiskCache.write_mesh_pending), which reads the mesh back from
+## the RenderingServer, and a worker thread's read-back waits for the main thread to serve it (see join_task).
+## max_mesh_tasks is per terrain: the Nova game view builds every body of the system at once, 18 of them x 4 = 71
+## tasks for 24 threads, and every thread of the pool sat in that read-back. A frame drawn meanwhile that needed
+## the pool itself (the main thread then waits on a lock, not on the GPU) never ended, and no read-back was ever
+## served: with tarsis_4's chunk cache filled, the game view hung at start-up every time (2026-11-26).
+## The rest of the pool stays free for the engine and the cache reads.
+static var _pool_mesh_budget := -1
+## A chunk built in less than this (ms) stays out of the disk cache. Writing one reads it back from the graphics card, and
+## a read-back holds the next frame until the card is done with all it was drawing: over new ground, 60 chunks a second
+## built in 10 ms each, that halved the frame rate (30 against 52 images/s on tarsis_4, 2026-12-28). Back over known ground,
+## the chunks are all there after the same 4 s, read or built.
+const CACHE_FROM_BUILD_MS := 25.0
+## The client terrains that have submitted mesh tasks, to count them all (_pool_mesh_tasks_in_flight).
+static var _mesh_task_terrains: Array = []
 
 ## ── Editor navigation ─────────────────────────────────────────────
 ## Longitude (degrees) used by the "Go to lon/lat" button below.
@@ -257,6 +285,8 @@ var _terrain_mult: float = 1.0
 ## The fast-flight share of the terrain mult (SPEED_LOD_STEPS; 1.0 below the first step and
 ## on the server), and since when a finer one has been due (-1: none).
 var _speed_lod_scale: float = 1.0
+## The width (m) from which a chunk escapes it (speed_lod_span; 0: none is coarsened).
+var _speed_lod_span: float = 0.0
 ## Where a client keeps its meshes. Read by initialize, before the cache opens: opening it under another key
 ## clears the folder.
 var mesh_cache_base: String = ChunkDiskCache.BASE_DIR
@@ -493,6 +523,12 @@ var _backlog_keys: Dictionary = {}
 ## While _drain_backlog runs: the chunks it put back, kept out of the backlog until it is done.
 var _backlog_draining: bool = false
 var _backlog_held: Array[Dictionary] = []
+## Drains in a row that started nothing (every chunk tried went back to wait for its tiles or lines), and the
+## time (ms) before which the next one is not tried: a body whose tiles never come (9 far chunks of tarsis_4,
+## 4.8 ms each, every frame: 43 ms of every frame, 14 fps standing still, 2026-12-09) asks again 32 ms later,
+## then 64, up to 1 s (DRAIN_BARREN_MAX_STEPS). A chunk newly wanted asks at once.
+var _drain_barren: int = 0
+var _drain_next_ms: int = 0
 ## Where the camera looks, in the planet's frame (unit; zero on the server and in the editor).
 var _view_dir_local: Vector3 = Vector3.ZERO
 ## The camera and view the backlog's and the assembly queue's priorities were last worked out for.
@@ -508,6 +544,10 @@ var _admit_queue: Array[String] = []
 ## Keys of chunks found replaced by an assembly, to take off screen under RETIRE_BUDGET_MS. Waiting for
 ## step 2 of the next update (4 Hz, under STALE_BUDGET_MS) kept old and new ground stacked ~2 s longer.
 var _retired: Array[String] = []
+## Keys of the chunks on screen that the last LOD update did not want: each stays until what replaces it
+## has all come, and is drawn as a stand-in meanwhile (lod_stand_in, terrain_far_light.gdshaderinc) — a
+## coarse one stands metres over the real ground where it is hollow, a ceiling over a player under it.
+var _stand_ins: Dictionary = {}
 
 ## ── Initial-load tracking ─────────────────────────────────────────
 var _initial_ready_emitted: bool = false
@@ -565,6 +605,8 @@ var _nova_job_seq := 0
 var _nova_laid_from := Vector3.INF
 const NOVA_RELAY_STEP_M := 30.0
 const NOVA_KEEP := 1.25
+## How fast the camera goes over the ground (m/s, _update_speed_lod).
+var _cam_speed := 0.0
 ## Time given to making scatter nodes in one frame, milliseconds (and NOVA_NODES_MIN nodes whatever they
 ## take, so the queue always moves). A fine chunk has hundreds of nodes; a node takes about half a
 ## millisecond to make. Made at once they took 24 to 37 ms; 100 a frame, then 30, still left frames of
@@ -632,6 +674,7 @@ var _last_local_cam: Vector3 = Vector3.ZERO
 var _desired_cache: Dictionary = {}
 var _desired_cache_cam: Vector3 = Vector3.INF
 var _desired_cache_mult: float = -1.0
+var _desired_cache_span: float = -1.0
 ## How far the camera may move (m) before any decision of the last traversal could change: the smallest
 ## gap, over every node it looked at, between the camera distance and the threshold that node was
 ## judged against (split, LOD tier, backface, horizon). Measured during the pass, so the reuse is exact:
@@ -653,6 +696,8 @@ class LodPass extends RefCounted:
 	## already in the mesh disk cache is cut by.
 	var mult: float
 	var full_mult: float
+	## From this width (m) on, a chunk is cut by full_mult whatever the speed (speed_lod_span).
+	var fast_span: float
 	## Camera altitude above the real surface (_cam_alt_above_surface).
 	var alt: float
 	## The LOD tier edges (lod0..lod2_distance), for the slack.
@@ -667,6 +712,13 @@ class LodPass extends RefCounted:
 	var slack: float = INF
 	## Chunks cut finer than the fast-flight scale allowed, their meshes being known.
 	var known_splits: int = 0
+
+	## The mult a chunk [param diag] across, [param dist] away, is judged by.
+	func mult_of(diag: float, dist: float = INF) -> float:
+		if full_mult == mult or diag >= fast_span:
+			return full_mult
+		gap(dist - diag * SPEED_LOD_OVER)
+		return mult if dist > diag * SPEED_LOD_OVER else full_mult
 
 	## Note a gap between a distance and the threshold it was judged against.
 	func gap(value: float) -> void:
@@ -691,6 +743,7 @@ var _lod_task: int = -1
 var _lod_result: Dictionary = {}
 var _lod_result_cam: Vector3 = Vector3.INF
 var _lod_result_mult: float = -1.0
+var _lod_result_span: float = -1.0
 var _lod_result_slack: float = 0.0
 var _lod_result_usec: int = 0
 ## Whether the running task computes a leaf set (else only a look-ahead traversal).
@@ -1167,7 +1220,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v106%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v108%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -1177,6 +1230,17 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt]).md5_text().substr(0, 16)
+		# "_hpx2" (2026-11-26): the HEALPix neighbours across base faces are right (HEALPix._get_cross_face_neighbor)
+		# and a texel read across a face is turned into that face's axes (HEALPix.neighbor_axis_bits): the ground along
+		# every base-face edge changed, mesh and collision, on EVERY body — all their caches rebuild once. Left out of
+		# relief_signature ON PURPOSE: it would mark every fitted cave and every persisted pad altitude stale on every
+		# body, while only those within a few texels of a face edge moved.
+		_cache_version += "_hpx2"
+		# "_ovl1" (2026-11-26): the ground overlay surfaces (meadow, lunar and forest ground, cliff, dry river bed) are
+		# wound front-up (PlanetChunk._overlay_front_up): lit by the sun instead of from below. Visual meshes only (the
+		# server's collision has no overlay surface): every body's visual cache rebuilds once.
+		if not server_mode:
+			_cache_version += "_ovl1"
 		# Server collision shapes live in a dedicated folder so they don't
 		# mix with client visual-mesh cache entries.  Server-only suffix:
 		# "_colrel1" = chunk-local (float32-safe) faces; "_colbf2" = double-
@@ -1372,6 +1436,14 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 	# by the client on entering GORC range) register themselves.
 	warm_terrain_pads()
 	_pl = _pl_mark("pads", _pl)
+	# The coarsest modifier tiles, which every zone lookup ends up reading (PlanetData.MODIFIER_PIN_NSIDE): decoded
+	# on workers now, not by the first chunk that needs one (an n1 tile of tarsis_3: 210 ms on the main thread).
+	if not is_server and not Engine.is_editor_hint():
+		var _pin_data := planet_data
+		for tile: Vector2i in planet_data.pinned_modifier_tiles_to_warm():
+			_modifier_warm_tasks["mp_n%d_p%d" % [tile.x, tile.y]] = PerfTasks.add_task("terrain:modifier_warm",
+					func() -> void: _pin_data.get_chunk_modifiers(tile.x, tile.y), false, "modifier tile")
+	_pl = _pl_mark("modifier_pin", _pl)
 
 	_initialized = true
 	if LavaSettings.simulated_craters and not Engine.is_editor_hint() and lava_runtime == null:
@@ -3074,7 +3146,7 @@ func _update_terrain() -> void:
 	var _tk := _perf_begin()
 	_collect_lod_task()
 	_prefetch_step()
-	if (_desired_cache_cam != Vector3.INF and _desired_cache_mult == _lod_mult()
+	if (_desired_cache_cam != Vector3.INF and _desired_cache_mult == _lod_mult() and _desired_cache_span == _speed_lod_span
 			and local_cam.distance_to(_desired_cache_cam) < _desired_cache_slack):
 		desired = _desired_cache
 		_perf_end("terrain_reuse", _tk)
@@ -3134,7 +3206,8 @@ func _update_terrain() -> void:
 		# the sort compares each many times.
 		var prio := {}
 		for key in _new_keys:
-			prio[key] = build_priority(desired[key].center, local_cam, _view_dir_local)
+			prio[key] = build_priority(desired[key].center, local_cam, _view_dir_local,
+					_chunk_side_m(desired[key]))
 		_new_keys.sort_custom(func(a: String, b: String) -> bool:
 			return prio[a] < prio[b])
 	var _tks := _perf_begin()
@@ -3162,6 +3235,7 @@ func _update_terrain() -> void:
 	for key: String in _active_chunks:
 		if not desired.has(key):
 			stale.append(key)
+	_mark_stand_ins(stale, desired)
 	# Examined under STALE_BUDGET_MS, resuming where the last update stopped so every one is reached.
 	var t_stale := Time.get_ticks_usec()
 	var n_stale := stale.size()
@@ -4345,6 +4419,7 @@ func _new_pass(cam: Vector3, horizon_dot: float, geom: Dictionary, track_slack: 
 	p.horizon_dot = horizon_dot
 	p.mult = _lod_mult()
 	p.full_mult = _terrain_mult
+	p.fast_span = _speed_lod_span
 	p.alt = _cam_alt_above_surface
 	p.tier_edges = PackedFloat64Array([planet_data.lod0_distance, planet_data.lod1_distance,
 			planet_data.lod2_distance])
@@ -4385,12 +4460,13 @@ func _traverse(p: LodPass, nside: int, ipix: int, depth: int) -> void:
 	var center_dir: Vector3 = geom[0]
 	var center_pos := center_dir * planet_data.radius
 	var chunk_diag: float = geom[1]
-	var dist := _lod_dist(p, center_dir, p.mult)
+	var mult := p.mult_of(chunk_diag, _lod_dist(p, center_dir, 1.0))
+	var dist := _lod_dist(p, center_dir, mult)
 	# Fast flight (p.mult below p.full_mult): what the chunk would be cut by without it. Ground
 	# already in the mesh disk cache is cut by this one — the scale is there to spare BUILDING a ring
 	# crossed in seconds, and reading a known mesh back costs no mesh task.
 	var dist_full := dist
-	if p.full_mult != p.mult:
+	if p.full_mult != mult:
 		dist_full = _lod_dist(p, center_dir, p.full_mult)
 
 	# Client-side back-face culling (skip chunks behind the planet)
@@ -4574,10 +4650,12 @@ func _update_speed_lod() -> void:
 	var n := _cam_history.size()
 	if n < 2 or _speed_lod_off == 1:
 		_speed_lod_scale = 1.0
+		_speed_lod_span = 0.0
 		return
 	var back := mini(n - 1, 4)
 	var seconds := maxf((_cam_history_ms[n - 1] - _cam_history_ms[n - 1 - back]) / 1000.0, UPDATE_INTERVAL)
 	var speed := _cam_history[n - 1].distance_to(_cam_history[n - 1 - back]) / seconds
+	_cam_speed = speed
 	var want := speed_lod_scale(speed, _speed_lod_scale)
 	if want <= _speed_lod_scale:
 		_speed_lod_scale = want
@@ -4591,6 +4669,7 @@ func _update_speed_lod() -> void:
 		_speed_lod_finer_at = now
 		if _speed_lod_scale >= want:
 			_speed_lod_finer_since = -1
+	_speed_lod_span = speed_lod_span(speed, _speed_lod_span) if _speed_lod_scale < 1.0 else 0.0
 	if not Engine.is_editor_hint() and ClientPerf.enabled and get_parent() != null:
 		ClientPerf.gauge("terrain_speed_ms:" + str(get_parent().name), speed)
 		ClientPerf.gauge("terrain_speed_scale:" + str(get_parent().name), _speed_lod_scale)
@@ -4623,11 +4702,20 @@ static func speed_lod_scale(speed: float, current: float) -> float:
 	return scale
 
 
+## The width from which chunks are not coarsened at [param speed] (SPEED_LOD_CROSS_S), a power of two so that the leaf set
+## is not cut anew at every change of speed; [param current], the one in use, is left only well below it.
+static func speed_lod_span(speed: float, current: float) -> float:
+	var wide := maxf(speed, 1.0) * SPEED_LOD_CROSS_S
+	if wide <= current and wide > current * 0.5 * SPEED_LOD_EXIT:
+		return current
+	return pow(2.0, ceilf(log(wide) / log(2.0)))
+
+
 ## The leaf record _traverse would have written for (nside, ipix) — for the
 ## chunks the 2:1 balance pass adds after the traversal.
 func _leaf_info(p: LodPass, nside: int, ipix: int, depth: int) -> Dictionary:
 	var center_dir := HEALPix.pix2vec_nest(nside, ipix)
-	var dist := _lod_dist(p, center_dir, p.mult)
+	var dist := _lod_dist(p, center_dir, p.mult_of(_node_geom_of(p, nside, ipix)[1], _lod_dist(p, center_dir, 1.0)))
 	var key := _chunk_key_hp(nside, ipix)
 	return {
 		"key": key,
@@ -4650,6 +4738,7 @@ func _compute_desired(p: LodPass) -> void:
 	_lod_result = p.out
 	_lod_result_cam = p.cam
 	_lod_result_mult = p.mult
+	_lod_result_span = p.fast_span
 	# Back to metres of camera motion: beyond VIEW_DISTANCE_NEAR_M a distance runs 1/mult as fast as the
 	# camera (_view_scaled); half of it keeps clear of rounding and of the altitude term.
 	_lod_result_slack = 0.5 * p.slack * minf(p.mult, 1.0)
@@ -4700,6 +4789,7 @@ func _adopt_lod_result() -> void:
 	_desired_cache = _lod_result
 	_desired_cache_cam = _lod_result_cam
 	_desired_cache_mult = _lod_result_mult
+	_desired_cache_span = _lod_result_span
 	_desired_cache_slack = _lod_result_slack
 	_lod_result = {}
 	# Not in the editor: ClientPerf is a placeholder there, every call on it is a script error.
@@ -4953,6 +5043,33 @@ static func _flight_has_ancestor(selves: Dictionary, nside: int, ipix: int) -> b
 		if selves.has(_flight_id(ns, ip)):
 			return true
 	return false
+
+
+## Draw the chunks of [param stale] as stand-ins, and those of them [param desired] wants again as ground.
+func _mark_stand_ins(stale: Array[String], desired: Dictionary) -> void:
+	for key: String in _stand_ins.keys():
+		if desired.has(key) or not _active_chunks.has(key):
+			if _active_chunks.has(key):
+				_draw_as_stand_in(key, false)
+			_stand_ins.erase(key)
+	for key: String in stale:
+		if not _stand_ins.has(key):
+			_stand_ins[key] = true
+			_draw_as_stand_in(key, true)
+
+
+## A stand-in is drawn whole with its ground material: a biome's own material (the meadow's, a plain
+## two-sided one) knows nothing of lod_stand_in and kept its underside over the player.
+func _draw_as_stand_in(key: String, on: bool) -> void:
+	var mi: MeshInstance3D = (_active_chunks[key] as Dictionary).get("mesh_instance") as MeshInstance3D
+	if not is_instance_valid(mi):
+		return
+	mi.set_instance_shader_parameter("lod_stand_in", 1.0 if on else 0.0)
+	if mi.mesh == null:
+		return
+	var ground: Material = mi.get_active_material(0)
+	for surface in range(1, mi.mesh.get_surface_count()):
+		mi.set_surface_override_material(surface, ground if on else null)
 
 
 ## Returns true when the area of chunk (nside, ipix) is FULLY covered by
@@ -6051,12 +6168,16 @@ func _queue_mesh_task(info: Dictionary) -> void:
 		"lane": lane,
 	}
 	_mesh_tasks[key] = task_entry
+	if not _mesh_task_terrains.has(self):
+		_mesh_task_terrains.append(self)
 
 	var stitch: int = int(info.get("stitch", 0))
 	var task_id := PerfTasks.add_task("terrain:mesh",
 		func():
+			var began := Time.get_ticks_usec()
 			var mesh: ArrayMesh = PlanetChunk.generate_mesh_healpix(
 				pd, nside, ipix, res, chunk_center, prof, stitch)
+			var build_ms := (Time.get_ticks_usec() - began) / 1000.0
 			if mesh != null:
 				mesh.set_meta(RUNTIME_GROUND_META, runtime_ground)
 			# Its rail modules too, here rather than in the assembly (RailwayTrack.RAILS_META).
@@ -6066,7 +6187,7 @@ func _queue_mesh_task(info: Dictionary) -> void:
 			# The cache write before the mesh is handed over: once assembled,
 			# _split_road_surfaces edits it. On its own thread, not this worker:
 			# it reads the mesh back (PerfTasks.start_thread).
-			if cache != null and _persistable(mesh):
+			if cache != null and build_ms >= CACHE_FROM_BUILD_MS and _persistable(mesh):
 				result_ref[2] = PerfTasks.start_thread("terrain:mesh_save", func() -> void:
 					result_ref[1] = cache.write_mesh_pending(key, lod, mesh, stitch))
 	)
@@ -6080,9 +6201,13 @@ func _drain_backlog() -> void:
 	# voisines, et le backlog peut contenir des centaines d'entrées. Il est rangé par priorité
 	# (build_priority), la meilleure en fin de liste, donc s'arrêter tôt sert d'abord ce qui est
 	# sous le joueur et devant lui.
+	if _drain_barren > 0 and Time.get_ticks_msec() < _drain_next_ms:
+		return
 	var tries := mini(_mesh_task_backlog.size(), (_mesh_slot_count() + FAR_MESH_SLOTS) * 2)
 	if tries > 0:
 		_queue_refresh(_mesh_task_backlog, _backlog_rank_at)
+	var _tried := 0
+	var _waits0 := _stat_tile_waits
 	# A chunk whose tiles are still missing goes back to the backlog — at the same priority, so still
 	# the best: put back at once, the next pop would take it again and spend every try on it. Those
 	# are held aside (_backlog_push) and go back in once the drain is done.
@@ -6096,10 +6221,75 @@ func _drain_backlog() -> void:
 		_backlog_keys.erase(info.key)
 		_queue_mesh_task(info)
 		tries -= 1
+		_tried += 1
 	_backlog_draining = false
+	if _tried > 0 and _stat_tile_waits - _waits0 == _tried:
+		_drain_barren = mini(_drain_barren + 1, DRAIN_BARREN_MAX_STEPS)
+		_drain_next_ms = Time.get_ticks_msec() + (DRAIN_BARREN_BASE_MS << _drain_barren)
+	elif _tried > 0:
+		_drain_barren = 0
 	for info: Dictionary in _backlog_held:
 		_queue_insert(_mesh_task_backlog, info, info.center)
 	_backlog_held.clear()
+
+
+## Visual mesh tasks every client terrain may have on the WorkerThreadPool together ([member _pool_mesh_budget]):
+## a third of the pool's threads (threading/worker_pool/max_threads, the processor count when it is -1), at least 1.
+static func pool_mesh_budget() -> int:
+	if _pool_mesh_budget < 0:
+		var threads := int(ProjectSettings.get_setting("threading/worker_pool/max_threads", -1))
+		if threads <= 0:
+			threads = OS.get_processor_count()
+		_pool_mesh_budget = maxi(1, floori(threads / 3.0))
+	return _pool_mesh_budget
+
+
+## Visual mesh tasks of every client terrain still on the WorkerThreadPool.
+static func _pool_mesh_tasks_in_flight() -> int:
+	var n := 0
+	for i in range(_mesh_task_terrains.size() - 1, -1, -1):
+		var t: Variant = _mesh_task_terrains[i]
+		if is_instance_valid(t):
+			n += (t as PlanetTerrain)._mesh_tasks.size()
+		else:
+			_mesh_task_terrains.remove_at(i)
+	return n
+
+
+## May one more visual mesh task go to the WorkerThreadPool, under the budget of all terrains? The bodies seen from
+## afar (_pool_far) hold at most half of it together while a body the camera is near has chunks waiting: with the
+## whole budget shared first come, first served, the 17 far bodies' coarse chunks (never disk-cached) took every
+## slot for 20 s and tarsis_4's last 43 chunks waited behind them -- a filled-cache start went from 25-33 s to
+## 52-57 s on develop of 2026-11-29 (desktop Gaea_carte_factice\develop_2026-11-29\demarrage, essai_6_diag_pool).
+func _pool_slot_free() -> bool:
+	var budget := pool_mesh_budget()
+	if _pool_mesh_tasks_in_flight() >= budget:
+		return false
+	if not _pool_far():
+		return true
+	var far_tasks := 0
+	var near_waiting := false
+	for t: Variant in _mesh_task_terrains:
+		if not is_instance_valid(t):
+			continue
+		var pt := t as PlanetTerrain
+		if pt._pool_far():
+			far_tasks += pt._mesh_tasks.size()
+		elif not pt._mesh_task_backlog.is_empty():
+			near_waiting = true
+	return not near_waiting or far_tasks < maxi(1, floori(budget / 2.0))
+
+
+## Camera distances, in planet radii, past which a body counts as seen from afar for the shared mesh budget.
+const POOL_FAR_RADII := 3.0
+
+
+## Is this body seen from afar (camera further than POOL_FAR_RADII radii from its centre)? False before the camera
+## is known.
+func _pool_far() -> bool:
+	if planet_data == null or _last_local_cam == Vector3.ZERO:
+		return false
+	return _last_local_cam.length() > POOL_FAR_RADII * planet_data.radius
 
 
 ## Is [param info] one of the far shells, built in their own lane (FAR_MESH_MAX_NSIDE)?
@@ -6114,6 +6304,9 @@ static func _is_far_mesh(info: Dictionary) -> bool:
 ## the far lane too when it is free: a near build lasts a fraction of a second, a far shell waits no longer than
 ## that for it.
 func _mesh_lane_for(info: Dictionary) -> String:
+	# Local: the budget of all terrains together (_pool_slot_free: a third of the pool), on top of the lanes.
+	if not _pool_slot_free():
+		return ""
 	var near_busy := 0
 	var far_busy := 0
 	var borrowed := 0
@@ -6190,9 +6383,15 @@ func _mesh_slot_count() -> int:
 ## Which chunk to build first: the squared distance from [param cam] to [param center], stretched
 ## by [method PlanetLod.view_weight] for lying away from [param view] (zero: distance alone). The
 ## chunk under the player still comes first — it is metres away, the rest kilometres.
-static func build_priority(center: Vector3, cam: Vector3, view: Vector3) -> float:
+## [param side_m] (the chunk's side, 0 = not weighed): the distance counted in chunk sides, so the big coarse
+## chunks of the far ground come before the fine ones near the camera that a closer level would want. After a
+## jump (Nova's "go to", 500 m to 1 000 km up) the far ground stayed empty 5 to 20 s, the dust sea drawn over the
+## hole in square steps along the chunks' edges (2026-12-06); the chunk underfoot (metres away) still comes first.
+static func build_priority(center: Vector3, cam: Vector3, view: Vector3, side_m := 0.0) -> float:
 	var to := center - cam
 	var d2 := to.length_squared()
+	if side_m > 0.0:
+		d2 = d2 / maxf(side_m * side_m, 1.0) * 1.0e6
 	if view == Vector3.ZERO or d2 <= 0.0:
 		return d2
 	return PlanetLod.view_stretched(d2, to.dot(view) / sqrt(d2))
@@ -6242,6 +6441,7 @@ func _backlog_push(info: Dictionary) -> void:
 	if _backlog_draining:
 		_backlog_held.append(info)
 		return
+	_drain_barren = 0  # newly wanted: served at the next drain
 	_queue_insert(_mesh_task_backlog, info, info.center)
 
 
@@ -6250,7 +6450,8 @@ func _backlog_push(info: Dictionary) -> void:
 ## the chunk's centre; it and the priority are kept on the item ("_center", "_prio").
 func _queue_insert(queue: Array, item: Dictionary, center: Vector3) -> void:
 	item["_center"] = center
-	item["_prio"] = build_priority(center, _last_local_cam, _view_dir_local)
+	item["_side"] = _chunk_side_m(item)
+	item["_prio"] = build_priority(center, _last_local_cam, _view_dir_local, item["_side"])
 	queue.insert(queue.bsearch_custom(item, _serve_later), item)
 
 
@@ -6264,10 +6465,16 @@ func _queue_refresh(queue: Array, rank_at: Array) -> void:
 	if _last_local_cam.distance_to(rank_at[0]) < QUEUE_RESORT_M and not turned:
 		return
 	for item: Dictionary in queue:
-		item["_prio"] = build_priority(item["_center"], _last_local_cam, _view_dir_local)
+		item["_prio"] = build_priority(item["_center"], _last_local_cam, _view_dir_local, float(item.get("_side", 0.0)))
 	queue.sort_custom(_serve_later)
 	rank_at[0] = _last_local_cam
 	rank_at[1] = _view_dir_local
+
+
+## The side (m) of the chunk [param info] describes (its HEALPix pixel), 0 when it names no nside.
+func _chunk_side_m(info: Dictionary) -> float:
+	var ns := int(info.get("nside", 0))
+	return HEALPix.pixel_side_length(ns, planet_data.radius) if ns > 0 and planet_data != null else 0.0
 
 
 ## Service order: [param a] before [param b] in the array when it is to be served LATER.
@@ -6640,9 +6847,11 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	data.nova = body
 	_nova_read_descs(data)
 	_pl_mark("nova_descs", tk)
-	# A game the editor runs listens to the Nova dock (NovaLink). One body at a time: the first on the line.
+	# A game the editor runs listens to the Nova dock (NovaLink). One body at a time: the first on the line,
+	# or the one the game view stands on (NovaLink.only_body).
 	if EngineDebugger.is_active() and not Engine.is_editor_hint() \
-			and not EngineDebugger.has_capture(NovaLink.CHANNEL):
+			and not EngineDebugger.has_capture(NovaLink.CHANNEL) \
+			and (NovaLink.only_body == "" or NovaLink.only_body == data.planet_name):
 		var link := NovaLink.new()
 		link.body_name = data.planet_name
 		add_child(link)
@@ -7553,7 +7762,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounte
 
 	_perf_end("asm:rails", _tk)
 	_tk = _perf_begin()
-	# asm:zones split (debug_perf): asm:caves, asm:volcano, asm:fumaroles, asm:scree.
+	# asm:zones split (debug_perf): asm:caves, asm:volcano, asm:dm, asm:fumaroles, asm:scree.
 	var _ztk := _perf_begin()
 	# ---------- Point-biome 3D instances at close LODs ----------
 	if decor and lod <= 2:
@@ -7585,8 +7794,10 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounte
 	_perf_end("asm:caves", _ztk)
 	_ztk = _perf_begin()
 	_acquire_volcano_nodes(info)
-	_acquire_dm_chains(info)
 	_perf_end("asm:volcano", _ztk)
+	_ztk = _perf_begin()
+	_acquire_dm_chains(info)
+	_perf_end("asm:dm", _ztk)
 	_ztk = _perf_begin()
 	# Fumarole vents: decoration of the finest LOD (FumaroleSpawner).
 	if decor and lod == 0 and not is_server and planet_data.has_fumaroles():
@@ -7631,7 +7842,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounte
 	var _roads_mesh: ArrayMesh = null
 	if mesh and mesh.has_meta("roads_mesh"):
 		_roads_mesh = mesh.get_meta("roads_mesh")
-	if _chunk_cache and mesh and not info.get("_from_disk_cache", false):
+	if info.has("_cache_pending"):
 		# Gate on the SAME pyramid tile the mesh sampled (coarse chunks read a
 		# coarse tile, not the finest), so a good coarse bake isn't rejected.
 		var _ht := TileResidency.chunk_tile(planet_data, info.nside, info.ipix)
@@ -7642,7 +7853,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounte
 		var _ok := _ht.x >= 0 and planet_data.has_usable_tile(_ht.x, _ht.y) \
 				and _persistable(mesh) \
 				and not planet_data.chunk_cache_ineligible(info.nside, info.ipix, true)
-		var _pending := String(info.get("_cache_pending", ""))
+		var _pending := String(info["_cache_pending"])
 		info.erase("_cache_pending")
 		if not _pending.is_empty():
 			# Written by the mesh worker: publishing it is a rename.
@@ -9136,6 +9347,7 @@ func _clear_all_chunks() -> void:
 	_desired_cache_cam = Vector3.INF  # the next pass recomputes from scratch
 	_admit_queue.clear()
 	_retired.clear()
+	_stand_ins.clear()
 	for key in _active_chunks.keys():
 		_remove_chunk(key)
 	_node_geom.clear()
@@ -9165,7 +9377,7 @@ func _warn_version_mismatch(data: PlanetData) -> void:
 	if data.remote_source.version != data.chunk_data_version:
 		push_warning("[PlanetTerrain] '%s': manifest.json is data_version %s but the tile service serves %s "
 				% [data.planet_name, data.chunk_data_version, data.remote_source.version]
-				+ "(channel %s) — pull the export or publish it." % StreamChannel.configured_name())
+				+ "(channel %s) — pull the export or publish it." % StreamChannel.configured_name(data.planet_name))
 
 
 func _get_chunk_populate_zones(info: Dictionary) -> Array:
