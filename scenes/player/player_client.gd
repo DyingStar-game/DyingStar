@@ -1032,6 +1032,8 @@ func _physics_process(delta: float) -> void:
 
 	if dir_vect:
 		player.input_direction = dir_vect
+		if EmoteCatalog.walks_at(player.emote_key) > 0.0:
+			player.emote_key = ""  # a step of our own ends an emote that walks: we see it before the server says so
 	else:
 		player.input_direction = Vector2.ZERO
 	# send move_direction
@@ -3198,7 +3200,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 				player.tap_hold_until_ms = Time.get_ticks_msec() + int(ScreenPoke.HOLD_KEEP_S * 1000.0)
 		elif action.begins_with("emote:") and action != _last_emote_action:
 			_last_emote_action = action
-			var emote: String = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key
+			var emote: String = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key, "" when one is over
 			if _sfx_live or emote != BodyHands.REACH_EMOTE:  # the last door worked before we came is old
 				player.emote_key = emote
 			var reached: Variant = BodyHands.parse_reach(action)  # with the point the hand goes to, or not
@@ -3402,11 +3404,11 @@ func _sample_locomotion(delta: float) -> void:
 ## smoothed on top (LOCO_SMOOTH_RATE) because it arrives in 30 Hz bursts. Pressing Shift showed the
 ## run 0.6 s later (playtest 2026-10-19). Only we see our own animation, so this guess never becomes
 ## state (ADR 0002); the remote avatars keep the measured motion. Not seated, weightless, in the air
-## or in god mode, nor walked back by the server (a mine layer falling): there the keys do not set the gait.
+## or in god mode, nor walked by the server (a mine layer falling, an emote that walks): there the keys do not set the gait.
 func _owner_gait_from_keys() -> bool:
 	return not player.remote_player and player.seated_role == "" and not player.floating \
 			and not player.god_mode and not _airborne \
-			and Time.get_ticks_msec() >= _retreat_until_ms
+			and Time.get_ticks_msec() >= _retreat_until_ms and EmoteCatalog.walks_at(player.emote_key) <= 0.0
 
 
 ## The gait the keys ask for after one frame, in the body's frame (x right, y forward, m/s): from

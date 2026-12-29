@@ -181,6 +181,9 @@ const GROUNDED: StringName = &"grounded"
 @export var emote_dance: StringName = &"Dance"
 ## Wheel emote "celebration" (single clip, same rules as emote_dance).
 @export var emote_celebration: StringName = &"Celebration"
+## Wheel emote "walk_now_we_are_free": a loop whose steps go as fast as the server walks the body with it (EmoteCatalog, "walks").
+## Empty/missing -> the emote is skipped.
+@export var emote_walk_now_we_are_free: StringName = &"ds_walk_now_we_are_free"
 ## Wheel emote "crying" (single clip, same rules as emote_dance).
 @export var emote_crying: StringName = &"Crying"
 ## Wheel emote "drink" (single clip, same rules as emote_dance).

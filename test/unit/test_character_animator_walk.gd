@@ -171,3 +171,60 @@ func test_a_body_that_turns_on_the_spot_goes_on_standing() -> void:
 	_live()
 	assert_eq(_animator._current, &"Turn90_L", "a set that has a clip for it")
 	assert_eq(_animator._stance_now(), _animator.stance_width, "whose feet are too wide apart")
+
+
+# The emote that walks
+
+const FREE := &"ds_walk_now_we_are_free"
+
+
+## The server says "emote:walk_now_we_are_free:<n>", and the body goes off.
+func _walk_free() -> void:
+	_body.emote_key = "walk_now_we_are_free"
+	_go(0.0)
+	_live()
+
+
+func test_the_walking_emote_plays_while_the_body_goes() -> void:
+	_walk_free()
+	assert_eq(_animator._current, FREE, "at once, before it has gone anywhere")
+	for speed: float in [0.48, 0.4, 0.55]:  # up a slope, down another
+		_go(speed)
+		for frame in 90:
+			_live()
+		assert_eq(_animator._current, FREE)
+		assert_almost_eq(_anim.speed_scale * 0.481, speed, 0.01, "its feet go with the ground at %.2f m/s" % speed)
+
+
+func test_the_walking_emote_ends_when_told() -> void:
+	_walk_free()
+	_go(0.48)
+	_live()
+	_body.emote_key = ""  # "emote::<n>"
+	_live()
+	assert_eq(_animator._current, &"ds_walk", "it goes on walking")
+
+
+## The end was said while this client was not told (a hitch, another zone): what the body does says it too.
+func test_the_walking_emote_ends_when_the_body_does_something_else() -> void:
+	for speed: float in [0.0, 1.5]:
+		_walk_free()
+		_go(0.48)
+		_live()
+		_go(speed)
+		for frame in 30:
+			_live()
+		assert_eq(_animator._current, FREE, "half a second is a step of a stair")
+		for frame in 45:
+			_live()
+		assert_ne(_animator._current, FREE, "at %.1f m/s" % speed)
+		assert_eq(_body.emote_key, "", "asked again, it plays again")
+
+
+func test_the_other_emotes_end_with_a_step() -> void:
+	_body.emote_key = "dance"
+	_live()
+	assert_eq(_animator._current, ANIM_SET.emote_dance)
+	_go(0.48)
+	_live()
+	assert_eq(_animator._current, &"ds_walk")

@@ -9,6 +9,7 @@ extends Node
 
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 const GOD_MODE := preload("res://scenes/player/god_mode.gd")
+const LED_WALK := preload("res://scenes/player/led_walk.gd")
 ## How long a body waits for the ground under it before being released anyway. Generous: a cold start
 ## regenerates every chunk on worker threads, and being released early is exactly the bug.
 const SPAWN_GROUND_TIMEOUT: float = 20.0
@@ -218,25 +219,27 @@ var _vault_cooldown: float = 0.0          # seconds before another vault may sta
 ## Step-up: a short, SILENT scripted glide onto a low obstacle (no vault clip, keeps momentum) — smooth,
 ## speed-independent, and no cooldown so stairs climb freely. Same parent-frame (local) convention.
 var _stepping: bool = false
-## Walk back (server_retreat; MineSite: the layer a player broke falls in front of them): the walk, driven as if the
-## player held the key that takes them that way, so the ground, the step-up and every collision act as usual. It
-## stops after the distance, after RETREAT_MAX_S, or once blocked (less than RETREAT_STALL_M gained in RETREAT_STALL_S).
+## The walk the server has the body do, over its owner's keys (LED_WALK; null: none), and what for: back from a mine layer that
+## falls (server_retreat), or along with an emote that walks (EmoteCatalog, "walks").
+enum Led { RETREAT, EMOTE }
+var _led: LED_WALK = null
+var _led_for: Led = Led.RETREAT
+## The walk back: how fast (m/s), and for how long (s) at most.
 const RETREAT_SPEED := 4.0
 const RETREAT_MAX_S := 3.0
-const RETREAT_STALL_S := 0.5
-const RETREAT_STALL_M := 0.2
-var _retreat_left_m := 0.0
-var _retreat_dir_local := Vector3.ZERO  # parent-frame direction, flattened on the ground at the start
-var _retreat_from := Vector3.ZERO  # parent-frame position at the last progress check
-var _retreat_frame: Node = null
-var _retreat_deadline_ms := 0
-var _retreat_check_ms := 0
 var _retreat_count := 0
+## An emote's walk is over once something has held the body this long (s), less than that much further (m) meanwhile, or after so
+## long (s) with no ground under it.
+const EMOTE_WALK_STALL_S := 1.0
+const EMOTE_WALK_STALL_M := 0.15
+const EMOTE_WALK_AIR_S := 0.4
+var _led_air_s: float = 0.0
 ## Throttle for the step-up refusal print (see _report_step_refusal): it would otherwise fire 60x/s.
 var _step_report_at: int = 0
 var _step_start: Vector3 = Vector3.ZERO
 var _step_end: Vector3 = Vector3.ZERO
 var _step_time: float = 0.0
+var _step_s: float = 0.0  # how long this glide lasts
 ## The node the step / vault points above were sampled in (the parent at the glide's start). A glide
 ## spans several ticks and a reparent can land in between: walking out of the spawn building, the
 ## doorstep IS a step, and the building -> planet reparent fires on that very threshold. The building-
@@ -534,11 +537,7 @@ func server_action_received(data: Dictionary) -> void:
 			_walk_speed_target = clampf(float(data.get("value", player.walk_speed)),
 				player.walk_speed_min, player.walk_speed_max)
 		"emote":
-			# Play an emote on this body for everyone. Validate the key, then replicate it as an event.
-			var emote_key: String = str(data.get("key", ""))
-			if not EmoteCatalog.get_emote(emote_key).is_empty():
-				_emote_count += 1
-				player.server_send_properties_to_client({"action": "emote:%s:%d" % [emote_key, _emote_count]})
+			_server_play_emote(str(data.get("key", "")))
 		"toggle_flashlight":
 			# Server-authoritative: flip the state and replicate it so the owner AND other players
 			# see the torch (replicated as a state, not the action — a missed event can't desync it).
@@ -1573,6 +1572,8 @@ func _physics_process_impl(delta: float) -> void:
 	var _tp: int = Time.get_ticks_usec() if PropNet.prof_on else 0
 	_flush_spawn_queue()  # the wheel's spawns wait for the physics step: they need a ground raycast
 	_process_stance_request()  # apply a queued crouch/stand here: the headroom ray needs the space state
+	if _led != null and not _may_be_led():
+		_end_led_walk(false)  # seated, in bed, weightless, flying: what the body does now tells everyone it is over
 	if player.is_jumping and _stance != 0:
 		player.is_jumping = false  # crouched under something: the stand-up was refused, so is the jump
 	_server_update_carried_item(delta)
@@ -1635,8 +1636,8 @@ func _physics_process_impl(delta: float) -> void:
 		_apply_client_rotation(player.input_from_server["rotation"], player.input_from_server["frame"])
 		if player.piloting:
 			player.input_direction = Vector2.ZERO  # seated in a vehicle: no walking
-	if _retreat_left_m > 0.0:
-		_server_update_retreat()  # walking back: it holds the walk key, over whatever the owner sends
+	if _led != null:
+		_server_update_led_walk(delta)  # it holds the walk key, over whatever the owner sends
 
 	if player.god_mode:
 		# God mode (dev free-flight): fly the body where the camera looks, gravity off, collision off.
@@ -1714,8 +1715,8 @@ func _physics_process_impl(delta: float) -> void:
 	# Owner-driven gait: sprint (Shift held) or the mouse-wheel-chosen walk speed (Player.gait_speed,
 	# the same rule the owner's animation follows from its keys).
 	var speed: float = player.gait_speed(_sprint_held, _walk_speed_target, _stance, player.hands_item != null)
-	if _retreat_left_m > 0.0:
-		speed = RETREAT_SPEED
+	if _led != null:
+		speed = _led.speed
 
 	# GDD: no air control. Only the grounded branch below steers the horizontal velocity; once airborne
 	# we leave it alone, so a jump carries the run-up momentum and its distance follows the take-off
@@ -1757,8 +1758,10 @@ func _physics_process_impl(delta: float) -> void:
 	# won't step up on its own). Taller obstacles are the vault's job. Started here, then driven by
 	# _server_update_step for a smooth, speed-independent climb.
 	var _ts: int = Time.get_ticks_usec() if PropNet.prof_on else 0
+	# A slope reads as steps too, and the glide goes up it at 3.3 m/s whatever the gait: a slow walk the server leads takes a step only
+	# when something holds it.
 	var _step_started: bool = player.is_on_floor() and player.input_direction != Vector2.ZERO \
-			and _try_start_step_up(move_direction)
+			and (_led == null or _led_for == Led.RETREAT or _led.is_held()) and _try_start_step_up(move_direction)
 	if PropNet.prof_on:
 		PropNet.prof_p_step_usec += Time.get_ticks_usec() - _ts
 	if _step_started:
@@ -2164,6 +2167,9 @@ func _try_start_step_up(move_dir: Vector3) -> bool:
 	_step_start = player.position
 	_step_end = (frame as Node3D).to_local(landing) if frame is Node3D else landing
 	_step_time = 0.0
+	_step_s = player.step_up_duration
+	if _led != null:  # at its own pace
+		_step_s = maxf(_step_s, (landing - player.global_position).slide(player.up_direction).length() / _led.speed)
 	_stepping = true
 	_drop_vertical_speed()  # the glide owns the height now
 	return true
@@ -2256,7 +2262,7 @@ func _server_update_step(delta: float) -> void:
 		_stepping = false  # the frame it was measured in is gone: let the normal walk take over
 		return
 	_step_time += delta
-	var s: float = clampf(_step_time / maxf(player.step_up_duration, 0.01), 0.0, 1.0)
+	var s: float = clampf(_step_time / maxf(_step_s, 0.01), 0.0, 1.0)
 	player.position = _step_start.lerp(_step_end, smoothstep(0.0, 1.0, s))
 	_emit_move()
 	if s >= 1.0:
@@ -3407,6 +3413,7 @@ func _relay_reach(at: Variant, anyway: bool = false) -> void:
 			return
 		at = null
 	_last_reach_ms = now
+	_stop_emote_walk()
 	_emote_count += 1
 	player.server_send_properties_to_client({"action": BodyHands.reach_action(_emote_count, at)})
 
@@ -4084,69 +4091,95 @@ func reseat(kept: Dictionary) -> bool:
 ## RETREAT_SPEED, facing the way they look: MineSite sends the one who broke a layer down the gallery, away from its
 ## falling blocks. Not seated, weightless, in bed nor in god mode. Shown on the owner's own body ("retreat:" event).
 func retreat(dir: Vector3, distance: float) -> void:
-	var frame := player.get_parent() as Node3D
-	if frame == null or distance <= 0.0 or player.piloting or player.floating or player.god_mode \
-			or is_instance_valid(player.lying_on):
+	if not _may_be_led():
 		return
-	var up: Vector3 = player.up_direction
-	var flat := dir - up * dir.dot(up)
-	if flat.length_squared() < 1.0e-6:
+	var walk := LED_WALK.new()
+	if not walk.toward(player, player.up_direction, dir, distance, RETREAT_SPEED, RETREAT_MAX_S):
 		return
-	_retreat_dir_local = (frame.global_basis.inverse() * flat).normalized()
-	_retreat_frame = frame
-	_retreat_from = player.position
-	_retreat_left_m = distance
-	var now := Time.get_ticks_msec()
-	_retreat_deadline_ms = now + int(RETREAT_MAX_S * 1000.0)
-	_retreat_check_ms = now + int(RETREAT_STALL_S * 1000.0)
+	_end_led_walk()
+	_led = walk
+	_led_for = Led.RETREAT
 	_retreat_count += 1
 	player.server_send_properties_to_client({"action": "retreat:on:%d" % _retreat_count})
 
 
-## The walk key that takes a body facing [param body_basis] along the world direction [param dir_world]: the
-## input_direction (x right, y back, as the owner's keys send it), unit length, or zero when it points up or down.
-static func retreat_input(body_basis: Basis, dir_world: Vector3) -> Vector2:
-	var local := body_basis.inverse() * dir_world
-	var key := Vector2(local.x, local.z)
-	return key.normalized() if key.length_squared() > 1.0e-6 else Vector2.ZERO
-
-
-## One tick of the walk back: done, blocked or moved to another frame ends it; else it holds the walk key.
-func _server_update_retreat() -> void:
-	var frame := player.get_parent() as Node3D
-	var now := Time.get_ticks_msec()
-	if frame == null or frame != _retreat_frame or now >= _retreat_deadline_ms or player.piloting or player.god_mode:
-		_end_retreat()
+## Play the emote [param key] on this body, for everyone; nothing for a key the catalogue does not know. One that walks takes the
+## body with it, and is refused to who could not walk it: seated, in bed, weightless, a load in the arms, or walked back already.
+func _server_play_emote(key: String) -> void:
+	if EmoteCatalog.get_emote(key).is_empty():
 		return
-	var gained: float = (player.position - _retreat_from).dot(_retreat_dir_local)
-	if gained >= _retreat_left_m:
-		_end_retreat()
+	var pace: float = EmoteCatalog.walks_at(key)
+	if pace > 0.0 and (not _may_be_led() or player.hands_item != null or (_led != null and _led_for == Led.RETREAT)):
 		return
-	if now >= _retreat_check_ms:
-		if gained < RETREAT_STALL_M:
-			_end_retreat()  # against a block, a truck or a wall: as far as it goes
-			return
-		_retreat_left_m -= gained
-		_retreat_from = player.position
-		_retreat_check_ms = now + int(RETREAT_STALL_S * 1000.0)
-	player.input_direction = retreat_input(player.global_basis, frame.global_basis * _retreat_dir_local)
+	_stop_emote_walk()
+	if pace > 0.0:
+		_stance_request = 0  # it stands up for it, if there is room
+		_led = LED_WALK.new()
+		_led.ahead(player, pace)
+		_led.stall_s = EMOTE_WALK_STALL_S
+		_led.stall_m = EMOTE_WALK_STALL_M
+		_led_for = Led.EMOTE
+		_led_air_s = 0.0
+	_emote_count += 1
+	player.server_send_properties_to_client({"action": "emote:%s:%d" % [key, _emote_count]})
 
 
-## The walk back is over: the owner's keys again (the last ones it sent: it only sends a change).
-func _end_retreat() -> void:
-	if _retreat_left_m <= 0.0:
-		return
-	_retreat_left_m = 0.0
-	_retreat_frame = null
+## Another gesture takes over from an emote that walks: the body stops, and nobody has to be told, the other gesture says it.
+func _stop_emote_walk() -> void:
+	if _led != null and _led_for == Led.EMOTE:
+		_end_led_walk(false)
+
+
+## May the server walk this body: on its feet, under gravity, and not flown by a developer?
+func _may_be_led() -> bool:
+	return player.get_parent() is Node3D and not player.piloting and not player.floating and not player.god_mode \
+			and not is_instance_valid(player.lying_on)
+
+
+## One tick of a walk the server leads: it holds the walk key until the walk is over (LED_WALK), or, for an emote, until the player does
+## anything else.
+func _server_update_led_walk(delta: float) -> void:
+	var key: Vector2 = Vector2.ZERO
+	if _led_for != Led.EMOTE or not _emote_walk_broken(delta):
+		key = _led.key(player, delta)
+	if key == Vector2.ZERO:
+		_end_led_walk()
+	else:
+		player.input_direction = key
+
+
+## Does something end the walk of an emote now: a step of the owner's own, a jump, a crouch, a load taken, or no more ground?
+func _emote_walk_broken(delta: float) -> bool:
+	_led_air_s = 0.0 if player.is_on_floor() else _led_air_s + delta
+	return _held_key() != Vector2.ZERO or player.is_jumping or _stance != 0 or _stance_request != 0 \
+			or player.hands_item != null or _led_air_s > EMOTE_WALK_AIR_S
+
+
+## The walk key the owner holds: the last one it sent, it only sends a change.
+func _held_key() -> Vector2:
 	var sent: Variant = player.input_from_server.get("input_direction")
-	player.input_direction = sent if sent is Vector2 and not player.piloting else Vector2.ZERO
-	player.server_send_properties_to_client({"action": "retreat:off:%d" % _retreat_count})
+	return sent if sent is Vector2 and not player.piloting else Vector2.ZERO
+
+
+## The walk the server led is over: the owner's keys again. [param tell]: say so to the clients, unless they see it otherwise.
+func _end_led_walk(tell: bool = true) -> void:
+	if _led == null:
+		return
+	_led = null
+	player.input_direction = _held_key()
+	if not tell:
+		return
+	if _led_for == Led.RETREAT:
+		player.server_send_properties_to_client({"action": "retreat:off:%d" % _retreat_count})
+	else:
+		_emote_count += 1
+		player.server_send_properties_to_client({"action": "emote::%d" % _emote_count})  # no emote any more
 
 
 ## A step or vault stores an endpoint in the old frame. It must not resume
 ## after a teleport or a switch to free flight and pull the player back there.
 func cancel_scripted_motion() -> void:
-	_end_retreat()
+	_end_led_walk()
 	_stepping = false
 	_vaulting = false
 	_vault_cooldown = 0.0

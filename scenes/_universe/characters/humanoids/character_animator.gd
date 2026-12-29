@@ -76,6 +76,9 @@ const TIER_HYSTERESIS: float = 0.35
 ## near a boundary (an NPC, or a player parked on wheel tier 2.5) sits on it permanently instead of
 ## just crossing it. The first change is still instant: only a second one within this window waits.
 const TIER_MIN_HOLD: float = 0.25
+## An emote that walks (EmoteCatalog, "walks") is over once the body has stood, or gone this many times faster than it, for this long (s).
+const EMOTE_OUTRUN: float = 1.6
+const EMOTE_ASTRAY_S: float = 1.0
 ## Standing-idle life: how long (s, drawn between the two) the base idle plays before a random idle variation, played once.
 const IDLE_GAP_MIN: float = 8.0
 const IDLE_GAP_MAX: float = 18.0
@@ -272,6 +275,7 @@ var _emote_idle: StringName = &""
 var _emote_exit: StringName = &""
 var _emote_seen: String = ""  # last player.emote_key processed, to detect a fresh request
 var _emote_key: String = ""  # the emote under way, while _emote_phase is not NONE
+var _emote_astray_s: float = 0.0  # how long (s) the body has not gone with an emote that walks
 var _vault_clip: StringName = &""  # resolved climb clip while a vault plays (&"" = none)
 var _tools_held: bool = true  # see _hold_tools
 var _vault_seen: String = ""  # last player.vault_key processed, to detect a fresh vault (like emotes)
@@ -1180,7 +1184,7 @@ func _select_clip(delta: float) -> StringName:
 		else:
 			_start_emote(_player.emote_key)
 	if _emote_phase != EmotePhase.NONE:
-		var emote_clip: StringName = _emote_clip(speed)
+		var emote_clip: StringName = _emote_clip(speed, delta)
 		if emote_clip != &"":
 			_reset_idle()
 			return emote_clip
@@ -1282,6 +1286,7 @@ func _start_emote(key: String) -> void:
 		_emote_phase = EmotePhase.NONE
 		return
 	_emote_phase = EmotePhase.ENTER if _has(_emote_enter) else EmotePhase.HOLD
+	_emote_astray_s = 0.0
 
 ## Resolve an emote role (enter/idle/exit) to a clip via the CharacterAnimationSet field it names.
 func _emote_field(def: Dictionary, role: String) -> StringName:
@@ -1290,8 +1295,17 @@ func _emote_field(def: Dictionary, role: String) -> StringName:
 	return anim_set.get(def[role])
 
 ## Clip for the current emote, or &"" when it has just ended. Moving triggers the exit clip (or drops the
-## emote if it has none). _on_anim_finished advances ENTER -> HOLD and ends EXIT / one-shot emotes.
-func _emote_clip(speed: float) -> StringName:
+## emote if it has none), but for one that walks: that one goes at the body's pace, and is over once the body
+## no longer goes with it. _on_anim_finished advances ENTER -> HOLD and ends EXIT / one-shot emotes.
+func _emote_clip(speed: float, delta: float = 0.0) -> StringName:
+	var walks: float = EmoteCatalog.walks_at(_emote_key)
+	if walks > 0.0:
+		var along: bool = speed >= MOVE_EPSILON and speed <= walks * EMOTE_OUTRUN
+		_emote_astray_s = 0.0 if along else _emote_astray_s + delta
+		if _emote_astray_s <= EMOTE_ASTRAY_S:
+			return _paced(_emote_idle, speed)
+		_end_emote()  # the server said it was over (PlayerServer), and that word was lost
+		return &""
 	if _emote_phase == EmotePhase.EXIT:
 		return _clip_or(_emote_exit, _idle)
 	if speed >= MOVE_EPSILON:  # moving cancels an ENTER/HOLD emote
