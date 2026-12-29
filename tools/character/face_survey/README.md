@@ -111,8 +111,8 @@ cd ~/datasets/ffhq
    On its 20 validation people (metrical, mean per person, 2026-12-26): the sliders fitted straight to the scans 0.45 mm (they
    can make real faces; 0.41 since 2026-12-28, ../real_heads/README.md), the mean face of a person's sex, age and origins 1.65, the character made of the front photo 1.46, of
    the front and both sides 1.44. With the heads sculpted again and the shape read in the picture (2026-12-28): 1.36 from the front, 1.40 with
-   both sides, the mean face 1.68; size aside (`--protocol nonmetrical`) 1.16, 1.18 and 1.41: heads of ours are larger than real ones. Not run
-   again since turned heads are read as such (2026-12-29), which is what the side photos ask for. Before the reader's own errors were told apart from the face's shape (`misread.py`,
+   both sides, the mean face 1.68. With turned heads read as such (2026-12-29): 1.36 and 1.33, the side photos helping at last; size aside
+   (`--protocol nonmetrical`) 1.15, 1.10 and the mean face 1.41: heads of ours are larger than real ones. Before the reader's own errors were told apart from the face's shape (`misread.py`,
    ../real_heads/README.md) and foreheads were a woman's and a man's, those were 1.77, 1.68 and 1.64: women came out with a man's
    brow, broad and older than their photo. Putting the whole face right by how it reads once drawn took it away from the scans at each
    time (1.51, 1.62, 1.71) while it brought it nearer the photo on pictures: that is not a judge of shape.
@@ -372,7 +372,7 @@ What it is worth (2026-12-28). None of Ava-256's 256 people taught it: they tell
 what sets a face at rest apart from those of people like it, the landmarks alone tell 0.34, and 0.30 of its relief; with the network's word
 0.42 and 0.39. Smiling, 0.23 and 0.18, then 0.30 and 0.25. DAViD's own reading of the same photos tells 0.44 of the relief at rest: a photo
 from the front shows no more of how far forward a face stands. On NoW's 20 scans, which taught nothing, the face made of
-one photo from the front is 1.16 mm from the person's, for 1.41 of the usual face of their sex, age and origins (`eval_now.py`, their size
+one photo from the front is 1.15 mm from the person's, for 1.41 of the usual face of their sex, age and origins (`eval_now.py`, their size
 left aside; 1.36 for 1.68 with it): 18 % nearer, where the network taught on our drawings alone made it 11.
 
 Taught too from three quarters of the captured people (`--people=12 --fold=0`), it told no more of the others: 0.35 of their relief for 0.36.
