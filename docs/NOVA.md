@@ -85,6 +85,43 @@ Les roches du scatter gardent la première matière. À régler avec « Variatio
 projet (`regolith_grey`, clarté moyenne 0,16) faisait des flaques noires ; `regolith_grey_2` (0,82) convient
 avec le gain par défaut.
 
+« Fondu du bord » règle la largeur du bord de ces plages : 0,07 (la valeur de toujours) donne un bord net, 0,3 et
+plus mêle peu à peu les deux matières, comme les plages bleu-vert des champs de cristaux. Une seconde matière qui a
+l'albédo et la taille de motif de la première n'est qu'une autre teinte : le shader ne relit alors aucune image.
+
+### Couleur du soir (pierre caméléon)
+
+Le corindon au chrome et au vanadium change de couleur quand la lumière rougit. « Couleur du soir » donne la force
+de cet effet (0 = aucun, la valeur par défaut) et les teintes que prennent alors les deux premières matières.
+
+Quand le sol vire, c'est l'atmosphère de la planète qui le dit : `AtmosphereProfile.evening_sines` cherche, avec le
+calcul qui colore déjà la lumière de l'étoile, à quelles hauteurs l'air lui a pris assez de bleu. Sur Tarsis 3, de 24° à
+10° au-dessus de l'horizon ; sur Tarsis 4, de 18° à 7°. Changer l'air d'une planète déplace donc son soir tout seul.
+Seul l'air compte : un voile de poussière ou une tempête ne fait pas un soir en plein midi. Sans air, le sol vire quand
+l'étoile se couche. Le calcul est fait une fois par planète, au chargement. Chaque point du sol lit ensuite la hauteur de
+l'étoile là où il est, donc la limite du soir se voit aussi de loin, et les teintes restent toute la nuit.
+
+### Champs de cristaux de Tarsis 3
+
+- Le sol (`nova/archetypes/crystalline-crystalline_fields.tres`) est un tapis d'éclats laiteux, avec des plages
+  bleu-vert. Les modèles semés (`assets/planets/tarsis_3/environment/crystal_field/`) gardent leur propre matière
+  (`crystal_field.gdshader`) : « Teinte de la roche » est décochée dans leurs
+  couches.
+- Chaque grand cristal d'un bouquet ou d'un géant a sa pièce dure (nœuds `-convcolonly` du modèle) : une seule
+  enveloppe autour du bouquet arrêterait le joueur dans le vide entre deux cristaux.
+- Le tapis d'éclats reste sous 30 cm de haut (`SHADOW_MIN_PROUD_M`) : il ne porte pas d'ombre. Il est vu à 45 m, et les
+  couches vues à moins de 100 m sont découpées en blocs de 100 m au lieu de 200 (`SHORT_VIEW_M`). Mesuré dans Nova en
+  1600 × 900 : 21 ms de carte graphique avant ces deux règles et l'allègement des modèles, 7,2 après, 4,3 sans aucun
+  cristal.
+- Cette matière relit les plages, la couleur du soir et les teintes du sol, pour qu'un tertre se fonde dans le sol et
+  qu'un cristal prenne la couleur de l'endroit où il pousse. Si l'on change dans le profil la part, la taille ou le
+  fondu des plages, le gain, le contraste, la rugosité ou les teintes, il faut reporter la valeur dans les trois
+  `crystal_field_*.tres`, rangés à côté des modèles. Le gain y est celui du profil multiplié par 0,4 (`albedo_multiplier`).
+- Trois valeurs communes à tous les shaders servent à cela, écrites à chaque image par `PlanetTerrain` :
+  `nova_evening_here` (0 le jour, 1 le soir et la nuit, là où est la caméra), `nova_to_planet` (axes du monde vers ceux
+  de la planète) et,
+  déjà là, `nova_cam_cell` / `nova_cam_rest`.
+
 ### Occlusion, rugosité, hauteur ; matières d'ambientCG
 
 - Une matière du sol peut porter une troisième image (« Occlusion, rugosité, hauteur », une carte par canal

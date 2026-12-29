@@ -21,7 +21,7 @@ const NOT_AXES := ["name", "color_hex", "biome_type", "biome_index", "coverage",
 ## Bump when what a chunk bakes for Nova changes (vertex channels, routing).
 const BAKE_VERSION := 5
 ## Columns of the parameter texture, one RGBA float texel each (see terrain_biome.gdshader, nova_*).
-const PARAM_COLUMNS := 23
+const PARAM_COLUMNS := 25
 ## The ground shader with Nova's code compiled in (terrain_biome.gdshader leaves it out, for every other body).
 const NOVA_SHADER := "res://assets/_universe/environment/terrain/terrain_biome_nova.gdshader"
 ## The micro-grain every ground can lay over itself close to the camera ("ground/grain_*", "ground/sparkle_*"),
@@ -1129,6 +1129,12 @@ func refresh_ground() -> void:
 		for k in 3:
 			_params_img.set_pixel(19 + k, id, cor["c%d" % k])
 		_params_img.set_pixel(22, id, Color(float(cor.clarity), 0.0, 0.0, 0.0))
+		# Columns 23 and 24: the first two materials' tints when the star is low, beside them how much and the softness of
+		# the second's edge.
+		var night: Color = resolve(id, "ground/night_tint")
+		_params_img.set_pixel(23, id, Color(night.r, night.g, night.b, float(resolve(id, "ground/night_share"))))
+		night = resolve(id, "ground/layer2_night_tint")
+		_params_img.set_pixel(24, id, Color(night.r, night.g, night.b, float(resolve(id, "ground/layer2_soft"))))
 		# Then the sparkle's density, the first material's roughness offset, the grain's strength.
 		_params_img.set_pixel(12, id, Color(float(resolve(id, "ground/sparkle_density")),
 				float(resolve(id, "ground/roughness_offset")), float(resolve(id, "ground/grain_strength")), 0.0))
