@@ -4,25 +4,34 @@ Triangulating each of a hand's 21 points on its own leaves holes (a finger behin
 one camera sees the point) and lets a bad view bend a finger where no finger bends. Here a hand is one model: a rigid
 palm, hinges for the finger joints, bone lengths that stay the same through the take (measured on it, both hands
 mirrored), and its pose on every frame is the one that lands best on the points of ALL the cameras together:
-  - a point seen by a single camera still counts: the bones around it say how far it is;
+  - a point seen by a single camera still counts: the bones around it say how far it is, and the hand hangs from the
+    end of its forearm, which the whole body gives (its size alone says it to 10 cm or 20: a hand put on the back of
+    the head floated behind it);
   - a view whose points disagree with the others (a hand it cannot see, drawn on the elbow in front of it) loses its
     weight, point by point and as a whole;
+  - when no more than two cameras read the hand (arms folded: it is slid under the other arm), the two to believe are
+    those that make, put together, a hand of a hand's size at the end of its forearm (see Hand.listen); and if even
+    they read it badly, it is taken to keep still on that forearm, as its best read frames show it (Hand.held_still);
   - the pose moves smoothly: a change of speed costs in proportion, not squared, so a still hand is still and a clap
     is still a clap, with no averaging window;
   - joints keep to what a hand can do, and the hand to what its forearm lets it do (a hand seen edge-on by one
     camera reads as well from the back as from the palm: it used to turn right over in four frames and back); what
     no camera sees is bridged by the motion before and after;
-  - the two hands do not go through each other, and a point one hand hides from a camera hardly counts there: the
-    detector draws the hidden hand on the one in front, with confidence, which turned the palms of a clap 45 deg
-    away from each other.
+  - the two hands do not go through each other, and a point the other hand or the other arm hides from a camera hardly
+    counts there: the detector draws the hidden hand on what is in front, with confidence, which turned the palms of
+    a clap 45 deg away from each other, and pointed at the floor a hand slid under the other arm.
 
 Solved over the whole take by Gauss-Newton (banded in time, the bone lengths as a border): a few seconds a hand.
 
 Hand frame (right hand; the left one is its mirror image): x towards the thumb, y along the middle finger's
 metacarpal, z out of the palm. Fingers flex about x towards +z.
 """
+import itertools
+import warnings
+
 import numpy as np
 from scipy.linalg import solveh_banded
+from scipy.ndimage import median_filter
 
 POINTS = 21
 FINGER_BASES = (5, 9, 13, 17)
@@ -67,8 +76,9 @@ VIEW_ROBUST = 9.0  # mrad: a view whose typical point is further off than this l
 ACCEL_WRIST = 0.0015
 ACCEL_TURN = 1.0 * DEG
 ACCEL_ANGLE = 2.0 * DEG
-HIDDEN_WEIGHT = 0.05  # what a point behind the other hand still counts
-HIDDEN_BEHIND = 0.012  # m: further from the camera than the other hand's flesh by this much, it is hidden
+HIDDEN_WEIGHT = 0.05  # what a point behind the other hand or arm still counts
+HIDDEN_BEHIND = 0.012  # m: further from the camera than the other's flesh by this much, it is hidden
+ARM_RADII = (0.045, 0.035)  # m: the flesh round the upper arm and the forearm
 # m: two hands read this close to each other by a camera (fully under the first) are one hand read twice: the reading
 # of the one behind says nothing, even where that hand would show.
 READ_TWICE = (0.010, 0.020)
@@ -84,10 +94,35 @@ ROLL_LIMITS = np.array([-95.0, 95.0]) * DEG
 FLEX_LIMITS = np.array([-80.0, 80.0]) * DEG
 ASIDE_LIMITS = np.array([-45.0, 30.0]) * DEG
 WRIST_SIGMA = 5.0 * DEG
+HANG_SIGMA = 0.015  # m: how well the end of the forearm says where the hand begins
+HANG_PAST = 0.017  # m: the hand's own first point is that much past the body's wrist, along the forearm (measured...
+HANG_FRAMES = 15  # ...again on each take, on the frames two cameras see the hand, when there are this many)
 START_MARGIN = 10.0 * DEG  # a triangulated palm this far past those limits is not a start
 START_TURN = 15.0 * DEG  # nor one that turns faster than this a frame (at 30 fps) from the frames around it
 # The elbow's hinge gives the roll its zero: it counts from the first sine of the elbow's bend, fully at the second.
 HINGE_SEEN = (0.3, 0.6)
+
+# Two cameras that read the same hand make one of a hand's size, on its wrist. What costs 1 (then squared): how far each
+# is from the hand they make (mrad), its size (log of the ratio), its distance to the body's wrist (m), its bend past
+# what a wrist can do (rad).
+PAIR_ERROR = 10.0
+PAIR_SIZE = 0.2
+PAIR_AWAY = 0.05
+PAIR_BEND = 10.0 * DEG
+PAIR_NONE = 9.0  # costlier than this, no two cameras make a hand: all of them are heard, as they read
+PAIR_SWITCH = 30.0  # what believing two others from one frame to the next costs
+PAIR_POINTS = 8  # points both must have read
+TRUST_FRAMES = 15  # a camera is not believed for one frame and doubted on the next
+WELL_SCORED = 3.5  # a hand scored this much is where it is read 9 times out of 10; 1 in 2 from 3.0 up, 1 in 6 below
+# While cameras misread it and less than two score it well, a hand is taken to keep still on its forearm: what turning
+# it, or a finger, by this much from one frame to the next (at 30 fps) costs one sigma, and how much lower than the
+# stretch's best (a share of it) a frame's score is when it has nothing left to say.
+HELD_TURN = 0.2 * DEG
+SCORE_DROP = 0.12
+FAINT = 0.5  # the two believed are heard down to this much under the score the others need
+UNHEARD = (25.0, 40.0)  # mrad: a camera this far from the hand the two make starts to lose its say, has none
+WELL_READ = 6.0  # mrad: two cameras further than this from the hand they make read it badly: less sure, by as much
+SPANS = ((0, 5), (0, 9), (0, 13), (0, 17), (5, 17), (5, 6), (9, 10), (13, 14), (17, 18), (6, 7), (10, 11))
 
 
 # The flesh round the bones, to keep the two hands out of each other: balls (m) along each bone, given by the two
@@ -232,6 +267,21 @@ def _steady(turns, frames, rate):
     return np.array(chain[::-1])
 
 
+def _cheapest_way(cost, change):
+    """The row to be on at each column of cost (S, T) so that the whole way costs least, a change of row included."""
+    states, T = cost.shape
+    total, came_from = cost[:, 0].copy(), np.zeros((states, T), int)
+    for t in range(1, T):
+        best = int(total.argmin())
+        stay = total <= total[best] + change
+        came_from[:, t] = np.where(stay, np.arange(states), best)
+        total = np.where(stay, total, total[best] + change) + cost[:, t]
+    way = [int(total.argmin())]
+    for t in range(T - 1, 0, -1):
+        way.append(int(came_from[way[-1], t]))
+    return way[::-1]
+
+
 def _balls(points):
     """Centres (T, B, 3) of the balls round a hand's bones."""
     share = BALL_SHARE[None, :, None]
@@ -265,8 +315,11 @@ PRIOR_A, PRIOR_B = _priors()
 class Hand:
     """One hand's pose on every frame, and what the cameras say of it."""
 
-    def __init__(self, side, observed, weight, wrist_observed, wrist_weight, P, shoulder=None, elbow=None):
-        self.shoulder, self.elbow = shoulder, elbow  # (T, 3) world, NaN where unknown; None: no arm known
+    def __init__(self, side, observed, weight, wrist_observed, wrist_weight, P, shoulder=None, elbow=None,
+                 body_wrist=None):
+        # (T, 3) world, NaN where unknown; None: no arm known.
+        self.shoulder, self.elbow, self.body_wrist = shoulder, elbow, body_wrist
+        self.other_arm = None  # the other side's (shoulder, elbow, wrist), the same way
         self.mirror = np.array([-1.0, 1.0, 1.0]) if side == 0 else np.ones(3)
         # Normalised image points (C, T, 22, 2) and their confidence: the hand's 21, then the body model's wrist.
         self.observed = np.concatenate([observed, wrist_observed[:, :, None]], axis=2)
@@ -277,8 +330,95 @@ class Hand:
         self.turn = np.tile(np.eye(3), (self.T, 1, 1))
         self.angles = np.tile(REST, (self.T, 1))
         self.view_weight = np.ones(observed.shape[:2])
+        self.faint = np.zeros(weight.shape)  # (C, T, 21): the weight of the points scored just too low to be used
+        self.trust = np.ones(observed.shape[:2])  # (C, T): what each camera's reading is worth beside the others'
+        self.noise = np.ones(self.T)  # how much worse than usual the hand is read
+        self.score = np.zeros(observed.shape[:2])  # (C, T): of the hand's typical point
+        self.hidden = np.zeros(self.T, bool)  # the frames where cameras misread it and less than two read it well
         self.read_apart = None  # (C, T): how far from the other hand's points this one's were read (normalised units)
         self.error = None
+
+    def listen(self, X, valid, wrist3d, shape):
+        """Find the cameras that really read the hand, and give the others no say. X, valid: its points triangulated
+        one by one (T, 21, 3), (T, 21); wrist3d: the body's wrist (T, 3). Returns them, with the hand the two best
+        cameras make where another one misled them.
+
+        The detector draws a hand wherever it expects one. Slid under the other arm, a hand comes back drawn on the
+        elbow in front of it from one side, shrunk to 5 cm on the wrist from another, with the same scores as from
+        the camera that does see its fingers come out: whichever the fit starts from, it can land on. But two readings
+        of different things make, put together, a hand of 1 to 7 cm, or one away from its arm."""
+        C, model = len(self.P), hand_points(REST[None], shape)[0]
+        observed, read = self.observed[:, :, :POINTS], self.weight[:, :, :POINTS] + self.faint > 0
+        spans = np.array(SPANS)
+        length = np.linalg.norm(model[spans[:, 0]] - model[spans[:, 1]], axis=1)
+        pairs = list(itertools.combinations(range(C), 2))
+        cost = np.full((len(pairs) + 1, self.T), PAIR_NONE)
+        made, off = np.full((len(pairs), self.T, POINTS, 3), np.nan), np.full((len(pairs), C, self.T), np.inf)
+        with warnings.catch_warnings(), np.errstate(all="ignore"):
+            warnings.simplefilter("ignore", RuntimeWarning)  # a frame no two cameras read: all NaN
+            for i, pair in enumerate(pairs):
+                rows = [observed[c][..., k, None] * self.P[c][2] - self.P[c][k] for c in pair for k in (0, 1)]
+                H = np.linalg.svd(np.stack(rows, axis=-2))[2][..., -1, :]
+                both = read[pair[0]] & read[pair[1]]
+                Y = np.where(both[..., None], H[..., :3] / H[..., 3:], np.nan)
+                error = 1000.0 * np.linalg.norm(self.reproject(Y)[0] - observed, axis=-1)
+                off[i] = np.nan_to_num(np.nanmedian(np.where(read, error, np.nan), axis=2), nan=np.inf)
+                size = np.linalg.norm(Y[:, spans[:, 0]] - Y[:, spans[:, 1]], axis=2) / length
+                wrong = [off[i][list(pair)].max(axis=0) / PAIR_ERROR,
+                         np.nanmedian(np.abs(np.log(size)), axis=1) / PAIR_SIZE,
+                         np.nan_to_num(np.linalg.norm(Y[:, 0] - wrist3d, axis=1)) / PAIR_AWAY]
+                if self.elbow is not None:
+                    along, forearm = Y[:, 9] - Y[:, 0], wrist3d - self.elbow
+                    cos = (along * forearm).sum(axis=1)
+                    bend = np.arccos(cos / np.linalg.norm(along, axis=1) / np.linalg.norm(forearm, axis=1))
+                    wrong.append(np.maximum(0.0, np.nan_to_num(bend) - FLEX_LIMITS[1]) / PAIR_BEND)
+                total = np.minimum(np.nan_to_num(np.sum(np.square(wrong), axis=0), nan=np.inf), 3.0 * PAIR_NONE)
+                cost[i] = np.where(both.sum(axis=1) >= PAIR_POINTS, total, PAIR_NONE)  # too few points: no telling
+                made[i] = Y
+        X, valid = X.copy(), valid.copy()
+        way = np.array(_cheapest_way(cost, PAIR_SWITCH))
+        changes = np.nonzero(np.diff(way))[0] + 1
+        for frames in np.split(np.arange(self.T), changes):
+            i = way[frames[0]]
+            if i == len(pairs):
+                continue
+            sure = frames[cost[i, frames] < PAIR_NONE]
+            if sure.size == 0:
+                continue
+            away = (off[i][:, sure] - UNHEARD[0]) / (UNHEARD[1] - UNHEARD[0])
+            trust = np.where(np.isfinite(away), 1.0 - np.clip(away, 0.0, 1.0), 1.0)
+            noise = np.maximum(1.0, off[i][list(pairs[i])][:, sure].max(axis=0) / WELL_READ)
+            # Where these two read too little to tell, what they told before and after holds.
+            for c in range(C):
+                self.trust[c, frames] = np.interp(frames, sure, median_filter(trust[c], TRUST_FRAMES, mode="nearest"))
+            self.noise[frames] = np.interp(frames, sure, median_filter(noise, TRUST_FRAMES, mode="nearest"))
+            misled = frames[self.trust[:, frames].min(axis=0) < 0.5]
+            X[misled], valid[misled] = made[i, misled], np.isfinite(made[i, misled]).all(axis=2)
+            valid[np.setdiff1d(misled, sure)] = False
+            for c in pairs[i]:
+                self.weight[c, misled, :POINTS] = np.maximum(self.weight[c, misled, :POINTS], self.faint[c, misled])
+        well_read = ((self.trust > 0.5) & (self.score >= WELL_SCORED)).sum(axis=0) >= 2
+        self.hidden = median_filter((self.trust.min(axis=0) < 0.5) & ~well_read, TRUST_FRAMES, mode="nearest")
+        for frames in self._hidden_stretches():
+            for c in range(C):
+                self._best_read_first(c, frames)
+        return X, valid
+
+    def _hidden_stretches(self):
+        """The runs of frames where the hand is hidden, an array of indices each."""
+        runs = np.split(np.arange(self.T), np.nonzero(np.diff(self.hidden))[0] + 1)
+        return [frames for frames in runs if self.hidden[frames[0]]]
+
+    def _best_read_first(self, c, frames):
+        """Of a hidden hand, camera c's best scored frames tell the pose, the others hardly count: the same still hand
+        read at 3.3 lay on its fingertips, at 3.0 it was 15 deg off, which made 50 deg once in space."""
+        weight = self.weight[c, frames, :POINTS]
+        read = (weight > 0).sum(axis=1) >= PAIR_POINTS
+        if not read.any():
+            return
+        typical = np.nanmedian(np.where(weight[read] > 0, weight[read], np.nan), axis=1)
+        drop = 1.0 - typical / np.percentile(typical, 90)
+        self.weight[c, frames[read], :POINTS] *= np.clip(1.0 - drop / SCORE_DROP, HIDDEN_WEIGHT, 1.0)[:, None]
 
     def start_from(self, X, valid, wrist3d, shape, fps):
         """Lay the palm on the triangulated points where there are enough of them, bridge the rest. A palm its
@@ -311,6 +451,7 @@ class Hand:
                 past = np.abs(angle - np.clip(angle, limits[0], limits[1])) * share
                 possible &= ~(np.nan_to_num(past) > START_MARGIN)
             good = good[possible[good]]
+        self._start_alike_while_hidden(turns, good)
         good = good[_steady(turns[good], good, START_TURN * 30.0 / fps)] if len(good) > 1 else good
         if len(good) < 2:
             return False
@@ -329,6 +470,31 @@ class Hand:
         known = hole & np.isfinite(wrist3d).all(axis=1)
         self.wrist[known] = wrist3d[known]
         return True
+
+    def _start_alike_while_hidden(self, turns, good):
+        """Where the cameras misread the hand, start every frame from one same turn on the forearm: of those the frames
+        found (good), the one most like all the others. A hand seen by one camera reads as well tipped towards it as
+        away from it: from one start to the other, the hand slid under the arm flipped back and forth by 50 deg."""
+        for frames in self._hidden_stretches():
+            found = np.intersect1d(frames, good)
+            if found.size < 3:
+                continue
+            carry = rotation(self._forearm_turn(np.full(found.size, found[0]), found))
+            held = np.swapaxes(carry, 1, 2) @ turns[found]
+            cos = (np.einsum("aij,bij->ab", held, held) - 1.0) / 2.0
+            most_alike = np.arccos(np.clip(cos, -1.0, 1.0)).sum(axis=1).argmin()
+            turns[found] = carry @ held[most_alike]
+
+    def _forearm_turn(self, before, after):
+        """The turn (rotation vectors, world) the forearm makes from some frames to others; zero where unknown."""
+        if self.elbow is None:
+            return np.zeros((len(before), 3))
+        forearm = self.body_wrist - self.elbow
+        forearm = forearm / np.linalg.norm(forearm, axis=1, keepdims=True)
+        axis = np.cross(forearm[before], forearm[after])
+        sin = np.linalg.norm(axis, axis=1, keepdims=True)
+        angle = np.arctan2(sin, (forearm[before] * forearm[after]).sum(axis=1, keepdims=True))
+        return np.nan_to_num(axis / np.maximum(sin, 1e-9) * angle)
 
     def world(self, local):
         return self.wrist[:, None] + (local * self.mirror) @ np.swapaxes(self.turn, 1, 2)
@@ -364,11 +530,13 @@ class Hand:
         error = np.linalg.norm(residual, axis=-1)
         self.error = error
         self._weigh_views(error, robust)
-        weight = self.weight / (1.0 + (error / robust) ** 2) ** 2 / DATA_SIGMA ** 2
         # The last point is the body model's wrist: read on its own, it holds where the hand's reading is wrong.
-        weight[:, :, :POINTS] *= self.view_weight[:, :, None]
+        noise = np.where(np.arange(POINTS + 1) < POINTS, self.noise[:, None], 1.0)
+        weight = self.weight / (1.0 + (error / (robust * noise)) ** 2) ** 2 / (DATA_SIGMA * noise) ** 2
+        weight[:, :, :POINTS] *= (self.view_weight * self.trust)[:, :, None]
         if other is not None:
-            weight[:, :, :POINTS] *= self._behind(points[:, :POINTS], other[0])
+            weight[:, :, :POINTS] *= np.minimum(self._behind(points[:, :POINTS], other[0]),
+                                                self._behind_arm(points[:, :POINTS]))
         if use_views is not None:
             weight = weight * use_views[:, None, None]
         C = len(self.P)
@@ -388,6 +556,7 @@ class Hand:
             g[:, a] += sign * over / LIMIT_SIGMA ** 2
         if self.elbow is not None:
             self._hang_from_forearm(H, g)
+            self._start_at_its_end(H, g)
         if other is not None:
             self._stay_out(points[:, :POINTS], J[:, :POINTS], other, H, g)
         return H, g
@@ -433,6 +602,19 @@ class Hand:
             H[:, turn, turn] += pull[:, None, None] * slope[:, :, None] * slope[:, None, :]
             g[:, turn] += (pull * over)[:, None] * slope
 
+    def _start_at_its_end(self, H, g):
+        """Keep the hand's wrist at the end of the forearm."""
+        along = self.body_wrist - self.elbow
+        along = along / np.linalg.norm(along, axis=1, keepdims=True)
+        off = self.wrist - self.body_wrist
+        past = (off * along).sum(axis=1)
+        well_seen = ((self.view_weight * self.trust > 0.5).sum(axis=0) >= 2) & np.isfinite(past)
+        past = np.median(past[well_seen]) if well_seen.sum() >= HANG_FRAMES else HANG_PAST
+        off = off - past * along
+        known = np.isfinite(off).all(axis=1)
+        H[:, range(3), range(3)] += (known / HANG_SIGMA ** 2)[:, None]
+        g[:, :3] += np.where(known[:, None], off, 0.0) / HANG_SIGMA ** 2
+
     def _behind(self, points, others):
         """HIDDEN_WEIGHT where the other hand stands between a camera and a point (C, T, 21), or was read in this
         one's place; 1 elsewhere."""
@@ -454,6 +636,28 @@ class Hand:
             aside = near[:, None] * np.sqrt(np.maximum(0.0, 1.0 - cos ** 2))
             hidden = (aside < BALL_RADIUS) & (near[:, None] < far[:, :, None] - HIDDEN_BEHIND)
             out[c, close] = np.minimum(np.where(hidden.any(axis=2), HIDDEN_WEIGHT, 1.0), own[:, None])
+        return out
+
+    def _behind_arm(self, points):
+        """HIDDEN_WEIGHT where the other arm stands between a camera and a point (C, T, 21), 1 elsewhere."""
+        out = np.ones((len(self.P), self.T, POINTS))
+        if self.other_arm is None:
+            return out
+        for start, end, radius in zip(self.other_arm[:-1], self.other_arm[1:], ARM_RADII):
+            bone = (end - start)[:, None]
+            for c, P in enumerate(self.P):
+                eye = -P[:, :3].T @ P[:, 3]
+                sight = points - eye
+                # Where the line of sight passes nearest to the bone: how far along each (0..1).
+                a, b, e = (sight ** 2).sum(-1), (sight * bone).sum(-1), (bone ** 2).sum(-1)
+                from_start = eye - start[:, None]
+                d, f = (sight * from_start).sum(-1), (bone * from_start).sum(-1)
+                along = np.clip((b * f - d * e) / np.maximum(a * e - b * b, 1e-9), 0.0, 1.0)
+                on_bone = np.clip((b * along + f) / np.maximum(e, 1e-9), 0.0, 1.0)
+                along = np.clip((b * on_bone - d) / np.maximum(a, 1e-9), 0.0, 1.0)
+                gap = np.linalg.norm(along[..., None] * sight + from_start - on_bone[..., None] * bone, axis=-1)
+                hidden = (gap < radius) & ((1.0 - along) * np.sqrt(a) > HIDDEN_BEHIND)  # False where NaN
+                out[c][hidden] = HIDDEN_WEIGHT
         return out
 
     def palm_normal(self):
@@ -518,7 +722,8 @@ class Hand:
         typical = np.full(error.shape[:2], np.inf)
         some = seen.sum(axis=2) >= 5
         typical[some] = np.nanmedian(masked[some], axis=1)
-        self.view_weight = np.where(np.isfinite(typical), 1.0 / (1.0 + (typical / VIEW_ROBUST) ** 2) ** 2, 0.0)
+        far = typical / (VIEW_ROBUST * self.noise)
+        self.view_weight = np.where(np.isfinite(typical), 1.0 / (1.0 + far ** 2) ** 2, 0.0)
 
     def smoothness(self, fps):
         """Per frame and pose value: the change of speed around it (in sigmas) and its weight."""
@@ -540,6 +745,23 @@ class Hand:
         weight[:, 3:6] += past * (ACCEL_TURN / TURN_WALL_SIGMA) ** 2
         weight[0] = weight[-1] = 0.0
         return change, weight, sigma
+
+    def held_still(self, fps):
+        """Per frame and pose value: what the hidden hand moves on its forearm from this frame to the next (in sigmas),
+        its weight, and the sigma. The wrist is held by the forearm's end."""
+        T = self.T
+        sigma = HELD_TURN * 30.0 / fps
+        moved, weight = np.zeros((T, POSE)), np.zeros((T, POSE))
+        both = np.nonzero(self.hidden[:-1] & self.hidden[1:])[0]
+        if both.size:
+            back = np.swapaxes(self.turn[both], 1, 2)
+            carried = (back @ self._forearm_turn(both, both + 1)[..., None])[..., 0]
+            moved[both, 3:6] = (rotation_vector(back @ self.turn[both + 1]) - carried) / sigma
+            moved[both, 6:] = (self.angles[both + 1] - self.angles[both]) / sigma
+            size = np.abs(moved[both])
+            size[:, 3:6] = np.linalg.norm(moved[both, 3:6], axis=1, keepdims=True)
+            weight[both, 3:] = (1.0 / np.sqrt(1.0 + (size / ACCEL_ELBOW) ** 2))[:, 3:]
+        return moved, weight, sigma
 
     def step(self, delta):
         limit = np.concatenate([np.full(3, 0.10), np.full(3, 0.5), np.full(ANGLES, 0.5)])
@@ -566,6 +788,10 @@ def _solve(hand, H, g, fps, damping):
     ab[band] += diagonal.ravel() + damping
     next_one = np.zeros((T, P))  # between t and t + 1
     next_one[:-1] = -2.0 * (w[:-1] + w[1:])
+    moved, still, still_sigma = hand.held_still(fps)
+    ab[band] += (still / still_sigma ** 2).ravel()
+    ab[band, P:] += (still[:-1] / still_sigma ** 2).ravel()
+    next_one -= still / still_sigma ** 2
     ab[band - P, P:] += next_one[:-1].ravel()
     after = np.zeros((T, P))  # between t and t + 2
     after[:-2] = w[1:-1]
@@ -575,6 +801,8 @@ def _solve(hand, H, g, fps, damping):
     gradient += -2.0 * pull
     gradient[:-1] += pull[1:]
     gradient[1:] += pull[:-1]
+    gradient -= still * moved / still_sigma
+    gradient[1:] += (still * moved / still_sigma)[:-1]
     right = np.concatenate([gradient.reshape(N, 1), H[:, :P, P:].reshape(N, H.shape[2] - P)], axis=1)
     return solveh_banded(ab, right, overwrite_ab=True, check_finite=False)
 
@@ -630,27 +858,36 @@ def build_hands(cameras, views, X, valid, hand_points_of, wrists, min_score, sco
 
     views: per camera (points (T, 133, 2) px, scores (T, 133)); X, valid: the points triangulated one by one;
     hand_points_of: the 133-point indices of each hand; wrists: those of the body model's wrists; arms: per side
-    the (shoulder, elbow) positions (T, 3), NaN where unknown.
+    the (shoulder, elbow, wrist) positions (T, 3), NaN where unknown.
     """
     P = np.stack([camera.projection() for camera in cameras])
     T = X.shape[0]
     out = []
     for side in (0, 1):
         idx = list(hand_points_of[side])
-        observed, weight, wrist_observed, wrist_weight = [], [], [], []
+        observed, weight, faint, wrist_observed, wrist_weight = [], [], [], [], []
         for camera, (points, scores) in zip(cameras, views):
             wanted = idx + [wrists[side]]
             norm = camera.undistort(points[:, wanted].reshape(-1, 2)).reshape(T, len(wanted), 2)
-            confidence = np.where(scores[:, wanted] >= min_score, score_weight(scores[:, wanted]), 0.0)
+            sure = scores[:, wanted] >= min_score
+            confidence = np.where(sure, score_weight(scores[:, wanted]), 0.0)
+            near = ~sure[:, :-1] & (scores[:, idx] >= min_score - FAINT)
+            faint.append(np.where(near, score_weight(scores[:, idx]), 0.0))
             observed.append(norm[:, :-1])
             weight.append(confidence[:, :-1])
             wrist_observed.append(norm[:, -1])
             wrist_weight.append(confidence[:, -1])
+        shoulder, elbow, wrist = arms[side] or (None, None, X[:, wrists[side]])
         hand = Hand(side, np.stack(observed), np.stack(weight), np.stack(wrist_observed), np.stack(wrist_weight), P,
-                    *(arms[side] or (None, None)))
-        begun = hand.start_from(X[:, idx], valid[:, idx], X[:, wrists[side]],
-                                template_shape() if shape is None else shape, fps)
+                    shoulder, elbow, wrist)
+        hand.faint = np.stack(faint)
+        hand.score = np.stack([np.median(scores[:, idx], axis=1) for _, scores in views])
+        size = template_shape() if shape is None else shape
+        begun = hand.start_from(*hand.listen(X[:, idx], valid[:, idx], wrist, size), X[:, wrists[side]], size, fps)
         out.append(hand if begun else None)
+    for side, hand in enumerate(out):
+        if hand is not None:
+            hand.other_arm = arms[1 - side]
     if None not in out:
         out[0].read_apart, out[1].read_apart = _read_apart(out[0], out[1]), _read_apart(out[1], out[0])
     return out

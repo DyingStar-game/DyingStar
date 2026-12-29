@@ -62,6 +62,8 @@ def load_session(take_dir):
 
 
 HAND_MODEL_MIN = 0.2  # hand-model confidence (0..1) above which its hand points replace RTMW's
+SAME_HAND = 0.25  # the two hands' points this close to each other (share of a hand's size): one hand read as both...
+SAME_HAND_GAP = 1.0  # ...the one RTMW scores lower than the other by this much is the one not there
 
 
 def load_kp2d(take_dir, camera_name):
@@ -79,7 +81,20 @@ def load_kp2d(take_dir, camera_name):
         hands[confident] = hand_kp[confident]
         mapped = np.clip(3.0 + 10.0 * (hand_score - HAND_MODEL_MIN), 3.0, 7.0)
         score[:, 91:133] = np.where(confident, mapped, score[:, 91:133])
+    forget_hands_read_twice(kp, score, data["score"])
     return kp, score
+
+
+def forget_hands_read_twice(kp, score, rtmw_score):
+    """Put to 0 the scores of a hand read where the other one is. The hand model reads the hand it finds in the crop:
+    a hand out of the picture, or behind the body, is guessed near the other one, which is then read as both, as
+    surely (a third of a box-carrying take from one camera). RTMW knows which of the two it sees."""
+    left, right = kp[:, LEFT_HAND], kp[:, RIGHT_HAND]
+    size = np.maximum(np.ptp(left, axis=1), np.ptp(right, axis=1)).max(axis=1)
+    same = np.linalg.norm(left - right, axis=2).mean(axis=1) < SAME_HAND * size
+    sure = [np.median(rtmw_score[:, hand], axis=1) for hand in (LEFT_HAND, RIGHT_HAND)]
+    for hand, own, other in ((LEFT_HAND, sure[0], sure[1]), (RIGHT_HAND, sure[1], sure[0])):
+        score[np.ix_(same & (other - own > SAME_HAND_GAP), hand)] = 0.0
 
 
 def sample_at(kp, score, times, fps):

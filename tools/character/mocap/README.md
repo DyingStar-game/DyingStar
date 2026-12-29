@@ -230,8 +230,16 @@ godot --path . res://test/animation/flowhmr_preview.tscn -- \
   forearm and bent at the wrist no further than a real one, two hands that touch without going through each other.
   It prints the bone lengths it found, each camera's median error (2-3 mrad is good) and how often two cameras at
   least saw the hand. `--no-hand-fit` keeps the points triangulated one by one, to compare. After changing it, run
-  `selftest_hands.py` (ten seconds): made-up hands clap in front of four cameras that are as wrong as real ones.
+  `selftest_hands.py` (twenty seconds): made-up hands clap, then fold their arms, in front of four cameras that are as
+  wrong as real ones.
+- A hidden hand is read somewhere all the same, and as surely. Four rules keep it in place: a hand read where the other
+  one is, is forgotten (`forget_hands_read_twice` in `mocap_common.py`: up to 44 % of a take from one camera); the
+  cameras believed are the two that make a hand of a hand's size at the end of its forearm; hidden from the others for
+  a while, it keeps still on its forearm, as its best read frames show it; its wrist is the forearm's end, for which a
+  wrist read faintly counts when it agrees with the others. It is still a guess: look at the hands in the comparison
+  video, and film a hand slid under an arm or put behind the head so that two cameras see it.
 - The conversion (`test/animation/keypoints_motion.gd`) copies the angles: every phalanx, the palm and the elbow are
   turned as filmed. The hands' place only counts where it means something: two hands near each other keep their
-  distance (a clap, a box) and, within a few degrees, the way they lie to each other, a hand on the body stays on it.
-  A hand no camera saw well enough is left at rest.
+  distance (a clap, a box) and, within a few degrees, the way they lie to each other; a hand on the trunk or the thighs
+  stays on it, one on the head keeps its place on the head, and with the arms folded each keeps its distance to the
+  other arm. A hand no camera saw well enough is left at rest.

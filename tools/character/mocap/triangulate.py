@@ -111,6 +111,69 @@ def triangulate(cameras, views, min_score, max_error):
     return X, ~bad, use, np.where(use, err, np.nan)
 
 
+WRIST_SURE = 4.0  # a wrist scored this much is read well enough on its own
+HAND_PAST_WRIST = 0.056  # the hand's first point is this share of the forearm past the body's wrist (1.7 cm)
+
+
+def wrists_from_hands(views):
+    """The views with each wrist taken from the hand where a camera reads the hand better than the wrist.
+
+    Arms folded, the fist that comes out from under the other arm is plain to see (3.4 to 4.2) while its wrist is
+    hidden: that camera's guess of it, right, scored 2.8 and did not count, the camera at the back drew one where
+    there is none, and the forearm swung 25 cm forward.
+    """
+    out = []
+    for points, scores in views:
+        points, scores = points.copy(), scores.copy()
+        for side, hand in enumerate((LEFT_HAND, RIGHT_HAND)):
+            elbow, wrist = 7 + side, 9 + side
+            sure = np.median(scores[:, hand], axis=1)
+            better = (scores[:, wrist] < WRIST_SURE) & (sure > scores[:, wrist])
+            start = points[:, hand[0]]
+            points[better, wrist] = (start + HAND_PAST_WRIST * (points[:, elbow] - start))[better]
+            scores[better, wrist] = sure[better]
+        out.append((points, scores))
+    return out
+
+
+FAINT_WRIST = 2.3  # a wrist scored between this and --min-score is heard...
+FAINT_ERROR = 8.0  # ...when all the cameras that read it and this one see one point, no further than this (mrad)...
+FAINT_FOREARM = 0.12  # ...at the end of a forearm of its length, give or take this share
+
+
+def hear_faint_wrists(cameras, views, X, valid, use, min_score):
+    """Raise to min_score the wrists a camera read a little under it where it says the same as the others. Returns the
+    number of them per camera and side.
+
+    A hand put on the back of the head is seen from the front and from behind only: along the line between these two
+    cameras its place is not known, and the hand floated 8 cm behind the head. The camera on the side reads a wrist half
+    hidden by the head, rightly but not surely (2.6 to 2.8, when two thirds of such readings are wrong)."""
+    P = np.stack([camera.projection() for camera in cameras])
+    heard = np.zeros((len(cameras), 2), int)
+    for side in (0, 1):
+        elbow, wrist = 7 + side, 9 + side
+        known = valid[:, wrist] & valid[:, elbow]
+        if not known.any():
+            continue
+        forearm = np.linalg.norm(X[:, wrist] - X[:, elbow], axis=1)
+        length = np.median(forearm[known])
+        seen = np.stack([camera.undistort(points[:, wrist]) for camera, (points, _) in zip(cameras, views)])
+        rows = np.stack([seen[..., k, None] * P[:, None, 2] - P[:, None, k] for k in (0, 1)], axis=2)  # (C, T, 2, 4)
+        for c, (_, scores) in enumerate(views):
+            faint = known & (scores[:, wrist] >= FAINT_WRIST) & (scores[:, wrist] < min_score) & ~use[c, :, wrist]
+            for t in np.nonzero(faint)[0]:
+                with_it = np.nonzero(use[:, t, wrist])[0].tolist() + [c]
+                point = np.linalg.svd(rows[with_it, t].reshape(-1, 4))[2][-1]
+                point = point[:3] / point[3]
+                at = P[with_it, :, :3] @ point + P[with_it, :, 3]
+                error = 1000.0 * np.linalg.norm(at[:, :2] / at[:, 2:] - seen[with_it, t], axis=1)
+                off = abs(np.linalg.norm(point - X[t, elbow]) / length - 1.0)
+                if error.max() < FAINT_ERROR and off < FAINT_FOREARM:
+                    scores[t, wrist] = min_score
+                    heard[c, side] += 1
+    return heard
+
+
 TORSO_MARGIN = 1.4  # the torso quad (shoulders, hips) widened this much: the body and arms are wider than its joints
 
 
@@ -281,7 +344,7 @@ def fit_hands(cameras, views, X, valid, body, body_valid, fps, min_score):
     where the fit starts; body, body_valid: the filtered ones, for the arms the hands hang from. Returns per hand
     (None: never seen well enough) its points (T, 21, 3), what its fingers bend about (T, 5, 3) and the number of
     cameras that saw it (T,)."""
-    arms = [tuple(np.where(body_valid[:, k, None], body[:, k], np.nan) for k in (5 + side, 7 + side))
+    arms = [tuple(np.where(body_valid[:, k, None], body[:, k], np.nan) for k in (5 + side, 7 + side, 9 + side))
             for side in (0, 1)]
     hands = hand_fit.build_hands(cameras, views, X, valid, (LEFT_HAND, RIGHT_HAND), (9, 10), min_score, score_weight,
                                  fps, arms)
@@ -298,7 +361,7 @@ def fit_hands(cameras, views, X, valid, body, body_valid, fps, min_score):
             print(f"{name} hand: never seen well enough, left as triangulated")
             out.append(None)
             continue
-        trusted = hand.view_weight > 0.3
+        trusted = hand.view_weight * hand.trust > 0.3
         errors = []
         for c, camera in enumerate(cameras):
             seen = (hand.weight[c, :, :hand_fit.POINTS] > 0) & trusted[c][:, None]
@@ -376,7 +439,7 @@ def main():
         print("refining the synchronisation")
         delays = refine_delays(cameras, session, take_dir, times, delays, args.min_score, args.max_error)
 
-    views = views_at(session, take_dir, times, delays)
+    views = wrists_from_hands(views_at(session, take_dir, times, delays))
     limits = np.full(len(NAMES), args.max_error)
     limits[HEAD] = args.head_max_error
     limits[HANDS] = args.hand_max_error
@@ -395,6 +458,11 @@ def main():
         print(f"{camera.name}: left hand hidden by the torso on {100 * hidden[c, :, 0].mean():.0f} % of the frames, "
               f"right hand on {100 * hidden[c, :, 1].mean():.0f} %")
     X, valid, use, err = triangulate(cameras, views, min_scores, limits)
+    heard = hear_faint_wrists(cameras, views, X, valid, use, args.min_score)
+    if heard.any():
+        print("faint wrists that agree with the others (frames, left / right): "
+              + ", ".join(f"{camera.name} {a} / {b}" for camera, (a, b) in zip(cameras, heard)))
+        X, valid, use, err = triangulate(cameras, views, min_scores, limits)
     for c, camera in enumerate(cameras):
         e = err[c][np.isfinite(err[c])]
         body = err[c][:, CALIBRATION_POINTS]

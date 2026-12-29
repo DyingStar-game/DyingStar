@@ -224,34 +224,44 @@ func test_longer_filmed_arms_keep_their_elbows() -> void:
 func _hands_together(gap: float, ratio: float, at: Vector2 = Vector2(-0.12, 0.32), turned_deg: float = 0.0) -> RefCounted:
 	var capture = _capture(_pose({}), 2)
 	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
-	var rest: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
-	var rest_axes: PackedVector3Array = KeypointsMotion.rest_finger_axes(rest)
-	var shoulders: Vector3 = (rest[KeypointsMotion.L_SHOULDER] + rest[KeypointsMotion.R_SHOULDER]) * 0.5
 	for side in 2:
 		var outwards: Vector3 = axes.x if side == 0 else -axes.x
-		var shoulder: Vector3 = rest[KeypointsMotion.L_SHOULDER + side]
-		var l1: float = rest[KeypointsMotion.L_ELBOW + side].distance_to(shoulder) * ratio
-		var l2: float = rest[KeypointsMotion.L_WRIST + side].distance_to(rest[KeypointsMotion.L_ELBOW + side]) * ratio
-		var wrist: Vector3 = shoulders + axes.z * at.y + axes.y * at.x
+		var wrist: Vector3 = _between_shoulders() + axes.z * at.y + axes.y * at.x
 		wrist += (outwards * gap * 0.5).rotated(axes.y.normalized(), deg_to_rad(turned_deg))
-		var way: Vector3 = wrist - shoulder
-		var along: float = (l1 * l1 - l2 * l2 + way.length_squared()) / (2.0 * way.length())
-		var aside: Vector3 = (-axes.y + outwards * 0.4).slide(way.normalized()).normalized()
-		var elbow: Vector3 = shoulder + way.normalized() * along + aside * sqrt(l1 * l1 - along * along)
-		var fingers: Vector3 = ((wrist - elbow).normalized() + axes.y * 0.5).normalized()
-		var palm: Vector3 = (-outwards).slide(fingers).normalized()
-		var thumb: Vector3 = fingers.cross(palm) * (-1.0 if side == 0 else 1.0)
-		var turn: Basis = Basis(thumb, fingers, palm) * KeypointsMotion.rest_palm(rest, side).inverse()
-		for frame in capture.frames:
-			var b: int = frame * KeypointsMotion.POINT_COUNT
-			capture.points[b + KeypointsMotion.L_ELBOW + side] = elbow
-			capture.points[b + KeypointsMotion.L_WRIST + side] = wrist
-			for k in 21:
-				var hand: int = KeypointsMotion.HAND_BASE[side]
-				capture.points[b + hand + k] = wrist + turn * (rest[hand + k] - rest[hand])
-			for finger in 5:
-				capture.finger_axes[frame * 10 + side * 5 + finger] = turn * rest_axes[side * 5 + finger]
+		_bend_arm(capture, side, ratio, wrist, -axes.y + outwards * 0.4, axes.y * 0.5, -outwards)
 	return capture
+
+
+func _between_shoulders() -> Vector3:
+	var rest: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
+	return (rest[KeypointsMotion.L_SHOULDER] + rest[KeypointsMotion.R_SHOULDER]) * 0.5
+
+
+## Bends one arm of a capture, `ratio` times the rig's, to put its wrist there: the elbow towards `aside`, the fingers
+## along the forearm and `rise` of its length more, the palm towards `faces`.
+func _bend_arm(capture: RefCounted, side: int, ratio: float, wrist: Vector3, aside: Vector3, rise: Vector3, faces: Vector3) -> void:
+	var rest: PackedVector3Array = KeypointsMotion.rest_keypoints(_skeleton)
+	var rest_axes: PackedVector3Array = KeypointsMotion.rest_finger_axes(rest)
+	var hand: int = KeypointsMotion.HAND_BASE[side]
+	var shoulder: Vector3 = rest[KeypointsMotion.L_SHOULDER + side]
+	var l1: float = rest[KeypointsMotion.L_ELBOW + side].distance_to(shoulder) * ratio
+	var l2: float = rest[KeypointsMotion.L_WRIST + side].distance_to(rest[KeypointsMotion.L_ELBOW + side]) * ratio
+	var way: Vector3 = wrist - shoulder
+	var along: float = (l1 * l1 - l2 * l2 + way.length_squared()) / (2.0 * way.length())
+	var elbow: Vector3 = shoulder + way.normalized() * along
+	elbow += aside.slide(way.normalized()).normalized() * sqrt(l1 * l1 - along * along)
+	var fingers: Vector3 = ((wrist - elbow).normalized() + rise).normalized()
+	var palm: Vector3 = faces.slide(fingers).normalized()
+	var thumb: Vector3 = fingers.cross(palm) * (-1.0 if side == 0 else 1.0)
+	var turn: Basis = Basis(thumb, fingers, palm) * KeypointsMotion.rest_palm(rest, side).inverse()
+	for frame in capture.frames:
+		var b: int = frame * KeypointsMotion.POINT_COUNT
+		capture.points[b + KeypointsMotion.L_ELBOW + side] = elbow
+		capture.points[b + KeypointsMotion.L_WRIST + side] = wrist
+		for k in 21:
+			capture.points[b + hand + k] = wrist + turn * (rest[hand + k] - rest[hand])
+		for finger in 5:
+			capture.finger_axes[frame * 10 + side * 5 + finger] = turn * rest_axes[side * 5 + finger]
 
 
 func test_hands_that_meet_keep_their_distance_and_their_palms() -> void:
@@ -303,6 +313,59 @@ func test_a_box_low_in_front_keeps_both_elbows() -> void:
 	var between: Vector3 = result.capture_to_rig * (capture.points[KeypointsMotion.L_WRIST] - capture.points[KeypointsMotion.R_WRIST])
 	assert_almost_eq(wrists[0].distance_to(wrists[1]), between.length() * result.height_scale, 0.002, "the box keeps its width")
 	assert_lt(rad_to_deg((wrists[0] - wrists[1]).angle_to(between)), 6.0, "the box hardly tilts")
+
+
+## How far a wrist is from an arm given as [shoulder, elbow, wrist].
+func _off_arm(wrist: Vector3, arm: Array) -> float:
+	var off: float = INF
+	for part in 2:
+		off = minf(off, wrist.distance_to(Geometry3D.get_closest_point_to_segment(wrist, arm[part], arm[part + 1])))
+	return off
+
+
+func test_folded_arms_keep_each_hand_on_the_other_arm() -> void:
+	# The wrists are past each other: kept as far apart as filmed, like hands that hold a box, they went past the
+	# opposite elbows (the rig's forearms are shorter), and the fingers came out of the sleeves.
+	var capture = _capture(_pose({}), 2)
+	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
+	for side in 2:  # as measured on the folded arms of the 2026-12-28 session, from the middle of the shoulders and from each
+		var wrist: Vector3 = axes * [Vector3(-0.131, -0.224, 0.192), Vector3(0.099, -0.257, 0.228)][side]
+		var elbow: Vector3 = axes * [Vector3(-0.031, -0.209, 0.263), Vector3(-0.012, -0.248, 0.231)][side]
+		_bend_arm(capture, side, 1.3, _between_shoulders() + wrist, elbow, Vector3.ZERO, -axes.z)
+	var result = _convert_capture(capture)
+	var origins: Dictionary = _animated_origins(result)
+	var arms: Array[Array] = [[], []]
+	var filmed: Array[Array] = [[], []]
+	for side in 2:
+		for part in 3:
+			var bone: String = KeypointsMotion.SIDES[side] + ["UpperArm", "LowerArm", "Hand"][part]
+			arms[side].append(origins[_skeleton.find_bone(StringName(bone))])
+			filmed[side].append(capture.points[[KeypointsMotion.L_SHOULDER, KeypointsMotion.L_ELBOW, KeypointsMotion.L_WRIST][part] + side])
+	for side in 2:
+		var name: String = KeypointsMotion.SIDES[side]
+		var other: Array = arms[1 - side]
+		var wanted: float = _off_arm(filmed[side][2], filmed[1 - side]) * result.height_scale
+		assert_between(wanted, 0.02, 0.12, "the %s hand of this capture lies on the other arm" % name)
+		assert_almost_eq(_off_arm(arms[side][2], other), wanted, 0.015, "the %s hand as far from the other arm as filmed" % name)
+		var along: float = (arms[side][2] - other[1]).dot((other[2] - other[1]).normalized())
+		assert_gt(along, 0.05, "the %s hand is well before the other elbow" % name)
+
+
+func test_a_hand_on_the_back_of_the_head_stays_on_it() -> void:
+	# A person's arm is longer than the rig's: at its angles, the hand was held above the head.
+	var capture = _capture(_pose({}), 2)
+	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
+	var ears: Vector3 = (capture.points[KeypointsMotion.L_EAR] + capture.points[KeypointsMotion.R_EAR]) * 0.5
+	var on_head: Vector3 = axes.x * -0.10 + axes.y * 0.04 - axes.z * 0.09
+	_bend_arm(capture, 1, 1.3, ears + on_head, -axes.x + axes.y * 0.3, axes.x * 0.6, axes.z)
+	var result = _convert_capture(capture)
+	var origins: Dictionary = _animated_origins(result)
+	var animated: Dictionary = _animated_globals(result.animation)
+	var head: int = _skeleton.find_bone(&"Head")
+	var turn: Quaternion = (animated[head] as Quaternion) * _skeleton.get_bone_global_rest(head).basis.get_rotation_quaternion().inverse()
+	var rig_ears: Vector3 = axes.y * KeypointsMotion.RIG_EARS_M.x + axes.z * KeypointsMotion.RIG_EARS_M.y
+	var kept: Vector3 = turn.inverse() * ((origins[_skeleton.find_bone(&"RightHand")] as Vector3) - (origins[head] as Vector3)) - rig_ears
+	assert_lt(kept.distance_to(on_head * result.height_scale), 0.015, "the hand on the head where it was filmed (%s for %s)" % [kept, on_head])
 
 
 func test_the_person_s_arms_put_the_hands_where_they_were_filmed() -> void:

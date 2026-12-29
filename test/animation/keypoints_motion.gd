@@ -79,6 +79,21 @@ const HEAD_SMOOTH_S := 0.15
 ## hands near each other keep what lies between them (m between the wrists; a clap, a box carried: see _meet).
 const HANDS_TOGETHER_M := Vector2(0.45, 0.65)
 const HAND_ON_BODY_M := Vector2(0.02, 0.08)
+## Wrists that have crossed each other by this much (m: not at all under x, fully over y) are folded arms: each hand lies
+## on the other arm, not against the other hand. It keeps the distance to it it was filmed at, up to this far from it
+## (m: fully under x, not at all over y): the copied angles alone bring it nearer, and fingers come out of the sleeve.
+const ARMS_CROSSED_M := Vector2(0.0, 0.10)
+const HAND_ON_ARM_M := Vector2(0.12, 0.25)
+## A hand on the head keeps its place on it, seen from the middle of the ears (m from the palm to the scalp: fully under x,
+## not at all over y): at the copied angles, the rig's shorter arm holds it above the head.
+const HAND_ON_HEAD_M := Vector2(0.06, 0.14)
+## The skull as a ball (m): how far its middle is above the ears' and behind it, its radius.
+const SKULL_UP_M := 0.045
+const SKULL_BACK_M := 0.01
+const SKULL_RADIUS_M := 0.105
+## Where RTMW would see the middle of the ears on the rig's head, from the Head bone's joint (m: up, forward): 5 cm under
+## the mesh's eyes, as on the person. rest_keypoints has them higher, which only its directions are used for.
+const RIG_EARS_M := Vector2(-0.008, -0.011)
 ## What gives, and by how much, for two hands to keep what lies between them on arms too short: both move together (m),
 ## the line from one to the other turns (deg), the elbows bend otherwise than filmed (deg).
 const MEET_SHIFT_M := 0.05
@@ -93,9 +108,9 @@ const STAND_BEND_DEG := 3.0
 const ON_BODY_REACH := Vector2(0.92, 1.08)
 ## Reaching further than this share of its length, the arm goes less and less far: it never locks.
 const REACH_SOFT := 0.85
-## The body a palm can rest on: [point, point, distance (m) from the line between them to the skin].
+## The trunk and thighs a palm can rest on: [point, point, distance (m) from the line between them to the skin].
 const BODY_PARTS: Array = [
-	[L_SHOULDER, R_HIP, 0.13], [R_SHOULDER, L_HIP, 0.13], [L_HIP, L_KNEE, 0.085], [R_HIP, R_KNEE, 0.085], [L_EAR, R_EAR, 0.10],
+	[L_SHOULDER, R_HIP, 0.13], [R_SHOULDER, L_HIP, 0.13], [L_HIP, L_KNEE, 0.085], [R_HIP, R_KNEE, 0.085],
 ]
 
 ## What a human joint can do, per bone (its rotation from the rig's rest, relative to its parent), in degrees:
@@ -882,6 +897,7 @@ static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed:
 	var mid_rig: Vector3 = ((origins[left_leg] as Vector3) + (origins[right_leg] as Vector3)) * 0.5
 	var mid_capture: Vector3 = (p[L_HIP] + p[R_HIP]) * 0.5
 	var shoulders: Array[Vector3] = []
+	var elbows: Array[Vector3] = []
 	var bones: Array[Vector2] = []  # upper arm, forearm: lengths
 	var copied: Array[Vector3] = []  # where the copied angles put the wrists
 	var filmed: Array[Vector3] = []  # where they were filmed, from the middle of the hips, scaled like the legs
@@ -893,6 +909,7 @@ static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed:
 		if upper == -1 or lower == -1 or hand == -1:
 			return [Vector3.ZERO, Vector3.ZERO]
 		shoulders.append(origins[upper])
+		elbows.append(origins[lower])
 		copied.append(origins[hand])
 		filmed.append(mid_rig + (p[L_WRIST + side] - mid_capture) * scale - hips_shift)
 		bones.append(Vector2(skeleton.get_bone_rest(lower).origin.length(), skeleton.get_bone_rest(hand).origin.length()))
@@ -902,14 +919,62 @@ static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed:
 		var on_body: float = 1.0 - smoothstep(HAND_ON_BODY_M.x, HAND_ON_BODY_M.y, _gap_to_body(p, side))
 		on_body *= 1.0 - smoothstep(ON_BODY_REACH.x, ON_BODY_REACH.y, way.length() / length)
 		alone.append(copied[side].lerp(shoulders[side] + way.normalized() * soft_reach(way.length(), length), on_body))
+		var on_head: Array = _on_the_head(skeleton, origins, posed, p, side, scale)
+		way = on_head[0] - shoulders[side]
+		alone[side] = alone[side].lerp(shoulders[side] + way.normalized() * soft_reach(way.length(), length), on_head[1])
 	if as_filmed:
 		return [filmed[0] - copied[0], filmed[1] - copied[1]]
+	var crossed: float = smoothstep(ARMS_CROSSED_M.x, ARMS_CROSSED_M.y,
+			(p[R_WRIST] - p[L_WRIST]).dot((p[L_SHOULDER] - p[R_SHOULDER]).normalized()))
+	if crossed > 0.0:
+		for side in 2:
+			var other: int = 1 - side
+			alone[side] += crossed * _off_the_arm(
+					[p[L_SHOULDER + other] * scale, p[L_ELBOW + other] * scale, p[L_WRIST + other] * scale], p[L_WRIST + side] * scale,
+					[shoulders[other], elbows[other], copied[other]], copied[side])
 	var together: float = 1.0 - smoothstep(HANDS_TOGETHER_M.x, HANDS_TOGETHER_M.y, p[L_WRIST].distance_to(p[R_WRIST]))
+	together *= 1.0 - crossed
 	if together > 0.0:
 		var met: Array[Vector3] = _meet(alone, shoulders, bones, filmed[0] - filmed[1])
 		for side in 2:
 			alone[side] = alone[side].lerp(met[side], together)
 	return [alone[0] - copied[0], alone[1] - copied[1]]
+
+
+## Where a wrist has to be for the hand to lie on the rig's head as it was filmed on the person's, and how much it did
+## (0..1).
+static func _on_the_head(skeleton: Skeleton3D, origins: Dictionary, posed: Dictionary, p: PackedVector3Array, side: int,
+		scale: float) -> Array:
+	var head: int = skeleton.find_bone(&"Head")
+	if head == -1:
+		return [Vector3.ZERO, 0.0]
+	var turn: Quaternion = (posed[head] as Quaternion) * skeleton.get_bone_global_rest(head).basis.get_rotation_quaternion().inverse()
+	var axes: Basis = level_axes(skeleton)
+	var up: Vector3 = turn * axes.y.normalized()
+	var forward: Vector3 = turn * axes.z.normalized()
+	var ears: Vector3 = (p[L_EAR] + p[R_EAR]) * 0.5
+	var skull: Vector3 = ears + up * SKULL_UP_M - forward * SKULL_BACK_M
+	var palm: Vector3 = (p[L_WRIST + side] + p[HAND_BASE[side] + 9]) * 0.5
+	var gap: float = palm.distance_to(skull) - SKULL_RADIUS_M
+	var rig_ears: Vector3 = (origins[head] as Vector3) + up * RIG_EARS_M.x + forward * RIG_EARS_M.y
+	return [rig_ears + (p[L_WRIST + side] - ears) * scale, 1.0 - smoothstep(HAND_ON_HEAD_M.x, HAND_ON_HEAD_M.y, gap)]
+
+
+## How far to move a wrist for it to be as far from the other arm, and on the same side of it, as it was filmed. Each arm
+## is [shoulder, elbow, wrist]. The upper arm and the forearm both have their say, the nearer the more: a hand in the
+## crook of the elbow would jump from one to the other.
+static func _off_the_arm(filmed_arm: Array, filmed_wrist: Vector3, arm: Array, wrist: Vector3) -> Vector3:
+	var move: Vector3 = Vector3.ZERO
+	var total: float = 0.0
+	var nearest: float = INF
+	for part in 2:
+		var filmed: Vector3 = filmed_wrist - Geometry3D.get_closest_point_to_segment(filmed_wrist, filmed_arm[part], filmed_arm[part + 1])
+		var now: Vector3 = wrist - Geometry3D.get_closest_point_to_segment(wrist, arm[part], arm[part + 1])
+		var say: float = 1.0 / maxf(filmed.length_squared(), 1e-4)
+		move += (filmed - now) * say
+		total += say
+		nearest = minf(nearest, filmed.length())
+	return move / total * (1.0 - smoothstep(HAND_ON_ARM_M.x, HAND_ON_ARM_M.y, nearest))
 
 
 ## The two wrists brought `between` apart (left minus right, as filmed) from where each arm would put its own (`alone`).
