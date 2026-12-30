@@ -4678,8 +4678,9 @@ func grade_bake_key() -> String:
 	key += dm_volcano_signature().replace("_", "|")
 	# The Dying Mountain massifs' algorithm, the pack's canyon lines and the dune fields, each only where there is
 	# some (prepare_pack_canyons / prepare_dunes run before the key, as for the chunk cache's): the sampler lays
-	# them all.
-	key += (dm_massif_signature() + pack_canyon_signature() + dune_signature() + shore_signature()).replace("_", "|")
+	# them all. No dune reaches a line: its shapes may change, not the version of what a line meets of it.
+	var dunes := "_dn%d" % DuneRelief.LINE_VERSION if _dunes_on else ""
+	key += (dm_massif_signature() + pack_canyon_signature() + dunes + shore_signature()).replace("_", "|")
 	return key
 
 

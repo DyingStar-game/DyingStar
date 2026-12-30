@@ -37,7 +37,10 @@ class_name DuneRelief
 
 ## Bump when the relief below changes: re-keys the chunk cache of every body
 ## with dunes (PlanetData.dune_signature).
-const ALGO_VERSION := 3
+const ALGO_VERSION := 4
+## What a profiled line meets of the dunes (PlanetData.grade_bake_key): none within ROAD_FLAT_M of its edge, whatever the
+## shapes above. Bump when the mask below changes near a line: the published profiles are then baked again.
+const LINE_VERSION := 3
 
 ## Tangent of the steepest face (31°, under the angle of repose).
 const TAN := 0.6008606190275604
@@ -66,9 +69,10 @@ const MASK_REACH_M := 500.0
 ## The dunes start where this share of a point's surroundings is the dune biome, and are whole at 1.
 const MASK_SHARE_LO := 0.5
 ## No dune within the first distance (m) of a road's edge; whole dunes from the second. The first is over
-## a lattice cell's diagonal (198 m cells on tarsis_3): the four points round any point of the road are flat.
-const ROAD_FLAT_M := 300.0
-const ROAD_FULL_M := 750.0
+## a lattice cell's longest diagonal (198 m cells on tarsis_3, drawn out to 414 m where HEALPix's base faces meet): the four
+## points round any point of the road are flat. At 300 m the railway round tarsis_3 took up to 10 cm of dune.
+const ROAD_FLAT_M := 420.0
+const ROAD_FULL_M := 870.0
 ## The same past a baked POI's sphere.
 const POI_FLAT_M := 300.0
 const POI_FULL_M := 750.0
@@ -177,14 +181,6 @@ static func vnoise3(x: float, y: float, z: float, seed: int) -> float:
 	return y0 + (y1 - y0) * wz
 
 
-## A wave close to a sine made of two parabolas, period 1, in [-1, 1].
-static func tri(p: float) -> float:
-	var u := 2.0 * (p - floorf(p))
-	if u < 1.0:
-		return 4.0 * u * (1.0 - u)
-	return -4.0 * (u - 1.0) * (2.0 - u)
-
-
 # ---------------------------------------------------------------------------
 # Recipes — heights (m) at the plane point (x downwind, y across) of patch sz
 # ---------------------------------------------------------------------------
@@ -223,7 +219,7 @@ static func transverse(x: float, y: float, lam: float, h0: float, seed: int, sz:
 	var t := ph - kf
 	var amp := 0.25 + 1.25 * sstep(0.28, 0.72, fbm(y + kf * 533.0, kf * 91.0 + x * 0.15, 420.0, 3, sz, seed + 5))
 	var h := h0 * amp
-	var lw := h * g / (TAN * lam) * 1.5
+	var lw := h * g / (TAN * lam) * 1.25
 	if lw < 0.08:
 		lw = 0.08
 	elif lw > 0.6:
@@ -284,55 +280,82 @@ static func barchans(x: float, y: float, dens: float, sz: int) -> float:
 
 
 static func _longitudinal_phase(x: float, y: float, lam: float, sz: int) -> float:
-	return y / lam + 1.5 * (fbm(x, y, 3000.0, 2, sz, SEED + 30) - 0.5) \
-			+ 0.16 * tri(x / 1070.0 + 1.4 * fbm(x, y, 900.0, 2, sz, SEED + 32))
+	return y / lam + 1.5 * (fbm(x, y, 3000.0, 2, sz, SEED + 30) - 0.5)
 
 
-## Longitudinal dunes: long sinuous ridges along the wind every 620 m, both flanks under TAN.
+## How far (in spacings) the crest of dune [param kf] stands off the middle of its strip at x: each has its own bends.
+static func _meander(x: float, kf: float, sz: int) -> float:
+	return 0.36 * (fbm(x + kf * 977.0, kf * 1300.0, 600.0, 2, sz, SEED + 32) - 0.5)
+
+
+## Longitudinal dunes: long sinuous ridges along the wind every 620 m, both flanks under TAN, the one inside a bend the
+## steeper: from one side of the crest to the other along the dune.
 static func longitudinal(x: float, y: float, sz: int) -> float:
 	var lam := 620.0
 	var h0 := 55.0
 	var p0 := _longitudinal_phase(x, y, lam, sz)
-	var gx := (_longitudinal_phase(x + 2.0, y, lam, sz) - p0) / 2.0
+	var kf := floorf(p0)
+	var turn := (_meander(x + 40.0, kf, sz) - _meander(x - 40.0, kf, sz)) / 80.0
+	var gx := (_longitudinal_phase(x + 2.0, y, lam, sz) - p0) / 2.0 - turn
 	var gy := (_longitudinal_phase(x, y + 2.0, lam, sz) - p0) / 2.0
 	var g := sqrt(gx * gx + gy * gy) * lam
 	if g < 0.35:
 		g = 0.35
-	var ph := p0 + 0.03 * (fbm(x, y, 260.0, 2, sz, SEED + 36) - 0.5)
-	var kf := floorf(ph)
-	var t := ph - kf
-	var amp := 0.55 + 0.8 * fbm(x + kf * 977.0, kf * 13.0 + y * 0.1, 1100.0, 3, sz, SEED + 34)
+	var off := p0 - kf - 0.5 - _meander(x, kf, sz)
+	var amp := 0.35 + 1.0 * sstep(0.25, 0.75, fbm(x + kf * 977.0, kf * 1300.0 + y * 0.1, 1100.0, 3, sz, SEED + 34))
 	var h := h0 * amp
-	var d := absf(2.0 * t - 1.0) * lam / 2.0 / g
 	var half := 1.75 * h / TAN
-	var half_max := lam / 2.0 / g * 0.95
+	# The strip's room on the side the crest leans to, and the wide flank's share of it.
+	var half_max := 0.32 * lam / g / 1.25
 	if half > half_max:
 		half = half_max
 	var h_max := half * TAN / 1.75
 	if h > h_max:
 		h = h_max
-	var q := 1.0 - d / half
+	var bend := 4.0 * lam * turn
+	bend = bend / sqrt(1.0 + bend * bend)
+	var side := 1.0 + 0.25 * bend if off > 0.0 else 1.0 - 0.25 * bend
+	var q := 1.0 - absf(off) * lam / g / (half * side)
 	if q <= 0.0:
 		return 0.0
 	return h * q * q * (2.0 - q)
 
 
-## The mega dunes' profile along the wind, 0 in the trough and 1 on the crest (period 1 700 m).
-static func mega_profile(x: float, y: float, sz: int) -> float:
-	var ph := x / 1700.0 + 0.9 * (fbm(x, y, 4000.0, 2, sz, SEED + 40) - 0.5)
-	var t := ph - floorf(ph)
-	if t < 0.62:
-		var a := t / 0.62
-		return a * a * (2.0 - a)
-	var b := (t - 0.62) / 0.38
-	return (1.0 - b) * (1.0 - b) * (1.0 + b)
+static func _mega_phase(x: float, y: float, sz: int) -> float:
+	return x / 1700.0 + 0.9 * (fbm(x, y, 4000.0, 2, sz, SEED + 40) - 0.5) + 0.16 * (fbm(x, y, 900.0, 2, sz, SEED + 44) - 0.5)
 
 
-## Mega dunes (up to ~200 m), smaller transverse dunes riding their backs.
+## Mega dunes (up to ~200 m, every 1 700 m): a long back with smaller transverse dunes riding it, a bare crest, a slip face
+## near the angle of repose down a third of the lee, then a foot that flattens out.
 static func mega(x: float, y: float, sz: int) -> float:
-	var prof := mega_profile(x, y, sz)
-	var hm := 150.0 * (0.6 + 0.7 * fbm(x, y, 2500.0, 2, sz, SEED + 42)) * prof
-	return hm + transverse(x, y, 260.0, 14.0, SEED + 50, sz) * (0.35 + 0.65 * prof)
+	var p0 := _mega_phase(x, y, sz)
+	var gx := (_mega_phase(x + 4.0, y, sz) - p0) / 4.0
+	var gy := (_mega_phase(x, y + 4.0, sz) - p0) / 4.0
+	var g := sqrt(gx * gx + gy * gy) * 1700.0
+	if g < 0.35:
+		g = 0.35
+	var t := p0 - floorf(p0)
+	var hm := 150.0 * (0.6 + 0.7 * fbm(x, y, 2500.0, 2, sz, SEED + 42))
+	var lw := 1.5 * hm * g / (0.92 * TAN * 1700.0)
+	if lw < 0.1:
+		lw = 0.1
+	elif lw > 0.42:
+		lw = 0.42
+	var tw := 1.0 - lw
+	var prof := 0.0
+	var small := 0.0  # how much of the smaller dunes it carries here
+	if t < tw:
+		var a := t / tw
+		prof = a * a * (2.0 - a)
+		small = 1.0 - sstep(0.78, 0.97, a)
+	else:
+		var b := (t - tw) / lw
+		prof = 1.0 - 1.5 * b if b < 1.0 / 3.0 else 1.125 * (1.0 - b) * (1.0 - b)
+		small = sstep(0.6, 1.0, b)
+	var h := hm * prof
+	if small > 0.0:
+		h = h + small * transverse(x, y, 260.0, 14.0, SEED + 50, sz) * (0.35 + 0.65 * prof)
+	return h
 
 
 # ---------------------------------------------------------------------------
