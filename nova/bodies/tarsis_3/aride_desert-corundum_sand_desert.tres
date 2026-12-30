@@ -23,7 +23,7 @@ values = {
 "scatter/s1/wind_align": 0.88,
 "scatter/s1/regular": 0.6,
 "scatter/s1/seed": 9201,
-"scatter/s2/enabled": true,
+"scatter/s2/enabled": false,
 "scatter/s2/meshes": ["res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_01.glb", "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_02.glb", "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_03.glb"],
 "scatter/s2/cell_m": 3.5,
 "scatter/s2/density": 0.16,
@@ -137,4 +137,4 @@ values = {
 "scatter/s8/regular": 0.5,
 "scatter/s8/seed": 9208
 }
-note = "Desert sablonneux de corindon (local, essai des assets P1) : les dunes sont calculees dans le relief (DuneRelief), le semis ne garde que le petit decor. s1 petites dunes posees (eteint), s2 tapis de gros cristaux, s3 trainees de sable, s4 blocs a moitie ensevelis, s5 graviers, s6 saphirs, s7 pointements rocheux."
+note = "Desert sablonneux de corindon (local, essai des assets P1) : les dunes sont calculees dans le relief (DuneRelief), le semis ne garde que le petit decor. s1 petites dunes posees (eteint), s2 tapis de gros cristaux (eteint : des ronds poses sur le sable, les cristaux sont dans la matiere du sol), s3 trainees de sable, s4 blocs a moitie ensevelis, s5 graviers, s6 saphirs, s7 pointements rocheux."

@@ -34,6 +34,8 @@ const NATIVE_VERTS_TILE_ASKS := 24
 ##   Overlay: RoadTerrain (biome-adaptive road textures)
 
 
+const DuneMesh := preload("res://scenes/planet/dune_mesh.gd")
+
 ## LOD-seam stitch mask: which edges of the chunk face a neighbour ONE quadtree
 ## level coarser (PlanetTerrain sets it from the balanced leaf set; see
 ## [method edge_stitch_applies] and [method _stitch_edge_heights]).
@@ -2176,6 +2178,7 @@ static func generate_mesh_healpix(
 	var _crack_ring := _corundum_bd != null and data.crack_width_m > 0.0 \
 			and _crack_vtx_spacing >= data.crack_width_m * ArideDesertCorundumPlateauTerrain.CARVE_PITCH \
 			and _crack_vtx_spacing < data.crack_width_m * 8.0
+	var _skirt_of := {}  # border vertex -> the skirt vertex under it
 	if GlobalsDefs.is_dev_tool_enabled(&"build_chunk_skirts") or _crack_ring:
 		var _max_step := 0.0
 		var _stride := res + 1
@@ -2258,6 +2261,7 @@ static func generate_mesh_healpix(
 			skirt_offsets.append(surface_offset.y)
 			skirt_offsets.append(surface_offset.z)
 			skirt_map[ei] = skirt_idx
+		_skirt_of = skirt_map
 
 		# Connect skirt triangles along each continuous edge strip.
 		# For each consecutive pair of edge vertices (a, b), form a quad
@@ -2485,6 +2489,35 @@ static func generate_mesh_healpix(
 				_pk_samples)
 		if _ph: _ot = _lap(prof, "o_refine", _ot)
 	var _rw_ref_quads: PackedByteArray = _rw_ref.get("quads", PackedByteArray())
+	# Dunes: the cells where the sand turns are cut finer (DuneMesh), and the grid's own vertices take the dunes of that
+	# finer cut. What it adds joins the surface last, past the passes that walk every vertex.
+	var _dune: RefCounted = null
+	var _dune_quads := PackedByteArray()
+	if hp_mode and res > 0:
+		var _dn_blend := {}
+		for _di: int in _st_edge:
+			_dn_blend[_di] = 1.0
+		for _di: int in _st_blend:
+			_dn_blend[_di] = (_st_blend[_di] as Vector2).x
+		var _dn_moved := {"band": _rw_band, "carved": _carved}
+		_dune = DuneMesh.begin(data, flat_dirs(grid_dirs), res, _crack_vtx_spacing, _chunk_heights, _vdirs, _dn_moved,
+				{"coarser": stitch, "blend": _dn_blend})
+	if _dune != null:
+		var _dn_skip := _quad_has_overlay.duplicate()
+		for _qi in _rw_ref_quads.size():
+			_dn_skip[_qi] |= _rw_ref_quads[_qi]
+		_dune.Build(_dn_skip, true, DuneMesh.skirt_m(_crack_vtx_spacing))
+		_dune_quads = _dune.Quads()
+		var _dn_was := vertices.slice(0, (res + 1) * (res + 1))
+		var _dn_eps := maxf(HEALPix.pixel_side_length(hp_nside, 1.0) * 0.25 / float(res), data.normal_probe_m / data.radius)
+		var _dn: Array = _dune.Corners(vertices, normals, uv2s, _chunk_heights, cc_f32, _dn_eps)
+		vertices = _dn[0]
+		normals = _dn[1]
+		uv2s = _dn[2]
+		_chunk_heights = _dn[3]
+		for _di: int in _skirt_of:
+			vertices[_skirt_of[_di]] += vertices[_di] - _dn_was[_di]
+	if _ph: _ot = _lap(prof, "o_dunes", _ot)
 	# A refined override quad is drawn by its patch triangles, not by the
 	# coarse quad: drop those from the override lists.
 	if not _rw_ref_quads.is_empty() and not surface_override_indices.is_empty():
@@ -2502,7 +2535,8 @@ static func generate_mesh_healpix(
 	var base_indices := PackedInt32Array()
 	for qi_idx in _grid_quad_count:
 		if _quad_has_overlay[qi_idx] == 0 \
-				and (_rw_ref_quads.is_empty() or _rw_ref_quads[qi_idx] == 0):
+				and (_rw_ref_quads.is_empty() or _rw_ref_quads[qi_idx] == 0) \
+				and (_dune_quads.is_empty() or _dune_quads[qi_idx] == 0):
 			var qi := qi_idx * 6
 			for oi in range(qi, qi + 6):
 				base_indices.append(indices[oi])
@@ -2759,7 +2793,8 @@ static func generate_mesh_healpix(
 
 	var mesh := ArrayMesh.new()
 	# A canyon's chunk with its refined sub-grid casts its shadow through a plain twin (PlanetTerrain._canyon_shadow_twin).
-	if _cy_chunk and not _rw_ref.is_empty():
+	# So does a chunk whose dunes are cut fine.
+	if (_cy_chunk and not _rw_ref.is_empty()) or _dune_quads.has(1):
 		mesh.set_meta("canyon_refined", true)
 	var _c0_fmt := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	var _block_free := PackedByteArray()
@@ -2885,15 +2920,31 @@ static func generate_mesh_healpix(
 			mesh.set_meta("nova_res", res)
 			mesh.set_meta("nova_grid", vertices.slice(0, _grid_n))
 			mesh.set_meta("nova_vid", nova_vid.slice(0, _grid_n))
-			# The cells a cutting, a pad, a cave opening or a canyon's walls refine: the objects stand on these, not on the
-			# grid's.
-			var _fine: Array = _rw_ref.get("fine", [])
+			# The cells a cutting, a pad, a cave opening, the dunes or a canyon's walls refine: the objects stand on these, not
+			# on the grid's.
+			var _fine: Array = DuneMesh.ground_of(_dune, data.radius, _rw_ref.get("fine", []))
 			if _cy_chunk:
 				_fine = CanyonBlocks.ground_of(_fine, data, cc_f32, [vertices, _cy_ground, _rw_ref_quads],
 						PackedVector3Array() if _pk_flips.is_empty() else mesh.get_meta("nova_grid"))
 			mesh.set_meta("nova_fine", _fine)
 	if _ph:
 		prof["nova"] = Time.get_ticks_usec() - _t_nova
+	if _dune != null and _dune.Count() > 0:
+		var _t_dune := Time.get_ticks_usec()
+		arrays[Mesh.ARRAY_INDEX] = base_indices
+		DuneMesh.append_to(arrays, _dune, cc_f32)
+		vertices = arrays[Mesh.ARRAY_VERTEX]
+		normals = arrays[Mesh.ARRAY_NORMAL]
+		uvs = arrays[Mesh.ARRAY_TEX_UV]
+		uv2s = arrays[Mesh.ARRAY_TEX_UV2]
+		colors = arrays[Mesh.ARRAY_COLOR]
+		base_indices = arrays[Mesh.ARRAY_INDEX]
+		if not rock_custom.is_empty():
+			rock_custom = arrays[Mesh.ARRAY_CUSTOM1]
+		if not lod_morph_offsets.is_empty():
+			lod_morph_offsets = arrays[Mesh.ARRAY_CUSTOM2]
+		if _ph:
+			prof["dunes"] = Time.get_ticks_usec() - _t_dune
 	# A chunk whose every quad belongs to an overlay surface (an outcrop zone
 	# covering it whole) and that bakes without skirts has NO base triangle:
 	# an empty index array is refused by the renderer (five errors per
@@ -4351,6 +4402,18 @@ static func generate_collision_shape(
 		_col_pk_samples = GradeRefine.pack_samples(data, hp_nside, hp_ipix, res, grid_dirs,
 				{"frame": _frame, "ipix": _height_ipix, "nside": _height_nside, "spacing": _col_crack_spacing})
 	var _col_pk_flips := GradeRefine.pack_flips(res, _col_pk_samples)
+	# The dunes as the drawn mesh cuts them (DuneMesh, _cut_faces).
+	var _col_dune: RefCounted = null
+	if hp_mode and res > 0:
+		var _col_heights := PackedFloat32Array()
+		_col_heights.resize(grid.size())
+		for _gi in grid.size():
+			_col_heights[_gi] = grid[_gi].length() - data.radius
+		var _col_at := PackedVector3Array(grid)
+		_col_dune = DuneMesh.begin(data, flat_dirs(grid_dirs), res, _col_crack_spacing, _col_heights, _col_at,
+				{"band": _col_rw_band, "carved": _col_carved})
+		if _col_dune != null:
+			grid.assign(Array(_col_dune.Grid(_col_at) as PackedVector3Array))
 	for yi in res:
 		for xi in res:
 			var i := yi * (res + 1) + xi
@@ -4378,16 +4441,16 @@ static func generate_collision_shape(
 		faces.append_array(PlateauBlocks.collision_faces(data, hp_nside, hp_ipix, grid, grid_dirs, col_origin, _col_pz_zones,
 				_col_crack_masked, _col_crack_pois, _frame))
 
+	if _col_dune != null and _col_rw_ctx.is_empty():
+		faces = _cut_faces(faces, res, PackedByteArray(), _col_dune, _faces_outward(faces, hp_nside, hp_ipix), col_origin)
+
 	# ── Profiled lines: refinement patch, bed, tunnels (collision) ───
 	# Wound with the grid's own sign, so the one-shot flip in
 	# PlanetTerrain._make_chunk_collision_body (navmesh CW-front) treats bed
 	# and ground alike. Stations on the collision grid's pitch, like the mesh.
 	var _nova_fine: Array = []
 	if not _col_rw.is_empty() or not _col_rw_ctx.is_empty() or not _col_rd.is_empty():
-		var _rw_outward := true
-		if faces.size() >= 3:
-			var _rw_n := (faces[1] - faces[0]).cross(faces[2] - faces[0])
-			_rw_outward = _rw_n.dot(HEALPix.pix2vec_nest(hp_nside, hp_ipix)) > 0.0
+		var _rw_outward := _faces_outward(faces, hp_nside, hp_ipix)
 		var _rw_step_m := HEALPix.pixel_side_length(hp_nside, data.radius) \
 				/ float(res) * 0.5
 		# The collision's slabs and beds: faces only, local to its origin, wound like its grid.
@@ -4413,9 +4476,9 @@ static func generate_collision_shape(
 					_col_rw_ctx, _rw_ref_sampler, _rw_outward, {},
 					{"frame": _frame, "ipix": _height_ipix, "nside": _height_nside, "spacing": _col_crack_spacing},
 					_col_pk_samples)
+			faces = _cut_faces(faces, res, _rw_ref.get("quads", PackedByteArray()), _col_dune, _rw_outward, col_origin)
 			if not _rw_ref.is_empty():
 				_nova_fine = _rw_ref.get("fine", [])
-				faces = _without_quads(faces, _rw_ref["quads"], res)
 				var _rf_pos: Array = _rw_ref["pos"]
 				var _rf_n := (res + 1) * (res + 1)
 				var _rf_from := faces.size()
@@ -4486,6 +4549,7 @@ static func generate_collision_shape(
 		for _gi in grid.size():
 			_nova_grid[_gi] = grid[_gi] - col_origin
 		shape.set_meta("nova_grid", _nova_grid)
+		_nova_fine = DuneMesh.ground_of(_col_dune, data.radius, _nova_fine)
 		if not _cy_ground.is_empty():
 			_nova_fine = CanyonBlocks.ground_of(_nova_fine, data, col_origin,
 					[_cy_ground, PackedInt32Array(range(_cy_ground.size())), _cy_quads],
@@ -5675,6 +5739,41 @@ static func _without_quads(faces: PackedVector3Array, gone: PackedByteArray, res
 			kept.append_array(faces.slice(q * 6, q * 6 + 6))
 	kept.append_array(faces.slice(res * res * 6))
 	return kept
+
+
+## The collision's [param faces] without the grid cells drawn finer: those of [param refined] (GradeRefine's; may be empty),
+## whose patch the caller adds, and those [param dune] (DuneMesh.begin, or null) cuts, with its triangles added.
+static func _cut_faces(faces: PackedVector3Array, res: int, refined: PackedByteArray, dune: RefCounted, outward: bool,
+		origin: Vector3) -> PackedVector3Array:
+	var gone := refined.duplicate()
+	gone.resize(res * res)
+	var cut := PackedVector3Array()
+	if dune != null:
+		dune.Build(refined, outward, 0.0)
+		var quads: PackedByteArray = dune.Quads()
+		for q in quads.size():
+			gone[q] |= quads[q]
+		cut = dune.Faces(origin)
+	if not gone.has(1):
+		return faces
+	var out := _without_quads(faces, gone, res)
+	out.append_array(cut)
+	return out
+
+
+## Is a chunk's collision wound to face away from the planet?
+static func _faces_outward(faces: PackedVector3Array, hp_nside: int, hp_ipix: int) -> bool:
+	if faces.size() < 3:
+		return true
+	return (faces[1] - faces[0]).cross(faces[2] - faces[0]).dot(HEALPix.pix2vec_nest(hp_nside, hp_ipix)) > 0.0
+
+
+## [param rows] of directions end to end.
+static func flat_dirs(rows: Array[PackedVector3Array]) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for row: PackedVector3Array in rows:
+		out.append_array(row)
+	return out
 
 
 ## Do this grid's canal walls carry their relief (CanalWallNative) in the collision: the finest chunks', as they are drawn.
