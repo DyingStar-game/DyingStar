@@ -55,7 +55,7 @@ static func shared_for(planet_name: String) -> RemoteModifierPack:
 ## "lines") is one. Null as above, and also when the body is served as another dataset (an older
 ## whole-file line bake): the caller then takes its own path.
 static func shared_body(planet_name: String, suffix: String, dataset: String) -> RemoteModifierPack:
-	if planet_name == "" or RemoteTileSource.configured_base_url() == "":
+	if planet_name == "" or RemoteTileSource.configured_base_url(planet_name) == "":
 		return null
 	var body := planet_name + suffix
 	_shared_mutex.lock()

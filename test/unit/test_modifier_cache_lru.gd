@@ -92,3 +92,19 @@ func test_the_server_keeps_every_tile() -> void:
 	for ipix in 6:
 		_insert(data, ipix)
 	assert_eq(data._modifier_tiles.size(), 6, "no eviction on the server")
+
+
+## A tile of the coarsest levels (MODIFIER_PIN_NSIDE) stays, whatever is read after it: every populate merge of a
+## new tile reads it, and decoding one took 210 ms on the main thread each time the order let it go (2026-12-09).
+func test_a_coarse_tile_stays_out_of_the_order_and_of_the_budget() -> void:
+	var data := _planet()
+	var pinned := "mp_n%d_p0" % PlanetData.MODIFIER_PIN_NSIDE
+	# As get_chunk_modifiers inserts a pinned tile: in the cache only.
+	data._modifier_tiles[pinned] = {"_raw_bytes": RAW * 10, "ipix": 0}
+	for ipix in range(1, 6):
+		_insert(data, ipix)
+	assert_true(data._modifier_tiles.has(pinned), "the coarse tile outlives five finer ones in a budget of three")
+	assert_eq(int(data.get_chunk_modifiers(PlanetData.MODIFIER_PIN_NSIDE, 0).get("ipix", -1)), 0, "a hit hands it")
+	assert_false(data._modifier_tick.has(pinned), "a read does not put it in the eviction order")
+	assert_eq(data._modifier_tick.size(), 3, "the finer tiles keep their budget of three")
+	assert_eq(data._modifier_bytes, 3 * RAW * PlanetData.MODIFIER_DECODE_BLOAT, "its weight is not in the budget")

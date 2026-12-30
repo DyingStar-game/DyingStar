@@ -24,6 +24,20 @@ func test_a_step_held_is_left_only_well_below_its_speed() -> void:
 	assert_eq(PlanetTerrain.speed_lod_scale(2300.0, 0.25), 0.5)
 
 
+func test_only_chunks_crossed_in_a_few_seconds_are_coarsened() -> void:
+	assert_eq(PlanetTerrain.speed_lod_span(1000.0, 0.0), 8192.0)
+	assert_eq(PlanetTerrain.speed_lod_span(4000.0, 8192.0), 32768.0)
+	assert_eq(PlanetTerrain.speed_lod_span(1900.0, 32768.0), 32768.0, "held until well below it")
+	assert_eq(PlanetTerrain.speed_lod_span(1000.0, 32768.0), 8192.0)
+	var p := PlanetTerrain.LodPass.new()
+	p.mult = 0.25
+	p.full_mult = 1.0
+	p.fast_span = PlanetTerrain.speed_lod_span(5000.0, 0.0)
+	assert_eq(p.mult_of(10000.0), 0.25)
+	assert_eq(p.mult_of(6000000.0), 1.0, "a base pixel is always cut")
+	assert_eq(p.mult_of(10000.0, 20000.0), 0.25)
+	assert_eq(p.mult_of(10000.0, 7000.0), 1.0, "nor is the ground flown over drawn any wider")
+
 
 ## Full detail back at once cut every ring of the landscape again in one update.
 func test_a_frame_shares_its_time_between_the_ground_and_the_rocks() -> void:

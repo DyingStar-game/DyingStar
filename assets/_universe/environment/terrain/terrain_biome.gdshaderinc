@@ -189,6 +189,7 @@ uniform sampler2D nova_grain : filter_linear_mipmap_anisotropic, repeat_enable;
 // Far lighting (terrain_far_light.gdshaderinc) is included by terrain_biome.gdshader and
 // terrain_biome_nova.gdshader themselves, before this body: FarGround.lights_itself looks for that
 // include in the shader's own code.
+#include "res://assets/_universe/environment/terrain/terrain_stand_in.gdshaderinc"
 // Must match `_wrap` in planet_terrain.gd.  Tiling scales are snapped to
 // integer multiples of 1/WRAP so the pattern is seamless across the wrap
 // (UV differs by scale×WRAP×integer between chunks → integer = no seam).
@@ -216,8 +217,9 @@ varying vec3 planet_radial_world;  // true smooth sphere normal (world space): t
 // CUSTOM0.w (PlanetChunk): on a chunk that paints the crack network, the depth it keeps there; on one that carves it, the
 // distance (m) to the nearest canal wall, < 0 in the canal, on the wall 0 at the rim and -0.05 at the foot.
 varying float crack_w;
-varying float crack_drop;  // metres under the ground, on a skirt
-varying float cor_alt;  // the altitude (m) over crack_body_radius, exact within a chunk (corundum_rock.gdshaderinc)
+// x: metres under the ground, on a skirt; y: the altitude (m) over crack_body_radius, exact within a chunk
+// (corundum_rock.gdshaderinc). In one: varyings are counted (32, the engine's own included).
+varying vec2 crack_drop_alt;
 varying vec3 body_pos;  // the surface point in the body's frame (chunk_center_local + surface): the painted cracks' lookup
 varying vec4 rock;  // CUSTOM1: rocky terrain intensity × envelope, small-block size (m), level + 8 × type, altitude (m)
 varying vec4 nova_w;  // CUSTOM3: Nova weight of each palette slot
@@ -1203,6 +1205,7 @@ vec3 nova_tri_normal(float layer, mat3 pm, float s, vec3 w, vec3 n, float k, vec
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	// Recover the surface position for triplanar UV.
 	// For terrain vertices CUSTOM0 is zero so VERTEX + CUSTOM0 == VERTEX.
 	// For skirt vertices VERTEX is at the dropped position and CUSTOM0
@@ -1228,12 +1231,12 @@ void vertex() {
 	planet_radial_world = far_light_radial(MODEL_MATRIX, VERTEX + CUSTOM0.xyz);
 	body_pos = chunk_center_local + VERTEX + CUSTOM0.xyz;
 	crack_w = CUSTOM0.w;
-	crack_drop = max(dot(CUSTOM0.xyz, normalize(body_pos)), 0.0);
+	crack_drop_alt.x = max(dot(CUSTOM0.xyz, normalize(body_pos)), 0.0);
 	{
 		vec3 v = VERTEX + CUSTOM0.xyz;
 		float l = length(chunk_center_local);
 		float r = dot(v, normalize(body_pos));
-		cor_alt = r - max(dot(v, v) - r * r, 0.0) / (2.0 * l) + (l - crack_body_radius);
+		crack_drop_alt.y = r - max(dot(v, v) - r * r, 0.0) / (2.0 * l) + (l - crack_body_radius);
 	}
 	detail_layer = floor(UV2.x + 0.001);    // integer layer index (0 = blank)
 	dune_low = clamp((UV2.x - detail_layer) * 2.0, 0.0, 1.0);  // the fraction, up to a half (DuneMeshNative.LowShare)
@@ -1259,6 +1262,11 @@ bool in_depth_pass(mat4 inv_view, mat4 projection) {
 
 
 void fragment() {
+	if (stand_in_underside(VERTEX)) {
+		discard;
+	}
+	float crack_drop = crack_drop_alt.x;
+	float cor_alt = crack_drop_alt.y;
 	// ── Base biome colour from vertex color ─────────────────────────
 	vec3 biome_color = mix(base_color.rgb, COLOR.rgb, vertex_color_strength);
 

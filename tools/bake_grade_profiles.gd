@@ -111,7 +111,7 @@ func _bake(planet: String) -> bool:
 		return false
 	if data.remote_modifiers == null:
 		_err("[GradeBake] %s: the tile service serves no modifiers (body %s%s) on channel %s — "
-				% [planet, planet, RemoteModifierPack.SUFFIX, StreamChannel.configured_name()]
+				% [planet, planet, RemoteModifierPack.SUFFIX, StreamChannel.configured_name(planet)]
 				+ "publish the linked terrainmodifier.pack first (publish_tiles.py), then bake "
 				+ "with --tile-channel=unstable")
 		return false

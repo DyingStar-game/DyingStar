@@ -7,6 +7,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 #include "res://assets/_universe/environment/terrain/terrain_far_light.gdshaderinc"
+#include "res://assets/_universe/environment/terrain/terrain_stand_in.gdshaderinc"
 
 // The ground's albedo from afar: the material's albedo colour times the average of its texture.
 uniform vec3 far_albedo : source_color = vec3(0.4);
@@ -16,11 +17,15 @@ varying float far_cam_dist;
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	far_radial = far_light_radial(MODEL_MATRIX, VERTEX + CUSTOM0.xyz);
 	far_cam_dist = far_light_cam_dist(MODELVIEW_MATRIX, VERTEX + CUSTOM0.xyz);
 }
 
 void fragment() {
+	if (stand_in_underside(VERTEX)) {
+		discard;
+	}
 	ALBEDO = far_albedo;
 	ROUGHNESS = 1.0;
 	EMISSION += far_light_emission(ALBEDO, far_radial, far_cam_dist, VIEW_MATRIX, VERTEX);

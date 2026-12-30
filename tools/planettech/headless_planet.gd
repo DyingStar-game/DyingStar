@@ -279,7 +279,7 @@ static func _report(data: PlanetData, tiles: Dictionary, what: String, missing: 
 
 ## [param fetchers] sources of their own on the configured service, or the planet's.
 static func _sources(data: PlanetData, fetchers: int) -> Array:
-	var base := RemoteTileSource.configured_base_url()
+	var base := RemoteTileSource.configured_base_url(data.planet_name)
 	var srcs: Array = []
 	for k in fetchers:
 		var s := RemoteTileSource.new()

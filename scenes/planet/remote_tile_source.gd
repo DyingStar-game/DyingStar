@@ -237,14 +237,16 @@ var retry_delays_ms: PackedInt32Array = PackedInt32Array([2000, 5000, 15000, 300
 ##
 ## Éteint par défaut : sans lui, rien ne change pour les planètes qui lisent leur pack
 ## local, ce qui est le cas de toutes aujourd'hui.
-static func configured_base_url() -> String:
+## With [param planet], that body's tile override (StreamChannel.override_for) comes right after
+## the command line and the environment.
+static func configured_base_url(planet: String = "") -> String:
+	var explicit := explicit_base_url()
+	if explicit != "":
+		return explicit
+	var own := str(StreamChannel.override_for(planet).get("tiles_url", ""))
+	if own != "":
+		return own
 	var args: PackedStringArray = OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	for a: String in args:
-		if a.begins_with("--tile-stream="):
-			return a.split("=", true, 1)[1]
-	var env := OS.get_environment("DS_TILE_STREAM")
-	if env != "":
-		return env
 	var ini: String = "server.ini" if OS.has_feature("dedicated_server") else "client.ini"
 	for a: String in args:
 		if a.contains("srvini="):
@@ -253,6 +255,15 @@ static func configured_base_url() -> String:
 	if cfg.load(ini) != OK:
 		return ""
 	return str(cfg.get_value("stream", "tiles_url", ""))
+
+
+## The tile service set for every body on the command line (--tile-stream=) or in the environment
+## (DS_TILE_STREAM), "" when neither sets it.
+static func explicit_base_url() -> String:
+	for a: String in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if a.begins_with("--tile-stream="):
+			return a.split("=", true, 1)[1]
+	return OS.get_environment("DS_TILE_STREAM")
 
 
 ## Construit une source prête à l'emploi pour cette planète, ou null.
@@ -264,7 +275,7 @@ static func configured_base_url() -> String:
 ## [param queue_floor] faux laisse le plancher à l'appelant : RemoteModifierPack le récupère
 ## lui-même, de façon synchrone, et un second téléchargement concurrent serait du gâchis.
 static func for_planet(planet_name: String, queue_floor: bool = true) -> RemoteTileSource:
-	var url := configured_base_url()
+	var url := configured_base_url(planet_name)
 	if url == "" or planet_name == "":
 		return null
 	var src := RemoteTileSource.new()
@@ -297,7 +308,7 @@ static func for_planet(planet_name: String, queue_floor: bool = true) -> RemoteT
 	# Cette ligne est la poignée de main : la même dans le journal du client et dans celui
 	# du serveur veut dire mêmes versions pour tous les corps. Différente, c'est un écart
 	# de canal, et il faut le voir avant qu'un joueur ne tombe à travers le sol.
-	print("[StreamChannel] %s" % StreamChannel.fingerprint())
+	print("[StreamChannel] %s" % StreamChannel.fingerprint(planet_name))
 	if not src.from_channel:
 		push_warning("[StreamChannel] '%s' résolu par latest.json, hors canal : rien ne "
 				% planet_name
@@ -314,7 +325,7 @@ func open_planet(p_base_url: String, p_planet: String) -> bool:
 	# Le canal d'abord : un manifeste unique fixe la version des dix-neuf corps à la fois,
 	# donc client et serveur qui partagent le canal partagent les versions sans avoir rien
 	# à négocier. Le pointeur par corps reste le repli quand aucun canal n'est servi.
-	var planets := StreamChannel.resolve(base_url, _request)
+	var planets := StreamChannel.resolve(base_url, _request, planet)
 	var d: Dictionary = planets.get(planet, {})
 	from_channel = not d.is_empty()
 	if not from_channel and not planets.is_empty():
@@ -388,7 +399,7 @@ func fetch_object(object_name: String) -> String:
 ## corps. Bloquant au premier appel d'une version ; aucun fil de téléchargement n'est démarré, et
 ## les versions précédentes du corps sont purgées.
 static func fetch_file(body: String, object_name: String) -> String:
-	var url := configured_base_url()
+	var url := configured_base_url(body)
 	if url == "" or body == "":
 		return ""
 	var src := RemoteTileSource.new()
@@ -557,18 +568,39 @@ var _seen_state := ""
 
 
 ## Tuile depuis le cache disque, ou tableau vide. Ne déclenche AUCUN réseau.
+##
+## Une lecture ratée (fichier tenu par un autre programme, lecture courte) est refaite une fois. Un fichier abîmé
+## s'en va : gardé, il ne serait jamais retéléchargé, et ses chunks resteraient sans biome ni relief à chaque partie.
 func take(nside: int, ipix: int) -> PackedByteArray:
 	var path := tile_cache_path(nside, ipix)
 	if not FileAccess.file_exists(path):
 		return PackedByteArray()
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return PackedByteArray()
-	var raw := f.get_buffer(f.get_length())
-	f.close()
-	if lru != null:
-		lru.touch(nside, path)
-	return decode_envelope(raw)
+	var damaged := false
+	for attempt in 2:
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			continue
+		var raw := f.get_buffer(f.get_length())
+		f.close()
+		var tile := decode_envelope(raw)
+		if not tile.is_empty():
+			if lru != null:
+				lru.touch(nside, path)
+			return tile
+		damaged = attempt == 1
+	if damaged:
+		_drop_damaged(nside, path)
+	return PackedByteArray()
+
+
+## Jette la tuile abîmée [param path] pour qu'elle revienne du service : par la file comme toute tuile absente, ou
+## avec le plancher (sans son témoin, fetch_floor réécrit les seules tuiles qui manquent).
+func _drop_damaged(nside: int, path: String) -> void:
+	push_warning("[RemoteTileSource] tuile abîmée jetée, à retélécharger : %s" % path)
+	DirAccess.remove_absolute(path)
+	if nside <= floor_nside_max:
+		DirAccess.remove_absolute(floor_marker_path())
+		_enqueue(0, 0, JOB_FLOOR)
 
 
 ## Récupère la tuile et la met en cache. Bloquant : réservé au préchargement hors du

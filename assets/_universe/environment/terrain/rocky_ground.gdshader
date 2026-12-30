@@ -33,6 +33,7 @@ uniform float triplanar_sharpness : hint_range(1.0, 16.0, 0.1) = 4.0;
 // triplanar seam) — and the far lighting, shared with every ground material: without it this ground
 // was black from afar.
 #include "res://assets/_universe/environment/terrain/terrain_far_light.gdshaderinc"
+#include "res://assets/_universe/environment/terrain/terrain_stand_in.gdshaderinc"
 
 varying vec3 local_pos;
 varying vec3 obj_normal;
@@ -41,6 +42,7 @@ varying float far_cam_dist;  // camera -> point distance, for the far lighting's
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	// Recover the surface position for triplanar UV.  For terrain vertices
 	// CUSTOM0 is zero so VERTEX + CUSTOM0 == VERTEX.
 	// For skirt vertices VERTEX is at the dropped position and CUSTOM0
@@ -57,6 +59,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (stand_in_underside(VERTEX)) {
+		discard;
+	}
 	// Triplanar blend weights from object-space normal (stable).
 	vec3 n = abs(obj_normal);
 	n = pow(n, vec3(triplanar_sharpness));

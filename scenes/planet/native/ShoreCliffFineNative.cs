@@ -20,6 +20,9 @@ public partial class ShoreCliffFineNative : RefCounted
     /// <summary>The lip's altitude (m over the planet radius), where the shader tells the top from the wall.</summary>
     public double Lip() => _shape.Lip;
 
+    /// <summary>How far (m) from its centre anything of the line goes, its band included.</summary>
+    public double Reach() => _shape.Radius2D + _shape.Band;
+
     /// <summary>A point of the plane 150 m inland of the line's middle (where its ground is read: its slabs).</summary>
     public Vector2 LandPoint()
     {
