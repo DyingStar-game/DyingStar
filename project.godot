@@ -906,6 +906,10 @@ nova_evening_here={
 "type": "float",
 "value": 0.0
 }
+overcast_share={
+"type": "float",
+"value": 0.0
+}
 nova_to_planet={
 "type": "mat3",
 "value": Basis(1, 0, 0, 0, 1, 0, 0, 0, 1)
