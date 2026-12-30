@@ -374,7 +374,8 @@ func test_the_sand_settings_are_packed_where_the_shader_reads_them() -> void:
 			"ground/layer3_tint": Color(0.5, 0.5, 0.5), "ground/layer3_roughness": 0.2,
 			"ground/sparkle_density": 0.35, "ground/roughness_offset": 0.3, "ground/night_share": 0.5,
 			"ground/night_tint": Color(0.6, 0.35, 0.65), "ground/layer2_night_tint": Color(0.65, 0.1, 0.2),
-			"ground/layer2_soft": 0.3}
+			"ground/layer2_soft": 0.3, "ground/ripples": 0.9, "ground/overcast_shade": 0.7, "ground/night_glow": 0.2,
+			"ground/layer3_night_tint": Color(0.9, 0.4, 0.6)}
 	for k: String in values:
 		own.set_own(k, values[k])
 	var mat := body.build_material(null)
@@ -392,9 +393,12 @@ func test_the_sand_settings_are_packed_where_the_shader_reads_them() -> void:
 	assert_almost_eq(img.get_pixel(12, 2).b, 0.8, 1e-5, "12: the micro-grain's strength (7.y is the texture contrast)")
 	near.call(img.get_pixel(23, 2), Color(0.6, 0.35, 0.65, 0.5), "23: the tint when the star is low, how much of it")
 	near.call(img.get_pixel(24, 2), Color(0.65, 0.1, 0.2, 0.3), "24: the second material's, the softness of its edge")
+	near.call(img.get_pixel(25, 2), Color(0.9, 0.7, 0.2, 0.0), "25: the wind ripples, the overcast's modelling, the glow at night")
+	near.call(img.get_pixel(26, 2), Color(0.9, 0.4, 0.6, 0.0), "26: the third material's tint when the star is low")
 	near.call(img.get_pixel(8, 1), Color(1.0, 1.0, 1.0, 0.0), "a variant left alone: white, no sparkle")
 	assert_eq(img.get_pixel(23, 1).a, 0.0, "a variant left alone: the same colour from morning to night")
 	assert_almost_eq(img.get_pixel(24, 1).a, 0.07, 1e-5, "and the second material's edge as it always was")
+	near.call(img.get_pixel(25, 1), Color(0.0, 0.0, 0.0, 0.0), "no ripples, no modelling, no glow")
 	# In the game the micro-grain comes with the texture arrays, from a thread (NovaBody._refresh_textures_later).
 	body.join_textures()
 	assert_true(body.means_ready, "the ground's mean colours were read with them: the massifs' tiles may ask for them")

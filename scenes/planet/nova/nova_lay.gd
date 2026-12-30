@@ -85,14 +85,16 @@ func _notification(what: int) -> void:
 
 
 ## The chunk's laying in C#, null where the GDScript lays it all: [param zones] made without a body (tests), or an assembly without
-## the class, or a ground some cells of which are drawn finer than its grid ("fine": only the GDScript reads them).
+## the class.
 ## [param fxy]: the chunk's place on its face (HEALPix.pix2face_xy).
 static func begin(zones: Dictionary, fxy: Dictionary, ground: RefCounted) -> RefCounted:
-	if not use or not zones.has("lay") or ground.get("fine") or _usable().is_empty():
+	if not use or not zones.has("lay") or _usable().is_empty():
 		return null
 	var out := new()
 	out._native = _scripts[0].new()
 	out._native.Begin(fxy.face, fxy.ix, fxy.iy, ground.res, ground.grid, ground.center)
+	if not (ground.fine as Array).is_empty():
+		out._native.SetFine(ground.fine)
 	var said: Array = zones["lay"]
 	var asks: Asks = out._asks
 	asks.give = said[2]
@@ -105,7 +107,10 @@ static func begin(zones: Dictionary, fxy: Dictionary, ground: RefCounted) -> Ref
 	var sites: Array = zones.get("sites", [])
 	out._sites = not sites.is_empty()
 	out._known = out._tell_sites(sites)
-	out._roads = zones.get("clearance") != null
+	# Beside a cutting's walls the script asks more of the wide objects (GradeBed.CutGround.near).
+	var cut: GradeBed.CutGround = zones.get("cut")
+	out._roads = zones.get("clearance") != null \
+			or (not (ground.fine as Array).is_empty() and cut != null and not cut._lines().is_empty())
 	if asks.ground_at.is_valid():
 		out._native.SetGround(asks.ground)
 	return out
@@ -216,7 +221,7 @@ static func _usable() -> Array[Script]:
 		_tried = true
 		var made: Array[Script] = [
 			NativeScript.load_usable("res://scenes/planet/native/NovaLayNative.cs",
-					["Begin", "SetZones", "SetSea", "SetWater", "SetSites", "SetGround", "Lay", "Sieve"]),
+					["Begin", "SetFine", "SetZones", "SetSea", "SetWater", "SetSites", "SetGround", "Lay", "Sieve"]),
 			NativeScript.load_usable("res://scenes/planet/native/EarthSiteNative.cs", ["Begin", "SetAlone"])]
 		if not made.has(null):
 			_scripts = made

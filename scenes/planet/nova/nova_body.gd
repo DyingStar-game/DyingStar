@@ -1212,6 +1212,12 @@ func refresh_ground() -> void:
 		_params_img.set_pixel(23, id, Color(night.r, night.g, night.b, float(resolve(id, "ground/night_share"))))
 		night = resolve(id, "ground/layer2_night_tint")
 		_params_img.set_pixel(24, id, Color(night.r, night.g, night.b, float(resolve(id, "ground/layer2_soft"))))
+		# Column 25: the wind ripples, the overcast's modelling of the slopes, the glow at night.
+		_params_img.set_pixel(25, id, Color(float(resolve(id, "ground/ripples")),
+				float(resolve(id, "ground/overcast_shade")), float(resolve(id, "ground/night_glow")), 0.0))
+		# Column 26: the third material's tint when the star is low.
+		night = resolve(id, "ground/layer3_night_tint")
+		_params_img.set_pixel(26, id, Color(night.r, night.g, night.b, 0.0))
 		# Then the sparkle's density, the first material's roughness offset, the grain's strength.
 		_params_img.set_pixel(12, id, Color(float(resolve(id, "ground/sparkle_density")),
 				float(resolve(id, "ground/roughness_offset")), float(resolve(id, "ground/grain_strength")), 0.0))

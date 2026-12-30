@@ -133,6 +133,23 @@ l'étoile là où il est, donc la limite du soir se voit aussi de loin, et les t
   canyons), réglable comme les autres. Elles portent la teinte de la roche mise à nu.
 - Le tracé et la profondeur des canyons viennent de la carte ; rien ici ne les change.
 
+### Rides de vent (sable)
+
+« Rides de vent » pose la première matière à plat, dans le sens du vent de la latitude (`NovaWind` : le vent de l'image
+souffle vers le bas), au lieu des trois projections habituelles, dont les rides se croisaient. Elle est lue à trois
+tailles à la fois : le « Motif fin de près » (rides de 10 cm aux pieds du joueur), la « Taille d'un motif » (rides de
+75 cm, vues d'une crête) et huit fois cette taille (petites dunes, vues de loin). Le sol est découpé en cubes de 512 m,
+chacun avec sa place dans l'image et son petit angle : rien ne se répète. Les autres matières portent les mêmes rides.
+Une troisième matière qui a l'albédo et la taille de motif de la deuxième n'en est qu'une autre teinte, sans lecture
+d'image en plus.
+
+« Modelé sous la mer de poussière » : sous la mer, la lumière ambiante du moteur vient également de partout et rien ne
+fait d'ombre ; ce réglage éclaircit les pentes tournées vers l'étoile et assombrit les autres. Il suit la part de cette
+lumière au-dessus du joueur (`overcast_share`, écrite par `AtmosphereRenderer`), et ne fait rien au soleil.
+
+« Lueur de nuit » : le sol rend un peu de lumière la nuit, dans ses teintes du soir. Sous la mer de poussière, il fait
+sinon complètement noir et le pourpre du corindon caméléon ne se verrait jamais. Elle s'efface de 8 à 20 km de la caméra.
+
 ### Occlusion, rugosité, hauteur ; matières d'ambientCG
 
 - Une matière du sol peut porter une troisième image (« Occlusion, rugosité, hauteur », une carte par canal
