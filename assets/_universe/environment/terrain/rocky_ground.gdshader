@@ -42,7 +42,9 @@ varying float far_cam_dist;  // camera -> point distance, for the far lighting's
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+#ifdef GROUND_STAND_IN
 	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+#endif
 	// Recover the surface position for triplanar UV.  For terrain vertices
 	// CUSTOM0 is zero so VERTEX + CUSTOM0 == VERTEX.
 	// For skirt vertices VERTEX is at the dropped position and CUSTOM0
@@ -59,9 +61,11 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef GROUND_STAND_IN
 	if (stand_in_underside(VERTEX)) {
 		discard;
 	}
+#endif
 	// Triplanar blend weights from object-space normal (stable).
 	vec3 n = abs(obj_normal);
 	n = pow(n, vec3(triplanar_sharpness));
