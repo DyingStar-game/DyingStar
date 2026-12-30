@@ -37,8 +37,8 @@ case "$command" in
         src="$ro/godot/$GODOT_RELEASE"
         [ -d "$src/editor" ] && [ -d "$src/templates" ] || hit false
         mkdir -p ~/godot ~/.local/share/godot/export_templates
-        cp -a "$src/editor/." ~/godot/
-        cp -a "$src/templates/." ~/.local/share/godot/export_templates/
+        cp -a "$src/editor/"* ~/godot/
+        cp -a "$src/templates/"* ~/.local/share/godot/export_templates/
         hit true
         ;;
     dotnet-restore)
@@ -46,7 +46,7 @@ case "$command" in
         # Resolved once: the link moves to a newer SDK every week.
         src=$(readlink -e "$ro/dotnet/current") || hit false
         mkdir -p "$dest"
-        cp -a "$src/." "$dest/"
+        cp -a "$src/"* "$dest/"
         hit true
         ;;
     import-restore)
