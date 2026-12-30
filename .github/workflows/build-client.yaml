@@ -40,6 +40,13 @@ on:
         type: boolean
         default: false
 
+# A newer push to a pull request supersedes its previous run. Pull requests only: tags, manual runs and calls from
+# release-preprod.yml get a group of their own, so nothing ever cancels a release. Literal prefix on purpose: in a
+# called workflow, github.workflow is the caller's name.
+concurrency:
+  group: build-client-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   GODOT_VERSION: 4.8
   # The engine release (DyingStar-game/godotandaddons): Godot + our patches. Its name keys the caches.
