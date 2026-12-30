@@ -202,6 +202,14 @@ const REVERSE_ENGAGE_KMH: float = 2.0
 ## reads the real one at the vehicle's altitude — 0.77 at the villages' 5130 m.
 @export var air_density: float = 1.26
 
+@export_group("Water")
+## Side (m) of the cells the hull is cut into to work out what the water does to it: a quarter of its width or less.
+@export_range(0.1, 2.0, 0.05, "suffix:m") var water_cell_m: float = 0.2
+## The share of the cab that no water can take (seats, dashboard), and the share of the open parts (bed, chassis) that is matter.
+@export_range(0.0, 1.0, 0.01) var water_solid: float = 0.12
+## The holes the water comes in by with every door shut (m2): vents, seals, pedals.
+@export_range(0.0, 1.0, 0.001, "suffix:m2") var water_leak_m2: float = 0.02
+
 @export_group("Steering")
 ## Maximum steering angle of the front wheels, in degrees.
 @export var max_steer_deg: float = 30.0
@@ -812,6 +820,9 @@ var _tyre_ground: float = 1.0  # 0..1: how much of the tyre noise the ground con
 var _scrub_family: StringName = &""
 var _scrub_probed: bool = false  # the ground was probed once (its family may still be unknown: &"")
 var _scrub_family_age: float = 999.0
+var _splash := BodySplash.new()  # client: the water it throws up
+var _girth := Vector3.ZERO  # its size (m), and how far under its origin its lowest point is
+var _foot := 0.0
 var _dust: VehicleDust = null  # client: the tyres' dust, built on first use (see VehicleDust)
 ## Client: the speed (km/h, forward positive) the wheels are SHOWN rolling at, from the replica's own
 ## motion (see _update_wheels_visual) — what the tyres' dust follows. It is the only speed a set piece
@@ -971,6 +982,12 @@ var _cruise: VehicleCruiseControl = null
 var _air_density_tick: int = -1  # air_density_now: the tick it was last read, and what it read
 var _air_density_seen: float = 0.0
 var _wind := WindPush.new()  # the storm's wind on the body, read in the physics step for _integrate_forces
+var _water: WaterFloat:  # what the water does to the body, where its physics runs
+	get:
+		if _water == null:
+			_water = WaterFloat.new(scene_file_path, water_cell_m, water_solid)
+			_water.leaks = Vector2(water_leak_m2, 0.0)
+		return _water
 ## What the cab's switchable screen shows (camera, chart, off): the same for everyone aboard.
 var screen_mode: VehicleScreenMode:
 	get:
@@ -3657,7 +3674,8 @@ func _physics_process_impl(delta: float) -> void:
 		# re-wakes it). A pilot entering, or a real collision, wakes it again.
 		if not is_instance_valid(_pilot) \
 				and linear_velocity.length_squared() < 0.01 \
-				and angular_velocity.length_squared() < 0.01:
+				and angular_velocity.length_squared() < 0.01 \
+				and not _water.wet:
 			_idle_still_ticks += 1
 			# A full second quasi-still before freezing: the suspension needs
 			# time to finish settling, or the pose is frozen with one side
@@ -3676,6 +3694,7 @@ func _physics_process_impl(delta: float) -> void:
 			if sleeping and is_instance_valid(_pilot):
 				sleeping = false  # pilot back on board: resume simulation
 		_wind.update(self, delta)
+		_water.update(self, delta)
 		# A driver is aboard: they steer and brake even with a DEAD ENGINE — only the propulsion is
 		# gated on the engine (handled inside _apply_drive). Start the engine with the ignition key (I).
 		if is_instance_valid(_pilot):
@@ -3692,6 +3711,7 @@ func _physics_process_impl(delta: float) -> void:
 	# Standalone (a vehicle dropped straight into a scene, with no uuid): it still holds its load
 	# and rights itself, but nobody can take the wheel — driving is the server's, through a seat.
 	_wind.update(self, delta)
+	_water.update(self, delta)
 	_track_suspension_shocks(delta)
 	_apply_surface_grip()
 	_check_rollover_unlock()
@@ -3777,6 +3797,11 @@ func _update_wheels_visual(delta: float) -> void:
 
 ## Client: raise the tyres' dust for this frame (see VehicleDust).
 func _update_dust(delta: float) -> void:
+	if _girth == Vector3.ZERO:
+		var bounds := _body_local_aabb(self)
+		_girth = bounds.size
+		_foot = -bounds.position.y
+	_splash.update(self, delta, _girth, _foot)
 	if dust == null:
 		return
 	if _dust == null:
@@ -4867,8 +4892,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if (not _is_networked() or _server_live) and (state.linear_velocity.length_squared() > 1e-6 or wind != Vector3.ZERO):
 		state.apply_central_force(VehicleResistance.force(state.linear_velocity, air_density_now(),
 				drag_coefficient, frontal_area_m2, mass, gravity_magnitude, rolling_coefficient * rolling_factor,
-				_driven_wheels_grounded()))
-	if not _handbrake:
+				_driven_wheels_grounded(), wind))
+	if not _is_networked() or _server_live:
+		_water.push(state)
+	if not _handbrake or _water.wet:
 		return
 	var up: Vector3 = global_transform.basis.y
 	var v: Vector3 = state.linear_velocity

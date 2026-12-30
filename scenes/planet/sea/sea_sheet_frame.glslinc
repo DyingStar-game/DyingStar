@@ -1,0 +1,27 @@
+// What SeaSheet tells its passes every frame (SeaSheet._frame): the place the pictures are laid round, their levels, the wind, the short waves.
+// Lengths in metres, angles in radians, times in seconds. [e1], [e2]: two axes along the sea at the anchor, that turn with nothing.
+layout(set = 0, binding = 0, std140) uniform Frame {
+	vec4 at;             // the place under the camera, in the planet's frame modulo 8192; how far from the planet's middle it is
+	vec4 e1;             // its axes, and how far along each it is from the middle
+	vec4 e2;
+	vec4 up;
+	vec4 t1;             // the same axes laid on the sea here; the clock modulo 256 s
+	vec4 t2;             // ... ; since the frame before (s)
+	vec4 foam;           // how long the fresh foam lasts, and the old (s)
+	vec4 streak;         // the wind's way along e1, e2; how far the foam is drawn out at a time (m), and how often (1/s)
+	vec4 many;           // waves; levels; texels a side; 1: nothing was kept
+	vec4 level[4];       // the first texel from the place (e1, e2), its size; the crests pinched under this break
+	vec4 row[4];         // that texel's place in the picture, and how far the window moved since the frame before (texels)
+	vec4 wind;           // its way along e1, e2, its speed; the peak (rad/s)
+	vec4 rise;           // JONSWAP's alpha; the short waves' own level (1/2 alpha_m c_m); the shortest displaced wave (rad/m)
+	vec4 tile[4];        // the short waves' tiles: rad/m a step along each of their two axes (e1, e2; e1, e2)
+	vec4 band[4];        // the waves each one keeps (rad/m, from, to), and the area of one of them
+	vec4 net1;           // the foam's picture over the sea (sea_lace.glsl): its two lattice vectors, its side (m)
+	vec4 net2;
+	vec4 bed;            // the water's depth (sea_bathy): where the place is on that map; 1: the bed changes the waves somewhere on it
+	vec4 bed_step;       // ... what a metre along e1, then along e2, is on it
+	vec4 kept[8];        // the share the breaking leaves of a wave that feels the bed, per depth (shore_depth_table)
+} f;
+const float TAU = 6.28318530718;
+const float WRAP = 8192.0;
+const float LOOP_S = 256.0;

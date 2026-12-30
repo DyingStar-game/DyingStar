@@ -130,6 +130,8 @@ var _gain_pushed: bool = false
 
 ## Remote LOD state (see _refresh_remote_lod): far avatars tick at half rate and cast no shadow.
 var _lod_elapsed: float = REMOTE_LOD_INTERVAL  # evaluate on the first frame, then every interval
+var _splash := BodySplash.new()  # the water the body throws up
+const BODY_SIZE := Vector3(0.6, 1.8, 0.5)
 var _half_rate := HalfRateTicker.new()
 var _remote_far: bool = false
 ## A remote VR player's hands (VrHandsCodec, "vr_hands"): its avatar's arms, built at the first hands
@@ -715,6 +717,7 @@ func _process(_delta: float) -> void:
 		if dt < 0.0:
 			return
 		_sample_locomotion(dt)  # one shared computation for the footsteps AND the puppet animator
+		_splash.update(player, dt, BODY_SIZE, 0.0)
 		_update_footsteps(dt)  # remote avatars too: everyone hears everyone walk
 		_update_thruster(player.thrusting, dt)
 		player._interp.update(player, dt)  # entity interpolation: glide between server updates
@@ -724,6 +727,7 @@ func _process(_delta: float) -> void:
 	_update_controls_help(_delta)
 	_update_god_mode_label()
 	_sample_locomotion(_delta)
+	_splash.update(player, _delta, BODY_SIZE, 0.0)
 	_update_footsteps(_delta)
 	# The owner's own keys start the hiss with the press; the server's state adds the brake (it alone
 	# knows whether there is motion left to cancel) and wins if a key is refused.
@@ -2469,7 +2473,10 @@ func _offer_play_hints() -> void:
 		PlayHints.row([&"walk_speed_up", &"walk_speed_down"], "%%HINT_WALK_PACE", 1),
 		PlayHints.row(&"emote_wheel", "", 1), PlayHints.row(&"write_in_chat", "", 1),
 		PlayHints.row(&"screenshot", "", 1),
-	], func() -> bool: return not seated.call() and not player.floating)
+	], func() -> bool: return not seated.call() and not player.floating and player.swimming == 0)
+	PlayHints.provide(self, &"swimming", [
+		PlayHints.row(move, "%%HELP_MOVE"), PlayHints.row(&"strafe_up"), PlayHints.row(&"strafe_down"), PlayHints.row(&"sprint"),
+	], func() -> bool: return not seated.call() and player.swimming > 0, 5)
 	PlayHints.provide(self, &"floating", [
 		PlayHints.row(move, "%%HELP_MOVE"), PlayHints.row(&"strafe_up"), PlayHints.row(&"strafe_down"),
 		PlayHints.row(&"eva_stabilize"),
@@ -3260,6 +3267,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 		player.floating = bool(data["floating"])  # weightless: no footsteps (see _update_footsteps)
 	if data.has("thrusting"):
 		player.thrusting = bool(data["thrusting"])  # EVA hiss (see _update_thruster)
+	if data.has("swimming"):
+		player.swimming = int(data["swimming"])  # no footsteps, the swimming clips (Swimmer)
+		if player.swimming > 0:
+			_airborne = false  # the water caught the fall
 	# Replicated mining state (tool visibility, camera aim, perforation) is applied
 	# on remote players by the MiningTool component.
 	# The OWNER obeys the authoritative tool state as well. It used to be applied on remote avatars
@@ -3404,7 +3415,7 @@ func _sample_locomotion(delta: float) -> void:
 ## state (ADR 0002); the remote avatars keep the measured motion. Not seated, weightless, in the air
 ## or in god mode, nor walked back by the server (a mine layer falling): there the keys do not set the gait.
 func _owner_gait_from_keys() -> bool:
-	return not player.remote_player and player.seated_role == "" and not player.floating \
+	return not player.remote_player and player.seated_role == "" and not player.floating and player.swimming == 0 \
 			and not player.god_mode and not _airborne \
 			and Time.get_ticks_msec() >= _retreat_until_ms
 
@@ -3446,7 +3457,7 @@ func _update_footsteps(delta: float) -> void:
 		return
 	# Seated in a vehicle, a teleport / spawn snap (the whole offset in one frame), or floating — an EVA,
 	# the dev flight: nothing under the feet to step on.
-	if bool(s["seated"]) or bool(s["teleport"]) or player.floating:
+	if bool(s["seated"]) or bool(s["teleport"]) or player.floating or player.swimming > 0:
 		_step_distance = 0.0
 		return
 	var climb_speed: float = float(s["climb_speed"])  # vertical part: jumping / falling / a lift
@@ -3492,7 +3503,7 @@ func _play_footstep() -> void:
 ## A puff of the ground under the feet (see DustEmitter): the step's and the landing's, on the surface
 ## the footsteps already sampled. Nothing while floating: there is no ground to stir.
 func _kick_dust(strength: float, grains: int) -> void:
-	if player.dust == null or player.floating:
+	if player.dust == null or player.floating or player.swimming > 0:
 		return
 	if _dust == null:
 		_dust = DustEmitter.new(player, player.dust, 48, 1.8)

@@ -117,6 +117,7 @@ var player
 ## Server-only: consecutive quasi-still ticks, used to throttle move_and_slide for idle players.
 var _idle_settled_ticks: int = 0
 var _wind := WindPush.new()  # the storm's wind on the walker
+var _swimmer := Swimmer.new()  # the water they are in
 var _appearance_sent_ms: int = -APPEARANCE_INTERVAL_MS  # when the last look went out
 var _appearance_waiting: String = ""  # a valid look asked for too soon, sent when the interval is up
 
@@ -449,11 +450,13 @@ func spawn_state() -> Dictionary:
 			else ("driver" if seat.is_driver_seat() else "passenger")
 	if is_instance_valid(player.lying_on):
 		role = "bed"
-	return {"stance": _stance, "floating": player.floating, "thrusting": player.thrusting, "seat": role}
+	return {"stance": _stance, "floating": player.floating, "thrusting": player.thrusting, "swimming": player.swimming, "seat": role}
 
 ## Physics step: apply a pending stance change now that the space state is valid. Standing up to a taller
 ## stance needs headroom (else we drop the request and stay low). Replicates only on an actual change.
 func _process_stance_request() -> void:
+	if _swimmer.swims:
+		_stance_request = 0  # nothing to crouch on
 	if _stance_request == _stance:
 		return
 	if _stance_height(_stance_request) > _stance_height(_stance) and not _has_headroom(_stance_request):
@@ -1610,6 +1613,8 @@ func _physics_process_impl(delta: float) -> void:
 		# the player follows the vehicle (camera rides too).
 		player._ride_seat(player._seat_node)
 		_replicate_thrusting(false)  # seated: the vehicle moves us, not our thrusters
+		_swimmer.leave()
+		_replicate_swimming(0)
 		player.new_input_from_server = false
 		player.emit_move()
 		return
@@ -1644,15 +1649,19 @@ func _physics_process_impl(delta: float) -> void:
 		# Skips the whole walk/gravity/idle-sleep path below, then replicates like the normal tick.
 		_replicate_floating(true)
 		_replicate_thrusting(false)  # dev flight, not EVA: no thrusters
+		_swimmer.leave()
+		_replicate_swimming(0)
 		_server_god_mode_move(delta)
 		player.new_input_from_server = false
 		player.emit_move()
 		return
 
 	# Server-side "sleep" for settled players: once quasi-still for ~0.5 s, run the full move_and_slide
-	# only every 10th tick (6 Hz keeps the floor contact honest). Any input/velocity resets the counter.
+	# only every 10th tick (6 Hz keeps the floor contact honest). Any input/velocity resets the counter,
+	# and so does a floor that goes somewhere (a wreck afloat): it is move_and_slide that takes us along.
 	if not player.new_input_from_server and player.input_direction == Vector2.ZERO \
-			and player.is_on_floor() and player.velocity.length_squared() < 0.0001:
+			and player.is_on_floor() and player.velocity.length_squared() < 0.0001 \
+			and player.get_platform_velocity().length_squared() < 0.0001:
 		_idle_settled_ticks += 1
 		if _idle_settled_ticks > 30 and (_idle_settled_ticks % 10) != 0:
 			return
@@ -1705,10 +1714,16 @@ func _physics_process_impl(delta: float) -> void:
 	# climb when the probe finds something to climb.
 	# Server-authoritative; runs before the jump/gravity/move so the normal step never fights the slide.
 	var _tv: int = Time.get_ticks_usec() if PropNet.prof_on else 0
-	var _vault_started: bool = player.is_on_floor() and player.is_jumping and _try_start_vault()
+	if parent_gravity_area:
+		_swimmer.update(player, delta)
+	else:
+		_swimmer.leave()
+	var _vault_started: bool = (player.is_on_floor() or _swimmer.swims) and player.is_jumping and _try_start_vault()
 	if PropNet.prof_on:
 		PropNet.prof_p_vault_usec += Time.get_ticks_usec() - _tv
 	if _vault_started:
+		_swimmer.leave()
+		_replicate_swimming(0)
 		_server_update_vault(delta)
 		return
 
@@ -1725,7 +1740,14 @@ func _physics_process_impl(delta: float) -> void:
 	# speed. The airborne case used to ADD move_direction * speed * delta every frame with no target and
 	# no cap — unlike the grounded move_toward, which is bounded by `speed` — so every sprint-jump banked
 	# about +5 m/s for good and repeated hops climbed to the 60 m/s anti-tunnelling ceiling below.
-	if player.is_on_floor():
+	if _swimmer.swims:
+		# In the water: it carries, holds back and lifts; the strokes go where the camera looks.
+		var to := _swimmer.wish(player.camera_pivot.global_basis.orthonormalized(), player.input_direction, _vertical_thrust, player.up_direction)
+		player.velocity = _swimmer.stroke(player.velocity, to, Swimmer.SPRINT if _sprint_held else Swimmer.SPEED,
+				player.up_direction, player.gravity, delta)
+		player.is_jumping = false
+		_replicate_swimming(2 if to.length_squared() > 0.01 else 1)
+	elif player.is_on_floor():
 		# Accelerate/decelerate the HORIZONTAL velocity toward the target at `acceleration` (m/s²), so the
 		# player ramps up to speed and coasts to a stop instead of snapping. The vertical component
 		# (gravity / jump, along up_direction) is preserved untouched.
@@ -1734,12 +1756,15 @@ func _physics_process_impl(delta: float) -> void:
 		var target: Vector3 = move_direction * speed if player.input_direction else Vector3.ZERO
 		if wind != Vector3.ZERO:
 			target = WindPush.on_foot(target, wind, WindPush.hold_ms(_stance, _wind.density, player.gravity, player.mass))
+		target = _swimmer.wade(target, up, player.gravity, player.mass)
 		var horizontal: Vector3 = (player.velocity - vertical).move_toward(target, player.acceleration * delta)
 		player.velocity = horizontal + vertical
 	elif wind != Vector3.ZERO:
 		player.velocity += WindPush.in_the_air(player.velocity, wind, player.up_direction, _wind.density, player.mass) * delta
 
-	if player.is_on_floor() and player.is_jumping:
+	if _swimmer.swims:
+		pass
+	elif player.is_on_floor() and player.is_jumping:
 		player.velocity += player.up_direction * player.jump_height * player.gravity
 		player.is_jumping = false
 		# Tell the clients the jump actually HAPPENED (a request while airborne is ignored above, and
@@ -1764,7 +1789,9 @@ func _physics_process_impl(delta: float) -> void:
 	# won't step up on its own). Taller obstacles are the vault's job. Started here, then driven by
 	# _server_update_step for a smooth, speed-independent climb.
 	var _ts: int = Time.get_ticks_usec() if PropNet.prof_on else 0
-	var _step_started: bool = player.is_on_floor() and player.input_direction != Vector2.ZERO \
+	if not _swimmer.swims:
+		_replicate_swimming(0)
+	var _step_started: bool = not _swimmer.swims and player.is_on_floor() and player.input_direction != Vector2.ZERO \
 			and _try_start_step_up(move_direction)
 	if PropNet.prof_on:
 		PropNet.prof_p_step_usec += Time.get_ticks_usec() - _ts
@@ -1960,8 +1987,8 @@ func _hold_until_ground(delta: float) -> bool:
 		# Not on a celestial body at all (EVA, a body in transit, a station): nothing to wait for.
 		_ground_seen = true
 		return false
-	if mine == null and terrain.has_collision_under(player.global_position):
-		_ground_seen = true
+	if mine == null and (terrain.has_collision_under(player.global_position) or Swimmer.is_over_water(player)):
+		_ground_seen = true  # deep water holds a body as well as the ground does
 		return false
 	_ground_wait += delta
 	if _ground_wait >= SPAWN_GROUND_TIMEOUT:
@@ -2092,7 +2119,7 @@ func _try_start_vault() -> bool:
 		return false  # only from a standing, settled state
 	# `is_jumping` is the pending jump REQUEST, and it is what brought us here -- so it is not a guard
 	# any more. Hands full still forbids a climb (the jump handler already dropped what was carried).
-	if player.hands_item != null or not player.is_on_floor():
+	if player.hands_item != null or not (player.is_on_floor() or _swimmer.swims):
 		return false  # not with hands full, or off the ground
 	if player.mining_tool.is_perforating:
 		return false
@@ -2347,6 +2374,14 @@ const STABILIZED_SPEED := 0.05
 ## while there is still motion to cancel. Pure, for the tests.
 static func eva_thrusting(move: Vector2, vertical: float, rolling: bool, stabilizing: bool, speed: float) -> bool:
 	return move != Vector2.ZERO or vertical != 0.0 or rolling or (stabilizing and speed > STABILIZED_SPEED)
+
+
+## Publish `swimming` when it changes — a replicated STATE (see Player.swimming), never every tick.
+func _replicate_swimming(now: int) -> void:
+	if now == player.swimming:
+		return
+	player.swimming = now
+	player.server_send_properties_to_client({"swimming": now})
 
 
 ## Publish `thrusting` when it changes — a replicated STATE (see Player.thrusting), never every tick.

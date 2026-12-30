@@ -27,6 +27,9 @@ const ALLOWED : Dictionary = {
 	# VR only: the menus' and HUD's panel is shown by an OpenXR composition layer, not on the screen, so the
 	# engine never counts it visible and UPDATE_WHEN_VISIBLE would never draw it.
 	"res://scenes/globals/xr_screen.gd": "VR only, shown by the headset's compositor, never on the screen",
+	# The level sea's sky table (ocean step 5): 64x64 and 64x320 texels under the camera, which turns every frame;
+	# made only for a body with a level sea and body/sea_sky_blur on; it replaces a sky march per pixel of sea.
+	"res://scenes/planet/sea/sea_sky_lut.gd": "the sea's sky table follows the camera, 64x64 + 64x320 texels",
 	# Does not ask for it: names the mode of each SubViewport in the benchmark report.
 	"res://scenes/benchmark/benchmark_facts.gd": "names the mode in the report, never sets it",
 	# Live only while a repair is on the screen and it is seen; otherwise drawn once (UPDATE_ONCE).

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://fde81ffiem2j"
+path="res://.godot/imported/sea_ripples.glsl-fdba7fda9098ca1283bb7615d5669464.res"
+
+[deps]
+
+source_file="res://scenes/planet/sea/sea_ripples.glsl"
+dest_files=["res://.godot/imported/sea_ripples.glsl-fdba7fda9098ca1283bb7615d5669464.res"]
+
+[params]
+

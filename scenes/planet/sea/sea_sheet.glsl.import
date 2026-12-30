@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://jfchbo8vwbwn"
+path="res://.godot/imported/sea_sheet.glsl-bc542c96868062a01d90fe66f3691898.res"
+
+[deps]
+
+source_file="res://scenes/planet/sea/sea_sheet.glsl"
+dest_files=["res://.godot/imported/sea_sheet.glsl-bc542c96868062a01d90fe66f3691898.res"]
+
+[params]
+

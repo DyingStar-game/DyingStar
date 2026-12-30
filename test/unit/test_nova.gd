@@ -519,3 +519,38 @@ func test_rocks_laid_in_plain_view_come_up_slowly() -> void:
 	assert_eq(NovaScatter.grown_at(NovaScatter.GROW_MS * 3.0), 1.0, "whole, and it stays")
 	for path: String in ["res://scenes/planet/nova/nova_rock.gdshader", "res://scenes/planet/nova/corundum_crystal.gdshader"]:
 		assert_true((load(path) as Shader).code.contains("VERTEX *= grown"), path)
+
+
+func test_a_body_setting_is_the_body_s_own_for_every_variant() -> void:
+	var body := _body_with([{"biome_type": "test-nova_biome"}, {"biome_type": "test-nova_other"}])
+	body.profile_for_edit(NovaBody.body_biome_path(BODY, "test-nova_biome")).set_own("body/sea_level_m", 99.0)
+	assert_eq(body.resolve(2, "body/sea_level_m"), 0.0, "a biome file does not set the body's sea")
+	body.profile_for_edit(NovaBody.enable_path(BODY)).set_own("body/sea_level_m", -150.0)
+	for id in [1, 2, 3]:
+		assert_eq(body.resolve(id, "body/sea_level_m"), -150.0, "variant %d" % id)
+		assert_eq(body.origin_of(id, "body/sea_level_m"), NovaBody.enable_path(BODY))
+
+
+func test_the_sea_material_is_a_body_setting_empty_by_default() -> void:
+	var body := _body_with([{"biome_type": "test-nova_biome"}])
+	assert_eq(body.sea_material_path(), "", "empty: the planet's own material (PlanetData.sea_surface_material)")
+	assert_eq(body.sea_material_path(true), "")
+	body.profile_for_edit(NovaBody.body_biome_path(BODY, "test-nova_biome")).set_own("body/sea_material", "res://a.tres")
+	assert_eq(body.sea_material_path(), "", "a biome file does not set the body's sea")
+	body.profile_for_edit(NovaBody.enable_path(BODY)).set_own("body/sea_material", "res://bench/sea_b.gdshader")
+	assert_eq(body.sea_material_path(), "res://bench/sea_b.gdshader", "the bench's swap point")
+	assert_eq(body.sea_material_path(true), "", "from afar: empty unless set (PlanetData's own, else the baseline)")
+	assert_eq(NovaSchema.coerce("body/sea_material", null), "")
+
+
+func test_the_sea_optics_and_wind_are_body_settings_with_clear_water_defaults() -> void:
+	var body := _body_with([{"biome_type": "test-nova_biome"}, {"biome_type": "test-nova_other"}])
+	assert_eq(body.resolve(1, "body/sea_wind_mps"), -1.0, "the weather's wind by default")
+	assert_eq(body.resolve(1, "body/sea_far_distance_m"), 20000.0, "near technique under the aerial table's 50 km")
+	var a := Vector3(body.resolve(1, "body/sea_absorption_r"), body.resolve(1, "body/sea_absorption_g"),
+			body.resolve(1, "body/sea_absorption_b"))
+	assert_eq(a, PlanetSea.DEFAULT_ABSORPTION, "clear ocean water, as the shader's own defaults")
+	assert_eq(body.resolve(1, "body/sea_backscatter_m"), PlanetSea.DEFAULT_BACKSCATTER)
+	assert_true(a.x > a.y and a.y > a.z, "red goes first, blue last")
+	body.profile_for_edit(NovaBody.body_biome_path(BODY, "test-nova_biome")).set_own("body/sea_wind_mps", 12.0)
+	assert_eq(body.resolve(2, "body/sea_wind_mps"), -1.0, "a biome file does not set the body's sea")
