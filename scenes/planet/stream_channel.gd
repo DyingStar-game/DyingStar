@@ -226,6 +226,17 @@ static func entry_for(planet: String) -> Dictionary:
 	return e if typeof(e) == TYPE_DICTIONARY else {}
 
 
+## The version of [param planet] this process is served, from the manifests already read: never asks the
+## network. "" while none was read, and for a body with a tile service of its own (override_for) not opened yet.
+static func version_of(planet: String) -> String:
+	_lock().lock()
+	var opened := _key_of.has(planet)
+	_mutex.unlock()
+	if not opened and not override_for(planet).is_empty():
+		return ""
+	return str(entry_for(planet).get("data_version", ""))
+
+
 ## Empreinte courte de ce que ce processus a résolu : canal, nombre de corps, et un
 ## condensé des couples corps/version.
 ##

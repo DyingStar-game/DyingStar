@@ -1,6 +1,6 @@
 extends GutTest
-## TeleportCatalog.grouped: the teleporter's destinations by heading — the stations first, the POI types
-## in alphabetical order, the computed points last — each heading in natural order (F0003 before F0004,
+## TeleportCatalog.grouped: the teleporter's destinations by heading — the stations first, the beautiful
+## places, the POI types in alphabetical order, the computed points last — each heading in natural order (F0003 before F0004,
 ## city_2 before city_11). The list came in file order, which read as no order at all (2026-10-13).
 
 
@@ -20,18 +20,19 @@ func test_headings_and_their_order() -> void:
 		_dest("major_railway_city_2", TeleportCatalog.POI_TYPE_GROUPS["railway city"]),
 		_dest("F0003", TeleportCatalog.POI_TYPE_GROUPS["factory village"]),
 		_dest("Lone", ""),
+		_dest("The jungle", TeleportCatalog.GROUP_SIGHTS),
 	]
 	var groups: Array = TeleportCatalog.grouped(list)
 	var headings: PackedStringArray = []
 	for g: Array in groups:
 		headings.append(str(g[0]))
-	assert_eq(headings, PackedStringArray([TeleportCatalog.GROUP_STATIONS, TeleportCatalog.GROUP_POI,
+	assert_eq(headings, PackedStringArray([TeleportCatalog.GROUP_STATIONS, TeleportCatalog.GROUP_SIGHTS, TeleportCatalog.GROUP_POI,
 		TeleportCatalog.POI_TYPE_GROUPS["factory village"], TeleportCatalog.POI_TYPE_GROUPS["mining village"],
 		TeleportCatalog.POI_TYPE_GROUPS["railway city"], TeleportCatalog.GROUP_COMPUTED]),
-		"stations, the POI types alphabetically (untyped under the POI heading), computed points last")
-	var factory: Array = groups[2][1]
+		"stations, beautiful places, the POI types alphabetically (untyped under the POI heading), computed points last")
+	var factory: Array = groups[3][1]
 	assert_eq((factory[0] as TeleportDestination).label, "F0003", "alphabetical inside a heading")
-	var railway: Array = groups[4][1]
+	var railway: Array = groups[5][1]
 	assert_eq((railway[0] as TeleportDestination).label, "major_railway_city_2", "natural order: 2 before 11")
 
 
@@ -68,6 +69,31 @@ func test_the_screen_sends_the_destination_picked_in_its_tree() -> void:
 	var sent: TeleportDestination = screen._typed_destination()
 	assert_not_null(sent, "the button sends something")
 	assert_eq(sent.label, (row.get_metadata(0) as TeleportDestination).label, "named after the row picked")
+
+
+func test_the_beautiful_places_of_tarsis_4_are_offered() -> void:
+	var screen := TeleporterUI.new()
+	add_child_autofree(screen)
+	screen.load_systems(TeleportCatalog.systems(), "tarsis")
+	for i in screen._body_list.item_count:
+		if str(screen._body_list.get_item_metadata(i)) == "tarsis_4":
+			screen._on_body_picked(i)
+	var sights: Array[TeleportDestination] = TeleportCatalog.sight_destinations("tarsis_4")
+	assert_eq(sights.size(), BodySights.of("tarsis_4").size())
+	for dest: TeleportDestination in sights:
+		assert_true(dest.is_valid(), dest.label)
+		assert_eq(dest.height_mode, TeleportDestination.Height.GROUND, dest.label)
+	var row: TreeItem = null
+	for heading: TreeItem in screen._dest_list.get_root().get_children():
+		if heading.get_text(0).begins_with(tr(TeleportCatalog.GROUP_SIGHTS)):
+			row = heading.get_child(0)
+	assert_not_null(row, "their heading is in the list")
+	row.select(0)
+	var picked := row.get_metadata(0) as TeleportDestination
+	var sent: TeleportDestination = screen._typed_destination()
+	assert_eq(sent.label, picked.label)
+	assert_almost_eq(sent.lon, picked.lon, 1e-5, "about a metre")
+	assert_almost_eq(sent.lat, picked.lat, 1e-5, "about a metre")
 
 
 func test_a_watcher_sees_the_teleporter_as_its_user_does() -> void:

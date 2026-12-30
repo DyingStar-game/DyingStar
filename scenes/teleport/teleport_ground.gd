@@ -48,16 +48,25 @@ static func local_pos_for(planet: Planet, dest: TeleportDestination,
 	var outcome: Tile = ensure_tile(data, dir)
 	tile_out.append(outcome)
 	var margin: float = COARSE_MARGIN_M if outcome == Tile.COARSE else 0.0
-	# crack_aware_surface_dist is the authoritative ground: it is what the server's own anti-tunnel
-	# clamp measures against, so landing on it agrees with the collision by construction.
-	return dir * (data.crack_aware_surface_dist(dir) + dest.height + margin)
+	return dir * (stand_dist(data, dir) + dest.height + margin)
 
 
-## Make the elevation tile covering [param dir] resident, and say how that went.
+## How far from the centre of its planet (m) the ground one stands on is at unit [param dir].
+##
+## crack_aware_surface_dist is the authoritative relief: it is what the server's own anti-tunnel clamp
+## measures against, so landing on it agrees with the collision by construction. A massif's rock stands
+## OVER that relief, up to a kilometre of it (SurfaceCatch): without it a trip to a mountain ended under it.
+static func stand_dist(data: PlanetData, dir: Vector3) -> float:
+	return data.crack_aware_surface_dist(dir) + MountainRelief.rock_over(data, dir)
+
+
+## Make the elevation tile covering [param dir] resident, and say how that went. The modifier tiles that shape
+## the relief there come with it ([method _ensure_modifiers]).
 ##
 ## Blocking on purpose. fetch_now() is forbidden on the meshing path — this is not it: it runs once,
 ## from a deliberate user action, and the alternative is landing on a height nobody measured.
 static func ensure_tile(data: PlanetData, dir: Vector3) -> Tile:
+	_ensure_modifiers(data, dir)
 	var source: RemoteTileSource = data.remote_source
 	if source == null:
 		return Tile.NO_STREAM
@@ -69,6 +78,23 @@ static func ensure_tile(data: PlanetData, dir: Vector3) -> Tile:
 	# is deliberately NOT called alongside it: it is documented as blocking and reserved for the
 	# download thread, and calling it from here stalls the server on a shard map.
 	return Tile.READY if source.fetch_now(nside, ipix) else Tile.COARSE
+
+
+## Make resident the modifier tiles [method stand_dist] reads at unit [param dir]: the relief's own, and the one
+## that says where the massifs stand. While they are not there both answer 0, no mountain. Blocking, as ensure_tile.
+##
+## has_tile first, even for a tile on disk: the pack reads none whose presence map it does not hold, and
+## fetch_now does not load that map for a tile it finds on disk.
+static func _ensure_modifiers(data: PlanetData, dir: Vector3) -> void:
+	var pack := data.get_modifier_pack() as RemoteModifierPack
+	if pack == null:
+		return
+	for nside: int in [data.export_nside, mini(data.export_nside, MountainRelief.DM_MASK_NSIDE)]:
+		if nside <= 0:
+			continue
+		var ipix: int = HEALPix.vec2pix_nest(nside, dir)
+		if pack.source.has_tile(nside, ipix):
+			pack.source.fetch_now(nside, ipix)
 
 
 static func tile_text(outcome: int) -> String:

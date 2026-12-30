@@ -84,6 +84,17 @@ const HAZE := {
 		"haze_falloff": 500.0,
 		"ground_albedo": 0.15,
 	},
+	# The jungle's planet: damp air full of spores, thin and golden, thickest at the ground (no slab, no dust sea). Chosen by eye.
+	"tarsis_4": {
+		"mie_beta": Vector3(4.6e-05, 3.7e-05, 2.3e-05),
+		"mie_g": 0.76,
+		"mie_albedo": 0.97,
+		"mie_scale_height": 900.0,
+		"haze_top": 0.0,
+		"haze_bottom": 0.0,
+		"haze_falloff": 0.0,
+		"ground_albedo": 0.0,
+	},
 }
 
 ## Earth air, used to validate the whole chain: everyone knows what a blue sky
