@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/hex_tiling": true,
+"ground/own_color": 0.0,
+"ground/roughness": 0.95,
+"ground/macro_strength": 0.35,
+"ground/macro_size_m": 420.0,
+"ground/tile_m": 8.0,
+"ground/detail_tile_m": 2.0,
+"ground/transition_m": 150.0,
+"ground/albedo_texture": "res://assets/_universe/_shared/materials/mat_ground_sand_055/tex_ground_sand_055_albedo.png",
+"ground/normal_texture": "res://assets/_universe/_shared/materials/mat_ground_sand_055/tex_ground_sand_055_normal.png",
+"ground/orh_texture": "res://assets/_universe/_shared/materials/mat_ground_sand_055/tex_ground_sand_055_orh.png",
+"ground/tint": Color(0.736, 0.736, 0.736, 1),
+"ground/texture_gain": 1.0,
+"ground/texture_strength": 0.6
+}
+note = "Fond marin de Tarsis 4 : sable sous l'eau. (carte du 22/12/2026)"

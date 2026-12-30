@@ -213,6 +213,14 @@ public partial class TileFrameNative : RefCounted
 
     private ShoreCliffNative _shores;
 
+    /// <summary>The body's rivers (RiverNetNative, shared read-only by every frame), null without any.</summary>
+    public void SetRivers(GodotObject rivers)
+    {
+        _rivers = rivers as RiverNetNative;
+    }
+
+    private RiverNetNative _rivers;
+
     /// <summary>The pack's canyon lines (CanyonTilesNative, one registry per body), null without any.</summary>
     public void SetCanyonTiles(GodotObject tiles)
     {
@@ -266,6 +274,14 @@ public partial class TileFrameNative : RefCounted
         double h = Base(dir, ipix, nside);
         if (double.IsNaN(h))
             return h;
+        if (_shoreOn)
+        {
+            // The shore profile (TileFrameNative.Shore.cs), on the exported height, before the mountains.
+            double shore = Shore(dir, h, nside);
+            if (double.IsNaN(shore))
+                return shore;
+            h = h + shore;
+        }
         if (_mountains == null)
         {
             if (_addZero)
@@ -299,8 +315,8 @@ public partial class TileFrameNative : RefCounted
         {
             if (!_canyonTiles.TryGetSet(ipix, nside, out var cset))
                 return double.NaN;
-            // The pack's cliffs first: they sharpen the step the ground has between their feet, read here (the
-            // elevation, each from its own canonical tile) — PlanetData.sample_height_for_direction's order.
+            // The pack's cliffs first: they sharpen the step the ground has between their feet, read here (elevation and
+            // shore, each from its own canonical tile) — PlanetData.sample_height_for_direction's order.
             if (cset != null && cset.HasCliffs())
             {
                 Vector3[] feet = cset.CliffFeet(dir);
@@ -314,6 +330,13 @@ public partial class TileFrameNative : RefCounted
                         double fb = Base(f, fip, nside);
                         if (double.IsNaN(fb))
                             return fb;
+                        if (_shoreOn)
+                        {
+                            double fs = Shore(f, fb, nside);
+                            if (double.IsNaN(fs))
+                                return fs;
+                            fb = fb + fs;
+                        }
                         hf[k] = fb;
                     }
                     h = h + cset.CliffOffset(dir, hf, vtxSpacing);
@@ -322,6 +345,9 @@ public partial class TileFrameNative : RefCounted
             double cy = cset == null ? 0.0 : cset.Offset(dir, h, vtxSpacing);
             h = h + cy;
         }
+        // The rivers (RiverNetNative), over all the relief: their valley, their banks, their bed.
+        if (_rivers != null)
+            h = _rivers.GroundD(dir.X, dir.Y, dir.Z, h, vtxSpacing);
         if (cracks == CracksNone || !_cracksOn)
             return h;
         double carve = Crack(dir, vtxSpacing, cracks);

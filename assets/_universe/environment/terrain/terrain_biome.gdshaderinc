@@ -139,6 +139,10 @@ const float NOVA_GLINT_FAR = 30.0;
 const float NOVA_GLINT_TILT = 0.45;
 const float NOVA_GLINT_LOBE = 0.12;
 const float NOVA_GLINT_ROUGH = 0.25;
+// Soaked ground: how much its colour gains in saturation (water fills the grains' pores, Lagarde 2013).
+const float NOVA_WET_SATURATION = 0.35;
+// The highest the swash may run (m over the still water): sea_common's SEA_SWASH_TOP_M.
+const float SEA_SWASH_TOP = 1.75;
 // The sine of the star's height between which a stone's own glow comes (column 25: chromium in corundum gives back at night
 // the light of the day), and how far it is seen (m): not from an orbit.
 const float NOVA_GLOW_LOW = -0.1;
@@ -154,7 +158,8 @@ const vec2 NOVA_GLOW_FAR = vec2(8000.0, 20000.0);
 // 19 to 21 = the corundum rock's light, dark and core tints, with how much of it, its gloss and its veins; 22 = its clarity;
 // 23 and 24 = the first two materials' tints when the star is low (a chameleon stone), 23.w how much of them, 24.w how
 // soft the second material's edge is; 25 = the wind ripples, the overcast's modelling of the slopes and the glow at night;
-// 26 = the third material's tint when the star is low.
+// 26 = the third material's tint when the star is low;
+// 27 = the wet band over the body's sea (m), soaked brightness, soaked roughness, the second material's pull to it.
 uniform sampler2D nova_params : filter_nearest, repeat_disable;
 // The sines of the star's height between which this body's air reddens its light (AtmosphereProfile.evening_sines, set by
 // PlanetTerrain): x full evening, y still day. A chameleon stone turns between the two (columns 23 and 24).
@@ -185,10 +190,16 @@ const vec2 NOVA_FLIP_V = vec2(1.0, -1.0);
 uniform sampler2DArray nova_orh : filter_linear_mipmap_anisotropic, repeat_enable;
 // The micro-grain shared by every ground (NovaBody.GRAIN_TEXTURE): normal (R, G), brightness (B), height (A).
 uniform sampler2D nova_grain : filter_linear_mipmap_anisotropic, repeat_enable;
+// Altitude of the body's sea over its radius (m): the wet band of each ground starts there.
+uniform float nova_sea_level_m = 0.0;
 
 // Far lighting (terrain_far_light.gdshaderinc) is included by terrain_biome.gdshader and
 // terrain_biome_nova.gdshader themselves, before this body: FarGround.lights_itself looks for that
 // include in the shader's own code.
+// The shore of a level sea (ocean step 5): the wet sand the swash leaves, its gloss and foam lines (sea_shore,
+// shore_swash). Off (0) for every body but the one SeaWaveDriver drives: nothing changes elsewhere. Its uniforms
+// are declared for every ground; only Nova's code reads them (a level sea is a Nova body's).
+#include "res://assets/_universe/environment/terrain/sea_shore.gdshaderinc"
 #include "res://assets/_universe/environment/terrain/terrain_stand_in.gdshaderinc"
 // Must match `_wrap` in planet_terrain.gd.  Tiling scales are snapped to
 // integer multiples of 1/WRAP so the pattern is seamless across the wrap
@@ -218,7 +229,7 @@ varying vec3 planet_radial_world;  // true smooth sphere normal (world space): t
 // distance (m) to the nearest canal wall, < 0 in the canal, on the wall 0 at the rim and -0.05 at the foot.
 varying float crack_w;
 // x: metres under the ground, on a skirt; y: the altitude (m) over crack_body_radius, exact within a chunk
-// (corundum_rock.gdshaderinc). In one: varyings are counted (32, the engine's own included).
+// (corundum_rock.gdshaderinc). In one, as nova_view's w: varyings are counted (32, the engine's own included).
 varying vec2 crack_drop_alt;
 varying vec3 body_pos;  // the surface point in the body's frame (chunk_center_local + surface): the painted cracks' lookup
 varying vec4 rock;  // CUSTOM1: rocky terrain intensity × envelope, small-block size (m), level + 8 × type, altitude (m)
@@ -226,7 +237,17 @@ varying vec4 nova_w;  // CUSTOM3: Nova weight of each palette slot
 // The chunk's palette of variant ids (0 = empty slot), one for the whole chunk (PlanetTerrain sets it from
 // the mesh). After the indices terrain_far_light fixes for every ground shader.
 instance uniform vec4 nova_palette : instance_index(7);
-varying vec3 nova_view;  // fragment -> camera, model space (steep parallax)
+// The chunk centre's altitude over the body's radius (m), from doubles (PlanetTerrain): chunk_center_local
+// is float32, a few decimetres off at a planet's radius, too coarse for a wet band.
+// Index 9: the next free one after terrain_far_light's 0-8 (an instance uniform index goes up to 15).
+instance uniform float nova_center_alt : instance_index(9);
+// The level sea's optics, when the sea drawn over this chunk leaves the water's colour to the ground (technique B,
+// sea_coverage.gdshader; PlanetSea.dress): xyz the absorption (1/m, per channel), w the backscattering in
+// blue (1/m). 0 = off: every other body, and every other technique.
+instance uniform vec4 sea_bed_optics : instance_index(10);
+// xyz: fragment -> camera, model space (steep parallax); w: the fragment's altitude over the body's radius (m), good to
+// a few millimetres (nova_altitude), with it because the engine takes no more than 32 varyings, its own included.
+varying vec4 nova_view;
 // The surface position wrapped every NOVA_FINE_WRAP metres (tri_pos wraps every 8192 m, where a float32 is
 // a millimetre coarse): the micro-grain and the sparkle are read there.
 varying vec3 nova_fine_pos;
@@ -537,6 +558,16 @@ bool nova_covers_whole(vec4 w, vec4 ids) {
 }
 #endif
 
+// Altitude over the body's radius of the chunk-local point `surface`: the chunk centre's own altitude
+// (exact, nova_center_alt) plus how much higher the point is than the centre, |c + v| - |c| written so that
+// no two large numbers are subtracted: (2 u.v + v.v / r) / (sqrt(1 + x) + 1), x = (2 u.v + v.v / r) / r.
+// The direction u and length r from the float32 centre are good to 1e-7: millimetres over a chunk.
+float nova_altitude(vec3 surface) {
+	float r = max(length(chunk_center_local), 1.0);
+	float rise = 2.0 * dot(chunk_center_local / r, surface) + dot(surface, surface) / r;
+	return nova_center_alt + rise / (sqrt(1.0 + rise / r) + 1.0);
+}
+
 float nova_hash(vec3 p) {
 	p = fract(p * 0.1031);
 	p += dot(p, p.zyx + 31.32);
@@ -655,6 +686,23 @@ vec3 shore_wall_rock(vec3 p, vec3 dx, vec3 dy, vec3 n, vec3 mod, vec4 tint, floa
 // The rock laid bare by a canyon, the ground's own: canyon_rock().
 #include "res://assets/_universe/environment/terrain/canyon_rock.gdshaderinc"
 #endif
+
+// Where the second (k = 0) or third (k = 1) material of a ground lies at p, 0..1 (it covers what exceeds
+// 1 - its share): its own slow noise at tiling sp, a whole number of lattice cells apart for each material
+// so each has its own patches and the noise still wraps. A blend of noises gathers around 0.5: stretched
+// so the share is about the part it covers.
+float nova_patch_where(vec3 p, float sp, int k) {
+	vec3 off = vec3(17.0, 31.0, 5.0) * float(k);
+	float where = nova_noise(p * sp + off, WRAP * sp) * 0.65
+			+ nova_noise(p * sp * 2.0 + off, WRAP * sp * 2.0) * 0.35;
+	return clamp((where - 0.5) * 1.8 + 0.5, 0.0, 1.0);
+}
+
+// The same place pulled by `bias` toward the wet ground: soaked (wet 1) comes first, the noise only breaks
+// the rim of the band.
+float nova_wet_where(float where, float wet, float bias) {
+	return mix(where, wet + (where - 0.5) * 0.6, bias);
+}
 
 // Triplanar read of a Nova texture array at tiling s (planes: X → zy, Y → xz, Z → xy), each projection at
 // its own position (the columns of pm: steep parallax), over the projections weighing more than
@@ -1152,8 +1200,9 @@ vec2 nova_dune_rim(float low) {
 // How much of ground id its second (x) and third (y) materials cover at p, 0..1, where the first material's
 // height is h: a slow noise of its own says where each lies, and it takes the hollows of the first material
 // first, so the rim of a patch follows the rock's own grain instead of a flat cross-fade. kept: a patch noise
-// already read (-1: not read). low: dune_low (nova_dune_where).
-vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept, float low) {
+// already read (-1: not read). shore: how wet the ground is, and how much the second material follows it. low: dune_low
+// (nova_dune_where).
+vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept, vec2 shore, float low) {
 	vec2 cover = vec2(0.0);
 	for (int k = 0; k < 2; k++) {
 		vec4 pa = nova_param(id, 3 + k * 2);
@@ -1161,19 +1210,18 @@ vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept, float low) {
 			continue;
 		}
 		float sp = snap_scale(1.0 / max(nova_param(id, 4 + k * 2).x, 1.0));
-		// A whole number of lattice cells apart, so each material has its own patches and the
-		// noise still wraps.
-		vec3 off = vec3(17.0, 31.0, 5.0) * float(k);
 		float was = k == 0 ? kept.x : kept.y;
-		float where = was >= 0.0 ? was : nova_noise(p * sp + off, WRAP * sp) * 0.65
-				+ nova_noise(p * sp * 2.0 + off, WRAP * sp * 2.0) * 0.35;
-		// A blend of noises gathers around 0.5: stretched so pa.w is about the share it covers.
-		where = clamp((where - 0.5) * 1.8 + 0.5, 0.0, 1.0);
+		// Its patches (nova_patch_where, stretched already), pulled toward the first material's hollows.
+		float where = was >= 0.0 ? was : nova_patch_where(p, sp, k);
 		vec2 rim = nova_dune_rim(low);
 		if (k == 0 || pa.x == nova_param(id, 3).x) {
 			where = nova_dune_where(where, low);
 		}
 		where += (0.5 - h) * rim.x;
+		// The second material can follow the wet band instead (a damp sand along the sea).
+		if (k == 0 && shore.y > 0.0) {
+			where = nova_wet_where(where, shore.x, shore.y);
+		}
 		float soft = max(k == 0 ? nova_param(id, 24).w : 0.07, rim.y);
 		float c = smoothstep(1.0 - pa.w - soft, 1.0 - pa.w + soft, where);
 		if (k == 0) {
@@ -1206,7 +1254,9 @@ vec3 nova_tri_normal(float layer, mat3 pm, float s, vec3 w, vec3 n, float k, vec
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+#ifdef GROUND_STAND_IN
 	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+#endif
 	// Recover the surface position for triplanar UV.
 	// For terrain vertices CUSTOM0 is zero so VERTEX + CUSTOM0 == VERTEX.
 	// For skirt vertices VERTEX is at the dropped position and CUSTOM0
@@ -1224,7 +1274,7 @@ void vertex() {
 	// so this stays float32-precise regardless of the astronomic world position).
 	cam_dist     = far_light_cam_dist(MODELVIEW_MATRIX, VERTEX + CUSTOM0.xyz);
 #ifdef NOVA
-	nova_view    = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - VERTEX;
+	nova_view.xyz = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - VERTEX;
 #endif
 	// TRUE radial 'up' as a world-space direction: the planet-local vertex (chunk_center_local + VERTEX,
 	// precise) rotated by the model's linear part (the planet's world rotation; w=0 drops the ~3e10
@@ -1244,6 +1294,7 @@ void vertex() {
 	detail_scale = UV2.y;    // per-biome tiling scale (world-space)
 	nova_w     = CUSTOM3;
 #ifdef NOVA
+	nova_view.w = nova_altitude(VERTEX + CUSTOM0.xyz);
 	nova_fine_pos = mod(chunk_origin_mod, NOVA_FINE_WRAP) + VERTEX + CUSTOM0.xyz;
 #endif
 	// VERTEX already stores the final geometry position (dropped for
@@ -1262,12 +1313,30 @@ bool in_depth_pass(mat4 inv_view, mat4 projection) {
 }
 
 
+#ifdef NOVA
+#include "res://scenes/planet/rivers/river_banks.gdshaderinc"
+#include "res://scenes/planet/nova/grass/grass_floor.gdshaderinc"
+#include "res://scenes/planet/nova/crash_ground.gdshaderinc"
+#endif
 void fragment() {
+	float crack_drop = crack_drop_alt.x;
+	float cor_alt = crack_drop_alt.y;
+	float nova_alt = nova_view.w;
+#ifdef GROUND_STAND_IN
 	if (stand_in_underside(VERTEX)) {
 		discard;
 	}
-	float crack_drop = crack_drop_alt.x;
-	float cor_alt = crack_drop_alt.y;
+#endif
+#ifdef NOVA
+	// Where a wreck lies (NovaCrashPlain).
+	vec3 crash_at = crash_place(tri_pos);
+	bool crashed = crash_spans.w > 0.0 && crash_near(crash_at, body_pos);
+#ifdef GROUND_CUT
+	if (crashed && crash_cut(crash_at)) {
+		discard;
+	}
+#endif
+#endif
 	// ── Base biome colour from vertex color ─────────────────────────
 	vec3 biome_color = mix(base_color.rgb, COLOR.rgb, vertex_color_strength);
 
@@ -1471,6 +1540,22 @@ void fragment() {
 		float glint_s[4];
 		float glint_d[4];
 		float w_in[4] = float[](nova_w.x, nova_w.y, nova_w.z, nova_w.w);
+		// The swash over this ground (ocean step 5): soaked now, glossy, damp (the band of the sea of the moment instead
+		// of the fixed wet band), the foam lines; near the camera and near the still water only.
+		vec4 beach_w = vec4(-1.0);
+		float shore_z = nova_alt - nova_sea_level_m;
+		if (shore_swash == 1 && shore_mode > 0 && shore_z > -0.5 && shore_z < SEA_SWASH_TOP + 0.3) {
+			float beta = clamp(sqrt(max(1.0 - slope * slope, 0.0)) / max(slope, 0.05), 0.002, 0.25);
+			// Over the computed beach (ocean step 6) its face, as the sea's swash lens: one front for both.
+			beta = shore_v6 == 1 && shore_face > 0.0 ? shore_face : beta;
+			vec4 st = shore_runup_stats(beta);
+			if (cam_dist < 4000.0) {
+				beach_w = shore_wetness(shore_site(tri_pos, beta), shore_z, shore_time, st);
+			} else {
+				// Far: only the damp band of this sea (its high-water mark), no moving swash.
+				beach_w = vec4(0.0, 0.0, shore_damp(shore_site(tri_pos, beta), shore_z, st), 0.0);
+			}
+		}
 		float id_in[4] = float[](nova_palette.x, nova_palette.y, nova_palette.z, nova_palette.w);
 		// The slabs' plane is picked by the ground's smooth up (the planet-local position, model frame).
 		vec3 slab_up = normalize(body_pos);
@@ -1483,7 +1568,7 @@ void fragment() {
 		// ... and their walls are the cliff wall's stone (Dying Cliffs): the face's own normal (flat, the triangle's), not
 		// the vertex normals (a crack's rim and foot vertices take the ground's), turned towards the eye.
 		vec3 geo_n = normalize(cross(tri_dx, tri_dy));
-		if (dot(geo_n, nova_view) < 0.0) {
+		if (dot(geo_n, nova_view.xyz) < 0.0) {
 			geo_n = -geo_n;
 		}
 		float shore_wall_w = shore_in.y < 1e8
@@ -1503,7 +1588,7 @@ void fragment() {
 			vec3 sun_m = w2m * star_dir_world;
 			if (crack_painted) {
 				if (crack_w > 0.01) {
-					vec3 ray = -normalize(nova_view);
+					vec3 ray = -normalize(nova_view.xyz);
 					crack_cover = crack_view(body_pos, slab_up, ray, crack_drop, tri_dx, tri_dy, crack_past_m, crack_hit, crack_fall,
 							crack_into, crack_wall_n) * clamp(crack_w * 2.0, 0.0, 1.0) * crack_paint;
 					if (crack_cover > 0.0) {
@@ -1627,7 +1712,7 @@ void fragment() {
 				if (crack_cover < 1.0) {
 					// Along a canal the rock is richer (RockImpurity), as the carved chunk's vertices say.
 					vec3 tone = crack_painted ? mix(own_color, rich, crack_richness(0.0) * (1.0 - clamp(crack_past_m / 22.0, 0.0, 1.0))) : own_color;
-					corundum_rock(tri_pos, cor_alt, slab_up, rim_d > COR_BLOCK ? nrm_m : geo_n, tri_dx, tri_dy, normalize(nova_view), rim_d,
+					corundum_rock(tri_pos, cor_alt, slab_up, rim_d > COR_BLOCK ? nrm_m : geo_n, tri_dx, tri_dy, normalize(nova_view.xyz), rim_d,
 							UV, tone, p20.rgb, rock_prm, cam_dist, slab_pix_m, ca, cb, cr, cs, cg);
 				}
 				if (crack_cover > 0.0) {
@@ -1638,7 +1723,7 @@ void fragment() {
 					float cna_r;
 					float cna_s;
 					float cna_g;
-					corundum_rock(tri_pos + crack_hit, cor_alt - crack_fall, slab_up, cna, crack_dx, crack_dy, normalize(nova_view),
+					corundum_rock(tri_pos + crack_hit, cor_alt - crack_fall, slab_up, cna, crack_dx, crack_dy, normalize(nova_view.xyz),
 							crack_into > 0.0 ? -max(crack_into, 0.06) : -0.05 * down, vec2(0.0),
 							mix(own_color, rich, crack_richness(down)), p20.rgb, rock_prm, cam_dist, slab_pix_m,
 							cna_a, cna_b, cna_r, cna_s, cna_g);
@@ -1702,6 +1787,12 @@ void fragment() {
 				wsum += wts[i];
 				continue;
 			}
+			vec4 p27 = nova_param(id, 27);
+			// Wetness over the body's sea: soaked at the sea's altitude, dry from the top of the band up.
+			float wet = p27.x > 0.0 ? 1.0 - smoothstep(0.0, p27.x, nova_alt - nova_sea_level_m) : 0.0;
+			if (p27.x > 0.0 && beach_w.x >= 0.0) {
+				wet = beach_w.z;
+			}
 			float s = snap_scale(1.0 / max(p0.z, 0.01));
 			// Close to the camera the same textures are read again at a finer tile: the large tile, which
 			// does not repeat seen from afar, is a few dozen texels a metre underfoot.
@@ -1731,18 +1822,22 @@ void fragment() {
 					}
 					vec4 pb = nova_param(id, 4 + k * 2);
 					float sp = snap_scale(1.0 / max(pb.x, 1.0));
-					vec3 off = vec3(17.0, 31.0, 5.0) * float(k);
-					float where = nova_noise(tri_pos * sp + off, WRAP * sp) * 0.65
-							+ nova_noise(tri_pos * sp * 2.0 + off, WRAP * sp * 2.0) * 0.35;
+					// Stretched already (nova_patch_where), kept for the overlays below before the wet pull.
+					float where = nova_patch_where(tri_pos, sp, k);
 					where_kept[k] = where;
-					where = clamp((where - 0.5) * 1.8 + 0.5, 0.0, 1.0);
-					if ((k == 0 ? nova_dune_where(where, dune_low) : where) > 1.0 - pa.w) {
+					if (k == 0) {
+						where = nova_dune_where(where, dune_low);
+						if (p27.w > 0.0) {
+							where = nova_wet_where(where, wet, p27.w);
+						}
+					}
+					if (where > 1.0 - pa.w) {
 						pom_layer = pb.z;
 						pom_s = snap_scale(1.0 / max(pa.z, 0.01));
 					}
 				}
 				if (pom_layer >= 0.0) {
-					pm = nova_parallax(tri_pos, tri_dx, tri_dy, nova_view, tw, nrm_m, pom_layer, pom_s,
+					pm = nova_parallax(tri_pos, tri_dx, tri_dy, nova_view.xyz, tw, nrm_m, pom_layer, pom_s,
 							nova_param(id, 6).w > 0.5, pom_m * pom_k);
 				}
 			}
@@ -1780,7 +1875,7 @@ void fragment() {
 			bool again[2] = bool[](p0.x >= 0.0 && over_a[0].xyz == p0.xyz, p0.x >= 0.0 && over_a[1].xyz == p0.xyz);
 			vec2 cover = vec2(-1.0);
 			if (late) {
-				cover = nova_overlay_cover(id, pp, hex_orh.b, vec2(where_kept[0], where_kept[1]), dune_low);
+				cover = nova_overlay_cover(id, pp, hex_orh.b, vec2(where_kept[0], where_kept[1]), vec2(wet, p27.w), dune_low);
 			}
 			cover *= 1.0 - dune_slip;
 			// An overlay at full cover that has its own normal (or no relief asked at all) leaves nothing of what
@@ -1847,7 +1942,8 @@ void fragment() {
 				rough_i = clamp(p1.z + p12.y, 0.04, 1.0);
 			}
 			if (!late) {
-				cover = nova_overlay_cover(id, pp, orh.b, vec2(where_kept[0], where_kept[1]), dune_low) * (1.0 - dune_slip);
+				cover = nova_overlay_cover(id, pp, orh.b, vec2(where_kept[0], where_kept[1]), vec2(wet, p27.w), dune_low)
+						* (1.0 - dune_slip);
 				hid1 = plain && !again[0] && !again[1] && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
 			}
 			float over[2] = float[](cover.x, cover.y);
@@ -1945,6 +2041,28 @@ void fragment() {
 				over[1] *= 1.0 - slab_on;
 				rough_i = mix(rough_i, clamp(rough_i - 0.35, 0.25, 1.0), sp.w * (1.0 - sj) * slab_on);
 			}
+			// Wet: darker and more saturated (the colour as it is seen, rock hue included), smoother.
+			if (wet > 0.0) {
+				vec3 seen = biome_color * cols[i];
+				float lum = dot(seen, vec3(0.2126, 0.7152, 0.0722));
+				seen = max(mix(vec3(lum), seen, 1.0 + NOVA_WET_SATURATION * wet), vec3(0.0)) * mix(1.0, p27.y, wet);
+				cols[i] = seen / max(biome_color, vec3(0.02));
+				rough_i = mix(rough_i, p27.z, wet);
+			}
+			// Behind the swash: a film of water draining for a few seconds (glossy), the foam lines left on the sand.
+			if (p27.x > 0.0 && beach_w.x >= 0.0) {
+				// Step 6 (shore_v6): the draining film less of a mirror (each run left a bright ruled band on a 5 % face).
+				rough_i = mix(rough_i, shore_v6 == 1 ? 0.18 : 0.07, beach_w.y * (1.0 - beach_w.x));
+				float torn = smoothstep(0.35, 0.65, shore_vnoise(tri_pos * (20480.0 / 8192.0), 20480));
+				// Ocean step 6 (shore_v6): the lines broken along the shore too (16 m patches), fainter: on a 5 % face the
+				// runs stop a few decimetres apart and every line drawn whole made parallel stripes.
+				float lines_k = 0.85;
+				if (shore_v6 == 1) {
+					torn *= smoothstep(0.45, 0.75, shore_vnoise(tri_pos * (512.0 / 8192.0), 512));
+					lines_k = 0.55;
+				}
+				cols[i] = mix(cols[i], vec3(0.82) / max(biome_color, vec3(0.02)), lines_k * beach_w.w * torn);
+			}
 			if (p0.y >= 0.0 && p1.y > 0.0) {
 				nrms[i] = hex || rippled ? hex_nrm : nova_tri_normal(p0.y, pm, s, tw, nrm_m, p1.y, tri_dx, tri_dy);
 				if (fine > 0.0 && !hex && !rippled) {
@@ -1973,7 +2091,8 @@ void fragment() {
 			rgh[i] = rough_i;
 			grain_s[i] = p12.z * (1.0 - 0.9 * slab_on);
 			grain_t[i] = p7.z;
-			glint_s[i] = p8.a;
+			// A film of water holds the grains: no mirror grain where the ground is soaked.
+			glint_s[i] = p8.a * (1.0 - wet);
 			glint_d[i] = p12.x;
 			float h = orh.b;
 			float edge = 1.0;
@@ -2038,7 +2157,7 @@ void fragment() {
 					? ks * st_sum * (1.0 - smoothstep(NOVA_GLINT_NEAR, NOVA_GLINT_FAR, cam_dist)) : 0.0;
 			if (glint_k > 0.0) {
 				// The half vector of the star (star_dir_world: the sun of the player's body) and the eye.
-				vec3 h = normalize(w2m * star_dir_world + normalize(nova_view));
+				vec3 h = normalize(w2m * star_dir_world + normalize(nova_view.xyz));
 				float foot = max(length(fine_dx), length(fine_dy));
 				glint_on = nova_glint(nova_fine_pos, tw, sn_m, h, foot, kd) * glint_k;
 				sn_m = normalize(mix(sn_m, h, glint_on));
@@ -2136,11 +2255,70 @@ void fragment() {
 	SPECULAR  = mix(0.5 + 0.5 * glint_on, cor_spec, cor_w);
 	ROUGHNESS = mix(ROUGHNESS, cy_rough, cy_w);
 	SPECULAR  = mix(SPECULAR, mix(0.45, 0.6, cy_cor), cy_w);
+#ifdef NOVA
+	// Under the grass and beyond it (GrassKeeper).
+	lay_grass_floor(ALBEDO, ROUGHNESS, SPECULAR, nova_w, nova_palette, cam_dist, slope, nova_alt - nova_sea_level_m, tri_pos,
+			dot(planet_up, star_dir_world), pow(clamp(dot(normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), star_dir_world), 0.0, 1.0), 4.0),
+			max(dot(normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), -planet_up), 0.0));
+#endif
+#ifdef NOVA
+	if (crashed) {
+		crash_paint(crash_at, 1.0, ALBEDO, ROUGHNESS, SPECULAR, EMISSION);
+	}
+#endif
+#ifdef NOVA
+	// The banks and the beds of the rivers (RiverWater).
+	float river_under = lay_river_banks(ALBEDO, ROUGHNESS, SPECULAR, shaded_normal, body_pos, tri_pos, nova_alt, cam_dist, planet_up, w2m, m2w,
+			slope, abs(dot(normalize(cross(dFdx(VERTEX), dFdy(VERTEX))), mat3(VIEW_MATRIX) * planet_up)));
+#endif
 	// The rain (WaterWeather): soaked ground, puddles on the flats.
 	bool rained = wet_ground.x > 0.002 && cam_dist < 20000.0;
+#ifdef NOVA
+	rained = rained && (sea_bed_optics.w == 0.0 || nova_alt > nova_sea_level_m);  // not the bed of the sea
+	rained = rained && river_under < 0.5;  // nor that of a river
+#endif
 	if (rained) {
 		lay_rain(ALBEDO, ROUGHNESS, SPECULAR, shaded_normal, planet_up, tri_pos, w2m * planet_up, m2w, slope, cam_dist);
 	}
+#ifdef NOVA
+	// Under the level sea of technique B (sea_bed_optics on): the water's colour on the bed itself, the light down
+	// to it and back up through the water (refracted paths, Beer-Lambert per channel) and the water's own colour
+	// for what it took (R = 0.33 b / (a + b)); no air-side gloss under water. sea_coverage adds the reflection.
+	// Under technique A's sea (sea_bed_optics.w < 0, sea_refraction draws the water over this picture): only the
+	// gloss goes. Under water a grain's face meets water, not air (quartz: F0 0.006 against 0.045 in air), and the sun
+	// and the sky it would mirror are the water surface's own (which A adds): Godot SPECULAR 0.19, matte.
+	if (sea_bed_optics.w < 0.0 && nova_palette != vec4(0.0)) {
+		float under = smoothstep(0.0, 0.05, nova_sea_level_m - nova_alt);
+		// Under the swash's lens too (ocean step 5): technique A draws its water over this picture.
+		if (shore_swash == 1 && shore_mode > 0 && cam_dist < 4000.0 && abs(nova_alt - nova_sea_level_m) < SEA_SWASH_TOP) {
+			float beta = sqrt(max(1.0 - slope * slope, 0.0)) / max(slope, 0.05);
+			beta = shore_v6 == 1 && shore_face > 0.0 ? shore_face : beta;
+			ShoreSite site = shore_site(tri_pos, beta);
+			float level;
+			float front = shore_front(site, shore_time, shore_runup_stats(site.beta), level);
+			under = max(under, front > nova_alt - nova_sea_level_m ? 1.0 : 0.0);
+		}
+		SPECULAR = mix(SPECULAR, 0.19, under);
+		ROUGHNESS = mix(ROUGHNESS, 1.0, under);
+	}
+	if (sea_bed_optics.w > 0.0 && nova_palette != vec4(0.0)) {
+		float sea_d = nova_sea_level_m - nova_alt;
+		if (sea_d > 0.0) {
+			vec3 up_v = normalize((VIEW_MATRIX * vec4(planet_radial_world, 0.0)).xyz);
+			float mu_v = clamp(dot(up_v, VIEW), 0.0, 1.0);
+			float mu_s = clamp(dot(planet_radial_world, star_dir_world), 0.0, 1.0);
+			mu_v = sqrt(max(1.0 - (1.0 - mu_v * mu_v) / 1.777, 0.0));
+			mu_s = sqrt(max(1.0 - (1.0 - mu_s * mu_s) / 1.777, 0.0));
+			vec3 sea_b = sea_bed_optics.w * vec3(0.205, 0.422, 1.0);
+			vec3 sea_k = sea_bed_optics.xyz + sea_b;
+			vec3 sea_t = exp(-sea_k * sea_d * (1.0 / max(mu_s, 0.2) + 1.0 / max(mu_v, 0.2)));
+			ALBEDO = ALBEDO * sea_t + 0.33 * sea_b / sea_k * (1.0 - sea_t);
+			float dry = smoothstep(0.0, 0.05, sea_d);
+			SPECULAR = mix(SPECULAR, 0.5 * SPECULAR * sea_t.g, dry);
+			ROUGHNESS = mix(ROUGHNESS, 1.0, dry);
+		}
+	}
+#endif
 
 	// Far terrain: shade on the TRUE smooth planet radial (world space) so distant coarse chunks light on
 	// a clean sphere normal (crisp great-circle terminator) instead of their wandering vertex normals (the

@@ -89,6 +89,13 @@ func test_rescue_leaves_a_body_on_the_collision_under_the_crest() -> void:
 	assert_eq(_rescue(GROUND_R + 7.0, GROUND_R), -1.0, "the collision runs under the relief: standing on it")
 
 
+func test_rescue_from_a_hollow_the_triangles_pass_over() -> void:
+	# The relief sampled here is 6 m under the triangles laid over it: a body put on the relief falls under them.
+	assert_almost_eq(_rescue(GROUND_R - 6.0, GROUND_R - 16.0), GROUND_R - 6.0, 0.01, "a solid that is not the terrain is no ground")
+	_ground.add_to_group(PlanetTerrain.COLLISION_GROUP)
+	assert_almost_eq(_rescue(GROUND_R - 6.0, GROUND_R - 16.0), GROUND_R, 0.01, "up on the terrain, not back under it")
+
+
 func test_rescue_with_no_collision_uses_the_theoretical_surface() -> void:
 	_ground.queue_free()
 	await wait_physics_frames(2)

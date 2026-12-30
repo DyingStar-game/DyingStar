@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://rgil12g0p7v2"
+path="res://.godot/imported/sea_lace.glsl-1c2e58b2640a7605155b7476244a2336.res"
+
+[deps]
+
+source_file="res://scenes/planet/sea/sea_lace.glsl"
+dest_files=["res://.godot/imported/sea_lace.glsl-1c2e58b2640a7605155b7476244a2336.res"]
+
+[params]
+

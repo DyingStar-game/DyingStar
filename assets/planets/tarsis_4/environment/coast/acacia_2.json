@@ -1,0 +1,31 @@
+{
+ "nom": "acacia_2",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 7.8,
+ "rayon_h": 7.07,
+ "triangles": [
+  50094,
+  11150,
+  674,
+  156
+ ],
+ "pres": true,
+ "niveaux": [
+  24,
+  65,
+  150,
+  340
+ ],
+ "fondu": 0.08,
+ "arrivee": 0.45,
+ "ombre": 260,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 7.656,
+  "rayon_h": 7.216,
+  "centre": 3.838
+ },
+ "epars": true
+}

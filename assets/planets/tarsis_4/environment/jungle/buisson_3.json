@@ -1,0 +1,27 @@
+{
+ "nom": "buisson_3",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 3.18,
+ "rayon_h": 2.85,
+ "triangles": [
+  1768,
+  1040,
+  208,
+  78
+ ],
+ "pres": true,
+ "niveaux": [
+  8.0,
+  26.0,
+  95.0,
+  800.0
+ ],
+ "ombre": 26.0,
+ "nombre": [
+  384,
+  1024,
+  4096,
+  14336
+ ]
+}

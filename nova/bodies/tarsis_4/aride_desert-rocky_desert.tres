@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/own_color": 0.0,
+"ground/tint": Color(0.384, 0.384, 0.384, 1),
+"ground/layer2_tint": Color(0.366, 0.363, 0.352, 1),
+"ground/layer3_tint": Color(0.343, 0.337, 0.319, 1),
+"ground/roughness": 0.85,
+"ground/roughness_offset": 0.34,
+"ground/layer2_roughness": 0.1,
+"ground/sparkle_strength": 0.0,
+"ground/relief_min_m": -1.5,
+"ground/relief_max_m": 2.0,
+"ground/relief_wavelength_m": 200.0
+}
+note = "Desert de pierre de Tarsis 4 : gres brun, pas le corindon bleu de Tarsis 3. (carte du 22/12/2026)"

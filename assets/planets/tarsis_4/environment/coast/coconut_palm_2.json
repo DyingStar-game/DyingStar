@@ -1,0 +1,31 @@
+{
+ "nom": "coconut_palm_2",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 15.49,
+ "rayon_h": 9.96,
+ "triangles": [
+  54306,
+  12438,
+  5958,
+  2208
+ ],
+ "pres": true,
+ "niveaux": [
+  24,
+  65,
+  150,
+  340
+ ],
+ "fondu": 0.07,
+ "arrivee": 0.4,
+ "ombre": 260,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 11.071,
+  "rayon_h": 10.155,
+  "centre": 7.596
+ },
+ "epars": true
+}

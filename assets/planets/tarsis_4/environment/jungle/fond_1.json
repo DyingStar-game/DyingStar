@@ -1,0 +1,21 @@
+{
+ "nom": "fond_1",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 0.1,
+ "rayon_h": 2.46,
+ "triangles": [
+  1266,
+  488,
+  148,
+  74
+ ],
+ "pres": true,
+ "niveaux": [
+  4.0,
+  10.0,
+  22.0,
+  60.0
+ ],
+ "ombre": 0.0
+}

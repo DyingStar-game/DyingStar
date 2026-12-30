@@ -1,0 +1,22 @@
+{
+ "nom": "beach_creeper_2",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 0.25,
+ "rayon_h": 1.69,
+ "triangles": [
+  26094,
+  3410,
+  478,
+  122
+ ],
+ "pres": true,
+ "niveaux": [
+  9,
+  20,
+  42,
+  400
+ ],
+ "fondu": 0.08,
+ "epars": true
+}

@@ -73,6 +73,12 @@ extends Resource
 ## file's name found nothing and the animator fell back to the idle, in silence.
 @export var float_idle: StringName = &"LiftAir_Idle"
 
+@export_group("Swim")
+## In deep water and still (Player.swimming 1). Empty/missing -> float_idle, then the idle.
+@export var swim_idle: StringName = &"Swim_Idle"
+## Swimming (Player.swimming 2), whatever the way. Empty/missing -> swim_idle.
+@export var swim_fwd: StringName = &"Swim_Fwd"
+
 # Crouch MOVEMENT is deferred; the clips already exist so the slots are wired ahead of time.
 @export_group("Crouch")
 ## Crouched and still (stance 1). Empty/missing -> the idle.

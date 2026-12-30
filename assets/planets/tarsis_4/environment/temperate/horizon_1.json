@@ -1,0 +1,13 @@
+{
+ "nom": "horizon_1",
+ "etage": "horizon",
+ "tronc": false,
+ "hauteur": 33.51,
+ "rayon_h": 374.77,
+ "triangles": [
+  3872,
+  968,
+  242
+ ],
+ "pres": false
+}

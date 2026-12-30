@@ -2,12 +2,13 @@ using System;
 using Godot;
 
 /// <summary>
-/// NovaScatter.lay_chunk in C#: the objects ask their cell, the chunk's ground, their variant's zones and the shore cliffs; the same
-/// cells refused, the same rows laid, the operations written in the SAME order on IEEE doubles. The GDScript stays the reference
-/// (test_nova_lay_native.gd) and lays what stands on a landform, turns to the wind, keeps to a wall or meets a road, among the cells
-/// this class leaves it (Sieve).
+/// NovaScatter.lay_chunk in C#: the objects ask their cell, the chunk's ground, their variant's zones, the sea, the rivers, the
+/// Earth-like massifs and the kopjes; the same cells refused, the same rows laid, the operations written in the SAME order on
+/// IEEE doubles. The GDScript stays the reference (test_nova_lay_native.gd) and lays what stands on another landform, turns to
+/// the wind, keeps to a wall or meets a road, among the cells this class leaves it (Sieve).
 ///
-/// Why: every object asked its slope, its zone and its ground through the script, tens of thousands of times a chunk (2026-12-24).
+/// Why: a chunk of jungle holds tens of thousands of plants, and each asked its zone, its slope, its shore and its river through
+/// the script: 0.9 to 1.9 s for the trunks alone of one collision tile on the server (2026-12-24).
 /// One instance per laying, used by one thread; the working buffers are the thread's own, kept from one laying to the next.
 /// </summary>
 public partial class NovaLayNative : RefCounted
@@ -15,17 +16,24 @@ public partial class NovaLayNative : RefCounted
     /// <summary>What a layer is told by, in the order of NovaLay.numbers.</summary>
     private enum N
     {
-        Variant, Seed, Density, Side, X0, Y0, R, ClumpCells, ClumpShare, Blocks, ScaleMin, ScaleMax, Sink, Align, Regular, CosSlope,
-        Spill, Slot, BodyWide, Solid, Heap,
+        Variant, Seed, ClumpSeed, Density, Side, X0, Y0, R, ClumpCells, ClumpShare, Blocks, ScaleMin, ScaleMax, Sink, Align, Regular,
+        ShoreMin, ShoreMax, BankMin, BankMax, BankCoarse, BankFace, CosSlope, Spill, Slot, BodyWide, Solid, Keeps, Scree, OnMassif, View, Carpet, Heap,
     }
 
-    /// <summary>Numbers per model: height (m), reach (m), the scale it collides from, the first model of the layer that is the same
-    /// mesh.</summary>
-    private const int ModelRow = 4;
-    /// <summary>NovaScatter.ROW, CELL_ROW.</summary>
-    private const int Row = 16, CellRow = NovaCellsNative.Row;
-    /// <summary>NovaScatter.FOOTPRINT_MIN_REACH_M, FOOTPRINT_GAP_SHARE, FOOTPRINT_GAP_M.</summary>
-    private const double FootprintMinReachM = 12.0, FootprintGapShare = 0.035, FootprintGapM = 1.0;
+    /// <summary>Numbers per model: height (m), reach (m), the scale it collides from, half the side of a piece of the far carpet
+    /// (m, 0 for all else), 1 for a plant, the first model of the layer that is the same mesh, its wider side (m).</summary>
+    private const int ModelRow = 7;
+    /// <summary>NovaScatter.ROW, CELL_ROW, SHEET_WHOLE, SHEET_CROSS, SHEET_MARK.</summary>
+    private const int Row = 16, CellRow = NovaCellsNative.Row, SheetWhole = 511, SheetCross = 341;
+    private const double SheetMark = 1.0e6;
+    /// <summary>NovaScatter.PLANT_INLAND_M, SEA_ASK_M, PLANT_OVER_SEA_M.</summary>
+    private const double PlantInlandM = 2.0, SeaAskM = 30.0, PlantOverSeaM = 0.3;
+    /// <summary>NovaScatter.AFAR_VIEW_M, AFAR_GROUND_M, AFAR_FALL_M, GROVE_REACH_M, GROVE_GAP_SHARE, SHEET_GAP_SHARE, SHEET_SINK_M,
+    /// SHEET_CUT_SINK_M, MASSIF_INTO_SLOPE, MASSIF_YAW_SPREAD.</summary>
+    private const double AfarViewM = 4000.0, AfarGroundM = 120.0, AfarFallM = 6.0, GroveReachM = 40.0, GroveGapShare = 0.12,
+        SheetGapShare = 0.13, SheetSinkM = 12.0, SheetCutSinkM = 22.0, MassifIntoSlope = 0.35, MassifYawSpread = 0.5, BankYawSpread = 0.4;
+    /// <summary>NovaScatter.FOOTPRINT_MIN_REACH_M, FOOTPRINT_GAP_SHARE, FOOTPRINT_GAP_M; PlainHillSite.FLANK, TOP.</summary>
+    private const double FootprintMinReachM = 12.0, FootprintGapShare = 0.035, FootprintGapM = 1.0, HillFlank = 0.1, HillTop = 0.7;
     private const long M32 = 0xFFFFFFFFL, ClumpSalt = 0x5BD1E995L;
     private const double ClumpSoft = 0.07;
     /// <summary>GradeRefine.FINE_LEFT_OUT.</summary>
@@ -35,12 +43,18 @@ public partial class NovaLayNative : RefCounted
     private int _res;
     private Vector3[] _grid = Array.Empty<Vector3>();
     private Vector3 _center;
-    private double _radius;
+    private double _radius, _seaRadius;
     private NovaSharesNative _zones;
-    private Callable _tile, _groundAt;
+    private Callable _tile, _shoreX, _shoreLend;
     private long _level;
-    private bool _oneVariant, _hasGroundAt;
+    private bool _oneVariant, _hasShoreX, _lends;
+    private TileFrameNative _shoreTiles;
     private ShoreCliffNative _cliffs;
+    private RiverNetNative _river;
+    private EarthSiteNative _massifs;
+    private MountainZoneNative[] _hills = Array.Empty<MountainZoneNative>();
+    private Callable _groundAt;
+    private bool _hasGroundAt;
     private byte[] _fineLevels, _fineTurned;
     private int[] _fineFrom;
     private float[] _fineHeights;
@@ -88,8 +102,35 @@ public partial class NovaLayNative : RefCounted
         _radius = groundRadius;
     }
 
-    /// <summary>The shore cliffs' keep-out, null without them.</summary>
-    public void SetCliffs(GodotObject cliffs) => _cliffs = cliffs as ShoreCliffNative;
+    /// <summary>
+    /// The sea: its level's radius (0 without one); the distance to it (PlanetData.shore_distance_sampler); and what lends the tiles
+    /// that tell it (direction -> TileFrameNative, that direction's tile read), so that the sampler is asked only where they cannot.
+    /// </summary>
+    public void SetSea(double radius, bool hasShoreX, Callable shoreX, bool lends, Callable lend)
+    {
+        _seaRadius = radius;
+        _hasShoreX = hasShoreX;
+        _shoreX = shoreX;
+        _lends = lends;
+        _shoreLend = lend;
+    }
+
+    /// <summary>The shore cliffs' keep-out and the rivers, null without them.</summary>
+    public void SetWater(GodotObject cliffs, GodotObject river)
+    {
+        _cliffs = cliffs as ShoreCliffNative;
+        _river = river as RiverNetNative;
+    }
+
+    /// <summary>The landforms the layers with a site ask: the Earth-like massifs (null without any), the dry plains whose kopjes may
+    /// reach the chunk.</summary>
+    public void SetSites(GodotObject massifs, Godot.Collections.Array hills)
+    {
+        _massifs = massifs as EarthSiteNative;
+        _hills = new MountainZoneNative[hills.Count];
+        for (int i = 0; i < _hills.Length; i++)
+            _hills[i] = hills[i].AsGodotObject() as MountainZoneNative;
+    }
 
     /// <summary>The heaps at the foot of a plateau's canal walls, null without them: a layer kept to them (Heap) lies no farther
     /// than pastToe (m) from their toe.</summary>
@@ -107,13 +148,13 @@ public partial class NovaLayNative : RefCounted
     }
 
     /// <summary>
-    /// A layer laid whole: [(first model of its mesh, block) pairs in the order they came, the rows of each]. v: N's numbers; m:
+    /// A layer laid whole: [(first model of its mesh, block, 1 on a massif's rock) triples in the order they came, the rows of each]. v: N's numbers; m:
     /// ModelRow numbers per model; mask: the blocks to lay.
     /// </summary>
     public Godot.Collections.Array Lay(double[] v, double[] m, long mask)
     {
         int models = m.Length / ModelRow, blocks = (int)v[(int)N.Blocks];
-        int places = models * blocks * blocks;
+        int places = 2 * models * blocks * blocks;
         Span<int> keyOf = places <= 2048 ? stackalloc int[places] : new int[places];
         keyOf.Fill(-1);
         int keys = 0;
@@ -133,13 +174,15 @@ public partial class NovaLayNative : RefCounted
         Room(ref _sorted, laid * Row);
         for (int i = 0; i < laid; i++)
             _rows.AsSpan(i * Row, Row).CopyTo(_sorted.AsSpan(at[_rowKey[i]]++ * Row, Row));
-        Span<int> named = keys <= 512 ? stackalloc int[2 * keys] : new int[2 * keys];
-        for (int k = 0; k < places; k++)
+        Span<int> named = keys <= 512 ? stackalloc int[3 * keys] : new int[3 * keys];
+        for (int k = 0; k < keyOf.Length; k++)
         {
             if (keyOf[k] < 0)
                 continue;
-            named[2 * keyOf[k]] = k / (blocks * blocks);
-            named[2 * keyOf[k] + 1] = k % (blocks * blocks);
+            int at3 = 3 * keyOf[k], inHalf = k % (places / 2);
+            named[at3] = inHalf / (blocks * blocks);
+            named[at3 + 1] = inHalf % (blocks * blocks);
+            named[at3 + 2] = k / (places / 2);
         }
         var o = new Godot.Collections.Array { Variant.CreateFrom(named) };
         for (int k = 0; k < keys; k++)
@@ -167,15 +210,23 @@ public partial class NovaLayNative : RefCounted
     private int Walk(double[] v, double[] m, long mask, bool whole, Span<int> keyOf, ref int keys)
     {
         int variant = (int)v[(int)N.Variant];
-        long seed = (long)v[(int)N.Seed];
+        long seed = (long)v[(int)N.Seed], clumpSeed = (long)v[(int)N.ClumpSeed];
         double density = v[(int)N.Density];
         long side = (long)v[(int)N.Side], x0 = (long)v[(int)N.X0], y0 = (long)v[(int)N.Y0], r = (long)v[(int)N.R];
         long clumpCells = (long)v[(int)N.ClumpCells], blocks = (long)v[(int)N.Blocks];
         double clumpShare = v[(int)N.ClumpShare], scaleMin = v[(int)N.ScaleMin], scaleMax = v[(int)N.ScaleMax];
         double sink = v[(int)N.Sink], align = v[(int)N.Align], regular = v[(int)N.Regular];
+        double beltMin = v[(int)N.ShoreMin], beltMax = v[(int)N.ShoreMax];
+        double bankMin = v[(int)N.BankMin], bankMax = v[(int)N.BankMax], bankCoarse = v[(int)N.BankCoarse], bankFace = v[(int)N.BankFace];
         double cosSlope = v[(int)N.CosSlope], spill = v[(int)N.Spill], slot = v[(int)N.Slot];
         bool bodyWide = v[(int)N.BodyWide] != 0.0, solid = v[(int)N.Solid] != 0.0, heap = v[(int)N.Heap] != 0.0;
         int models = m.Length / ModelRow, n = _res + 1, kept = 0;
+        int keeps = (int)v[(int)N.Keeps];  // the layer's site: a bit per place it is kept to (NovaLay.PLACES), -1 without one
+        bool scree = v[(int)N.Scree] != 0.0, onMassif = v[(int)N.OnMassif] != 0.0;
+        double view = v[(int)N.View];
+        bool carpet = v[(int)N.Carpet] != 0.0 && _radius > 0.0;
+        if (scree && _massifs == null)
+            return 0;
 
         // The cell's hash, its part along x worked out once a column (NovaCellsNative.CellHash).
         long hSeed = NovaCellsNative.Mix32(NovaCellsNative.Mix32(seed ^ 0x9e3779b9L) ^ _face);
@@ -185,7 +236,7 @@ public partial class NovaLayNative : RefCounted
             long ix = x0 + cx;
             _column[cx] = NovaCellsNative.Mix32(NovaCellsNative.Mix32(hSeed ^ (ix & M32)) ^ ((ix >> 32) & M32));
         }
-        var clumps = new Clumps(seed, _face, clumpCells, clumpShare);
+        var clumps = new Clumps(clumpSeed, _face, clumpCells, clumpShare);
 
         for (long cy = 0; cy < r; cy++)
         {
@@ -205,7 +256,7 @@ public partial class NovaLayNative : RefCounted
                 double sc = scaleMin + (scaleMax - scaleMin) * uScale;
                 if (solid && sc < m[at + 2])
                     continue;
-                if (clumpCells > 1 && uEdge >= clumps.Weight(cellX, cellY))
+                if (!carpet && clumpCells > 1 && uEdge >= clumps.Weight(cellX, cellY))
                     continue;
                 double fx = cellX, fy = cellY;
                 if (regular > 0.0)
@@ -235,10 +286,42 @@ public partial class NovaLayNative : RefCounted
                 if (heap && _heaps != null && !_heaps.Holds(up, _pastToe))
                     continue;
                 double reach = m[at + 1] * sc;
+                if (beltMin > 0.0 || beltMax > 0.0)
+                {
+                    double inland = _hasShoreX ? ShoreX(up) : double.PositiveInfinity;
+                    if (inland < beltMin * (0.8 + 0.4 * uEdge) || (beltMax > 0.0 && inland > beltMax * (0.7 + 0.6 * uEdge)))
+                        continue;
+                }
                 double uYaw = NovaCellsNative.Unit(h, 4), uTurn = NovaCellsNative.Unit(h, 7), uFar = NovaCellsNative.Unit(h, 8);
-                if (!bodyWide && !_oneVariant && VariantAt(Spilled(up, uTurn, uFar, spill)) != variant)
+                double sheet = _radius > 0.0 ? m[at + 3] : 0.0;
+                int cover = SheetWhole;
+                if (carpet)
+                {
+                    cover = ClumpCover(ref clumps, fx, fy, side, up, uYaw * Math.Tau, sheet * sc / _radius);
+                    if (cover == 0)
+                        continue;
+                }
+                if (bodyWide || _oneVariant)
+                {
+                }
+                else if (sheet > 0.0)
+                {
+                    cover &= SheetCover(variant, up, uYaw * Math.Tau, sheet * sc / _radius);
+                    if (cover == 0)
+                        continue;
+                }
+                else if (VariantAt(Spilled(up, uTurn, uFar, spill)) != variant)
                     continue;
                 if (_cliffs != null && _cliffs.KeepOut(up, reach))
+                    continue;
+                if (bankMax != 0.0)
+                {
+                    Vector2 bank = _river.Bank(up);
+                    if (bank.X < bankMin * (0.8 + 0.4 * uEdge) || bank.X > bankMax * (0.5 + 0.7 * uEdge) || bank.Y < bankCoarse
+                        || (bankCoarse < 0.0 && bank.Y > -bankCoarse) || (bank.Y > 1.5 && Math.Abs(bank.Y - bankCoarse) > 0.5))
+                        continue;
+                }
+                else if (_river != null && _river.Wet(up, Math.Min(reach, 6.0) + 0.6 + 2.0 * uEdge))
                     continue;
                 if (!whole)
                 {
@@ -258,12 +341,79 @@ public partial class NovaLayNative : RefCounted
                     kept++;
                     continue;
                 }
+                Vector3 toWater = Vector3.Zero;
+                double shoreRad = 0.0;
+                bool onMarsh = bankCoarse > 1.0;
+                if (onMarsh && !_river.Stand(ref up, bankFace, out shoreRad, out toWater))
+                    continue;
                 double r00 = Radial(g00), r10 = Radial(g10), r01 = Radial(g01), r11 = Radial(g11);
                 double rad = tx + ty <= 1.0 ? r00 + tx * (r10 - r00) + ty * (r01 - r00)
                     : r11 + (1.0 - tx) * (r01 - r11) + (1.0 - ty) * (r10 - r11);
                 if (finer)
                     rad = fineRad;
-                bool wide = _hasGroundAt && reach >= FootprintMinReachM;
+                bool wide = _hasGroundAt && reach >= FootprintMinReachM, onRock = false;
+                Vector3 uphill = Vector3.Zero;
+                if (keeps >= 0)
+                {
+                    double altitude = rad - _radius;
+                    if (scree && _massifs.Scree(up, altitude) <= uEdge)
+                        continue;
+                    EarthSiteNative.Place place = _massifs != null ? _massifs.PlaceAt(up, altitude) : EarthSiteNative.Place.None;
+                    int here = place != EarthSiteNative.Place.None ? (int)place : HillPlace(up);
+                    if (((keeps >> here) & 1) == 0)
+                        continue;
+                    Vector4 lift = place >= EarthSiteNative.Place.Slope ? _massifs.Rock : Vector4.Zero;
+                    if (lift.X > 0.0)
+                    {
+                        if (!onMassif)
+                            continue;
+                        var ln = new Vector3(lift.Y, lift.Z, lift.W);
+                        if (ln.Dot(up) < cosSlope && sheet <= 0.0)
+                            continue;
+                        rad += lift.X;
+                        normal = ln;
+                        wide = false;
+                        if (m[at + 4] == 0.0)
+                        {
+                            if (!scree)
+                            {
+                                uphill = -(ln - up * ln.Dot(up));
+                                if (uphill.LengthSquared() > 1e-10)
+                                    uphill = uphill.Normalized();
+                            }
+                            onRock = true;
+                        }
+                        else if (sheet > 0.0)
+                        {
+                            cover &= SheetOnRock(up, uYaw * Math.Tau, sheet * sc, out double lies, out normal, out bool whole9);
+                            if (cover == 0 || normal.Dot(up) < cosSlope)
+                                continue;
+                            rad += lies - lift.X - (whole9 ? SheetSinkM : SheetCutSinkM);
+                        }
+                        else if (view >= AfarViewM)
+                        {
+                            double half = 0.5 * m[at + 6] * sc;
+                            if (half > GroveReachM)
+                            {
+                                if (_massifs.Wall(up, half, lift, out double under, out Vector3 plane, out double gap))
+                                {
+                                    if (gap > GroveGapShare * half)
+                                        continue;
+                                    rad += under - lift.X;
+                                    normal = plane;
+                                }
+                            }
+                            else if (StandsOut(up, lift.X))
+                                continue;
+                        }
+                    }
+                }
+                if (onMarsh)
+                {
+                    rad = shoreRad;
+                    normal = up;
+                    wide = false;
+                }
                 if (wide)
                 {
                     double sunk = sink * m[at] * sc;
@@ -273,11 +423,17 @@ public partial class NovaLayNative : RefCounted
                     normal = lies;
                     rad += Math.Min(drop, 0.0);
                 }
+                if (rad < _seaRadius + SeaAskM && beltMax <= 0.0 && m[at + 4] != 0.0
+                    && (_hasShoreX ? ShoreX(up) < PlantInlandM : rad < _seaRadius + PlantOverSeaM))
+                    continue;
                 var p = new Vector3(up.X * rad - _center.X, up.Y * rad - _center.Y, up.Z * rad - _center.Z);
+                if (uphill != Vector3.Zero)
+                    p += uphill * (MassifIntoSlope * m[at + 1] * sc);
                 Vector3 axis = up.Slerp(normal, align).Normalized();
-                Basis b = BasisOn(axis, uYaw * Math.Tau).Scaled(Vector3.One * sc);
+                Basis b = (bankFace > 0.0 ? BasisToward(axis, toWater, (uYaw - 0.5) * BankYawSpread) : uphill != Vector3.Zero ? BasisToward(axis, uphill, (uYaw - 0.5) * MassifYawSpread) : BasisOn(axis, uYaw * Math.Tau))
+                    .Scaled(Vector3.One * sc);
                 Vector3 origin = p - axis * (sink * m[at] * sc);
-                int key = (int)m[at + 3] * (int)(blocks * blocks) + (int)block;
+                int key = ((onRock ? models : 0) + (int)m[at + 5]) * (int)(blocks * blocks) + (int)block;
                 if (keyOf[key] < 0)
                     keyOf[key] = keys++;
                 Room(ref _rows, (kept + 1) * Row);
@@ -296,7 +452,7 @@ public partial class NovaLayNative : RefCounted
                 o[9] = (float)b.Y.Z;
                 o[10] = (float)b.Z.Z;
                 o[11] = (float)origin.Z;
-                o[12] = (float)origin.X;
+                o[12] = (float)(sheet > 0.0 ? SheetMark + cover : origin.X);
                 o[13] = (float)origin.Y;
                 o[14] = (float)origin.Z;
                 o[15] = (float)(sc >= m[at + 2] ? slot : -slot);
@@ -407,6 +563,22 @@ public partial class NovaLayNative : RefCounted
         return Math.Sqrt(x * x + y * y + z * z);
     }
 
+    /// <summary>
+    /// The metres to the sea at up, as the sampler tells them: from the tiles themselves, NaN where one is not there yet (it is then
+    /// read), and from the sampler when they still cannot tell.
+    /// </summary>
+    private double ShoreX(Vector3 up)
+    {
+        double fast = _shoreTiles != null ? _shoreTiles.ShoreDistance(up, _level) : double.NaN;
+        if (double.IsNaN(fast) && _lends)
+        {
+            _shoreTiles = _shoreLend.Call(up).AsGodotObject() as TileFrameNative;
+            _lends = _shoreTiles != null;
+            fast = _lends ? _shoreTiles.ShoreDistance(up, _level) : double.NaN;
+        }
+        return double.IsNaN(fast) ? _shoreX.Call(up).AsDouble() : fast;
+    }
+
     /// <summary>NovaScatter.zone_context's variant_at.</summary>
     private int VariantAt(Vector3 dir)
     {
@@ -426,6 +598,111 @@ public partial class NovaLayNative : RefCounted
         Vector3 t1 = up.Cross(Math.Abs(up.Y) < 0.9 ? Vector3.Up : Vector3.Right).Normalized();
         double turn = uTurn * Math.Tau;
         return (up + (t1 * CanyonMath.Cos(turn) + up.Cross(t1) * CanyonMath.Sin(turn)) * (spill * Math.Sqrt(uFar))).Normalized();
+    }
+
+    /// <summary>NovaScatter.sheet_cover.</summary>
+    private int SheetCover(int variant, Vector3 up, double yaw, double half)
+    {
+        Basis frame = BasisOn(up, yaw);
+        Vector3 x = frame.X, z = frame.Z;
+        int o = 0;
+        for (int i = 0; i < 9; i += 2)
+            o |= Inside(i);
+        if (o == 0 || o == SheetCross)
+            return o != 0 ? SheetWhole : 0;
+        for (int i = 1; i < 8; i += 2)
+            o |= Inside(i);
+        return o;
+
+        int Inside(int i)
+        {
+            Vector3 dir = (up + (x * (i % 3 - 1) + z * (i / 3 - 1)) * half).Normalized();
+            return VariantAt(dir) == variant ? 1 << i : 0;
+        }
+    }
+
+    /// <summary>NovaScatter.clump_cover.</summary>
+    private int ClumpCover(ref Clumps clumps, double fx, double fy, long side, Vector3 up, double yaw, double half)
+    {
+        Vector3 ex = FaceXyToVec(_face, fx + 0.5, fy, side) - FaceXyToVec(_face, fx - 0.5, fy, side);
+        Vector3 ey = FaceXyToVec(_face, fx, fy + 0.5, side) - FaceXyToVec(_face, fx, fy - 0.5, side);
+        double xx = ex.Dot(ex), yy = ey.Dot(ey), xy = ex.Dot(ey), det = xx * yy - xy * xy;
+        Basis frame = BasisOn(up, yaw);
+        Vector3 x = frame.X, z = frame.Z;
+        double ax = (x.Dot(ex) * yy - x.Dot(ey) * xy) / det * half, ay = (x.Dot(ey) * xx - x.Dot(ex) * xy) / det * half;
+        double bx = (z.Dot(ex) * yy - z.Dot(ey) * xy) / det * half, by = (z.Dot(ey) * xx - z.Dot(ex) * xy) / det * half;
+        int o = 0;
+        for (int i = 0; i < 9; i++)
+        {
+            int u = i % 3 - 1, v = i / 3 - 1;
+            if (clumps.Weight(fx + u * ax + v * bx, fy + u * ay + v * by) >= 0.5)
+                o |= 1 << i;
+        }
+        return o;
+    }
+
+    /// <summary>PlainHillSite.zone, as a bit of the layer's places: 0 off the kopjes, 4 on their flanks, 5 on their tops.</summary>
+    private int HillPlace(Vector3 up)
+    {
+        double place = 0.0;
+        foreach (MountainZoneNative plain in _hills)
+            place = Math.Max(place, plain.HillAt(up, _radius));
+        return place > HillTop ? 5 : place > HillFlank ? 4 : 0;
+    }
+
+    /// <summary>NovaScatter.stands_out.</summary>
+    private bool StandsOut(Vector3 up, double height)
+    {
+        Basis frame = BasisOn(up, 0.0);
+        Vector3 x = frame.X, z = frame.Z;
+        double ring = 0.0;
+        for (int i = 0; i < 6; i++)
+        {
+            Vector3 to = (x * CanyonMath.Cos(i * Math.Tau / 6.0) + z * CanyonMath.Sin(i * Math.Tau / 6.0)) * (AfarGroundM / _radius);
+            ring += _massifs.Height((up + to).Normalized(), AfarGroundM / 8.0) / 6.0;
+        }
+        return ring < height - AfarFallM;
+    }
+
+    /// <summary>NovaScatter.sheet_on_rock: which of the nine points have the rock close under them.</summary>
+    private int SheetOnRock(Vector3 up, double yaw, double half, out double height, out Vector3 normal, out bool whole)
+    {
+        double pitch = half / 8.0, far = 0.6 * half;
+        Basis frame = BasisOn(up, yaw);
+        Vector3 fall = Vector3.Zero;
+        for (int i = 0; i < 2; i++)
+        {
+            Vector3 way = i == 0 ? frame.X : frame.Z, to = way * (far / _radius);
+            fall += way * ((_massifs.Height((up + to).Normalized(), pitch) - _massifs.Height((up - to).Normalized(), pitch)) / (2.0 * far));
+        }
+        normal = (up - fall).Normalized();
+        frame = BasisOn(normal, yaw);
+        Vector3 x = frame.X, z = frame.Z;
+        Span<double> over = stackalloc double[9];
+        for (int i = 0; i < 9; i++)
+        {
+            Vector3 to = (x * (i % 3 - 1) + z * (i / 3 - 1)) * half;
+            over[i] = _massifs.Height((up + to / _radius).Normalized(), pitch) - to.Dot(up);
+        }
+        double gap = SheetGapShare * half;
+        int most = 0;
+        height = over[4];
+        for (int k = 0; k < 9; k++)
+        {
+            int j = k == 0 ? 4 : k <= 4 ? k - 1 : k, near = 0;
+            foreach (double h in over)
+                near += Math.Abs(over[j] - h) <= gap ? 1 : 0;
+            if (near > most)
+            {
+                most = near;
+                height = over[j];
+            }
+        }
+        int cover = 0;
+        for (int i = 0; i < 9; i++)
+            cover |= (height - over[i] <= gap ? 1 : 0) << i;
+        whole = cover == SheetWhole;
+        return cover;
     }
 
     /// <summary>NovaScatter.footprint_fit: false when a sample has no answer.</summary>
@@ -473,6 +750,16 @@ public partial class NovaLayNative : RefCounted
         normal = (up - east * ax - north * ay).Normalized();
         drop = mean - hs[0];
         return true;
+    }
+
+    /// <summary>NovaScatter._basis_to_wind.</summary>
+    private static Basis BasisToward(Vector3 up, Vector3 way, double off)
+    {
+        Vector3 x = way - up * way.Dot(up);
+        if (x.LengthSquared() < 1e-8)
+            return BasisOn(up, off);
+        x = x.Normalized();
+        return new Basis(x, up, x.Cross(up).Normalized()) * new Basis(Vector3.Up, off);
     }
 
     /// <summary>NovaScatter._basis_on.</summary>

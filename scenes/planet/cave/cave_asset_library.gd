@@ -22,6 +22,8 @@ extends Resource
 ## How a cave of this library shows the rock it is dug in: wall tint, crystal material, glow lights. Null: the
 ## walls keep their authored look and the mineral_crystal rules draw nothing (ice, sand).
 @export var mineral_style: CaveMineralStyle
+## The cliff the mouth opens in dresses it (RiverFallShape): neither the ground's look over its sill nor a buried apron round it.
+@export var dressed_by_cliff: bool = false
 
 
 static func default_for(family: String, open_mouth: bool = false) -> CaveAssetLibrary:

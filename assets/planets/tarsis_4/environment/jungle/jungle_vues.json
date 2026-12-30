@@ -1,0 +1,15 @@
+{
+ "colonnes": 3,
+ "lignes": 3,
+ "ordre": [
+  "badamier_1",
+  "badamier_2",
+  "dome_1",
+  "dome_2",
+  "dome_3",
+  "geant_1",
+  "geant_2",
+  "palmier_1",
+  "palmier_2"
+ ]
+}

@@ -205,6 +205,27 @@ func test_no_manifest_no_pack() -> void:
 	assert_false(RemoteModifierPack.new().open_source(src))
 
 
+## A body whose modifiers are the pack of the test.
+class BodyOfPack extends PlanetData:
+	var pack: RemoteModifierPack = null
+
+	func get_modifier_pack() -> Variant:
+		return pack
+
+
+func test_a_trip_reads_the_tile_an_earlier_run_left_on_disk() -> void:
+	# Its presence map is not in memory after a restart, and the pack reads no tile without it: the trip to a
+	# mountain ended 770 m under its rock (29/12).
+	_publish()
+	assert_true(_open().source.fetch_now(64, 100), "an earlier run")
+	var data := BodyOfPack.new()
+	data.export_nside = 64
+	data.pack = _open()
+	assert_true(data.pack.read_tile(64, 100).is_empty(), "on disk, and not read")
+	TeleportGround.ensure_tile(data, HEALPix.pix2vec_nest(64, 100))
+	assert_false(data.pack.read_tile(64, 100).is_empty(), "the traveller's ground is the real one")
+
+
 func test_an_elevation_body_is_not_a_modifier_pack() -> void:
 	_publish("")
 	var src := _source()

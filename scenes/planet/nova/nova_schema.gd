@@ -450,7 +450,7 @@ const SCATTER := [
 	["solid", T_BOOL, true, 0, 0, "Arrête joueurs et véhicules",
 		"Les gros objets de la couche (1 m de long, 0,5 m de haut au moins) sont solides. Décoche pour un tapis de petites "
 		+ "pierres : on marche et on roule alors sur le sol qu'il recouvre."],
-	["site", T_ENUM, 0, 0, 12, "Où",
+	["site", T_ENUM, 0, 0, 17, "Où",
 		"Partout = la couche est posée sur toute la variante, fonds de canyon compris. Sinon elle n'est posée que dans "
 		+ "ce relief, ou dans une de ses zones : Canyon = tout son fond (talus, replats, lit) ; pied des parois = "
 		+ "cônes d'éboulis, talus, replats et bord du lit contre les parois (blocs tombés, sable) ; milieu du lit = "
@@ -460,11 +460,15 @@ const SCATTER := [
 		+ "Mountain (rien n'y paraît, sa roche le recouvre) ; Massif : pied des parois = la bande où le massif sort "
 		+ "de la plaine (gros blocs, éboulis) ; pentes et arêtes = posée sur la roche du massif, sur ses pentes ou sur "
 		+ "ses arêtes et sommets. Canal du plateau = les canaux du corindon : pied des parois (leur talus de pierres) ou "
-		+ "milieu du fond. Liste : nova_sites.gd.",
+		+ "milieu du fond. Kopje = les tertres rocheux d'une plaine sèche (savane, steppe) ; sommet = leur dos. "
+		+ "Partout, et sur les massifs = les arbres du pays montent sur leurs pentes, jusqu'à la limite des arbres. "
+		+ "Éboulis = les pierres tombées au pied des parois d'un massif (Tarsis IV). Pitons = les tours de calcaire d'un massif "
+		+ "de collines boisées, avec leurs plantes. Liste : nova_sites.gd.",
 		["Partout", "Canyon", "Canyon : pied des parois", "Canyon : milieu du lit", "Hors des canyons", "Massif",
 				"Massif : pied des parois", "Massif : pentes", "Massif : arêtes et sommets", "Canal du plateau",
 				"Canal du plateau : pied des parois", "Canal du plateau : milieu du fond",
-				"Plateau : passages entre les grands blocs"]],
+				"Plateau : passages entre les grands blocs", "Kopje", "Kopje : sommet", "Partout, et sur les massifs",
+				"Massif : éboulis sous les parois", "Massif : pitons de calcaire"]],
 	["seed", T_INT, 0, 0, 999999, "Graine",
 		"Change la disposition sans changer la densité. Même graine = mêmes positions pour tous."],
 ]

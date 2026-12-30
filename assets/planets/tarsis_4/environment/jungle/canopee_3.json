@@ -1,0 +1,13 @@
+{
+ "nom": "canopee_3",
+ "etage": "lointain",
+ "tronc": false,
+ "hauteur": 69.05,
+ "rayon_h": 93.34,
+ "triangles": [
+  2048,
+  512,
+  128
+ ],
+ "pres": false
+}

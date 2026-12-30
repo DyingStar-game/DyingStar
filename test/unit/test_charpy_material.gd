@@ -108,3 +108,36 @@ func test_family_of() -> void:
 	assert_eq(CharpyMaterial.family_of("mat_glass_dark_tinted"), "glass")
 	assert_eq(CharpyMaterial.family_of("concrete_001"), "", "not a library id")
 	assert_eq(CharpyMaterial.family_of("mat_metal"), "", "no description after the family")
+
+
+func test_what_the_crash_solver_takes_is_told_beside_steel() -> void:
+	assert_eq(CharpyMaterial.of_family(&"metal").beside_steel(), PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 0.0]))
+	var plastic := CharpyMaterial.of_family(&"plastic").beside_steel()
+	assert_lt(plastic[1], 0.3, "far weaker")
+	assert_gt(plastic[2], 1.0, "it springs back more")
+	assert_gt(plastic[3], 2.0, "it stretches long before it tears")
+	var alloy := CharpyMaterial.from_block("mat_metal_x", {"like": "aluminium"}).beside_steel()
+	assert_between(alloy[3], 0.4, 0.6, "aluminium tears about twice as soon")
+	var glass := CharpyMaterial.of_family(&"glass").beside_steel()
+	assert_eq(glass[3], float(PackedFloat32Array([CharpyMaterial.LEAST_STRETCH])[0]), "glass hardly stretches")
+	assert_eq(glass[4], 1.0, "and breaks clean")
+
+
+func test_what_a_material_drawn_is_made_of() -> void:
+	var drawn := StandardMaterial3D.new()
+	assert_eq(CharpyMaterial.of(drawn).preset, "steel", "not a library one")
+	assert_eq(CharpyMaterial.of(null).preset, "steel")
+	drawn.resource_name = "mat_rubber_black"
+	assert_eq(CharpyMaterial.of(drawn).preset, "rubber", "it says its id in its name")
+	var dark: Material = load("%s/mat_glass_dark_tinted/mat_glass_dark_tinted.tres" % CharpyMaterial.LIBRARY_DIR)
+	assert_eq(CharpyMaterial.of(dark).preset, "steel", "the opaque one is the sheet of the truck's body, only drawn like glass")
+
+
+func test_what_is_hit_gives_way_as_it_is_made() -> void:
+	var steel := CharpyMaterial.of_family(&"metal")
+	assert_between(steel.hollow_pa(1400.0, 20.0) * 4.0, 200.0e3, 320.0e3, "the truck's own crush force (260 kN) from its steel alone")
+	var concrete := CharpyMaterial.of_family(&"concrete").crush_pa()
+	assert_between(concrete, 20.0e6, 60.0e6, "pressed, concrete holds ten times what it does pulled")
+	assert_gt(CharpyMaterial.of_family(&"rock").crush_pa(), concrete, "rock is harder")
+	assert_lt(CharpyMaterial.of_family(&"sand").crush_pa(), 1.0e6, "loose earth gives way")
+	assert_lt(steel.hollow_pa(20.0, 0.22), concrete / 100.0, "so does a steel drum")

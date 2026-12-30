@@ -81,6 +81,11 @@ func track(heights: PackedFloat32Array, delta: float) -> Array[Vector2i]:
 	return fired
 
 
+## SERVER: the wheels were just put elsewhere on the body (a crash moved their mounts): start from there.
+func forget() -> void:
+	_last_h.clear()
+
+
 ## SERVER: the compression speed (m/s) of [param wheel]'s last shot, for the log.
 func fired_speed(wheel: int) -> float:
 	return _fired_speed[wheel] if wheel < _fired_speed.size() else 0.0

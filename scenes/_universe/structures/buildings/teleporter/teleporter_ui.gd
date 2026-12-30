@@ -197,11 +197,10 @@ func _apply_filter() -> void:
 			row.set_metadata(0, dest)
 	var poi_count: int = 0
 	for dest: TeleportDestination in _all_dests:
-		if dest.kind == TeleportDestination.Kind.POI:
+		if dest.kind in [TeleportDestination.Kind.POI, TeleportDestination.Kind.SIGHT]:
 			poi_count += 1
 	if poi_count == 0:
-		# Said plainly, because it is the normal case: eighteen of the nineteen bodies have no POI at
-		# all, and an empty list with no explanation reads as a bug.
+		# Said plainly, because it is the normal case: nearly every body has no POI at all, and an empty list with no explanation reads as a bug.
 		_say("%s has no surveyed POI — the entries below are computed for any body." % _body_key, DIM)
 	else:
 		_say("%d POI on %s." % [poi_count, _body_key], DIM)

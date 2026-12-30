@@ -1,0 +1,23 @@
+[gd_resource type="ShaderMaterial" load_steps=9 format=3]
+
+[ext_resource type="Shader" path="res://assets/planets/tarsis_4/environment/kopjes/kopje_rock.gdshader" id="1_sh"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/environment/kopjes/kopje_colonnes_01_basecolor.jpg" id="2_a"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/environment/kopjes/kopje_colonnes_01_normal.png" id="3_n"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/environment/kopjes/kopje_colonnes_01_masks.jpg" id="4_m"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_paroi.png" id="5_p"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_granite_albedo.png" id="6_g"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_granite_normal.png" id="7_r"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_lichens.png" id="8_l"]
+
+[resource]
+shader = ExtResource("1_sh")
+shader_parameter/own_albedo = ExtResource("2_a")
+shader_parameter/own_normal = ExtResource("3_n")
+shader_parameter/own_masks = ExtResource("4_m")
+shader_parameter/face = ExtResource("5_p")
+shader_parameter/grain_albedo = ExtResource("6_g")
+shader_parameter/grain_normal = ExtResource("7_r")
+shader_parameter/crusts = ExtResource("8_l")
+shader_parameter/tint = Color(0.56, 0.535, 0.50, 1)
+shader_parameter/face_tile_m = 5.3
+shader_parameter/foot_y = 2.53

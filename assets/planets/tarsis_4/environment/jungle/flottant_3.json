@@ -1,0 +1,21 @@
+{
+ "nom": "flottant_3",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 0.13,
+ "rayon_h": 3.58,
+ "triangles": [
+  1834,
+  648,
+  138,
+  36
+ ],
+ "pres": true,
+ "niveaux": [
+  4.0,
+  12.0,
+  35.0,
+  160.0
+ ],
+ "ombre": 12.0
+}
