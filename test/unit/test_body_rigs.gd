@@ -158,7 +158,7 @@ func test_a_crate_square_to_the_body_is_held_by_its_edges() -> void:
 	assert_true(_hands().holds(0) and _hands().holds(1), "it is held all the same")
 	crate.basis = Basis.IDENTITY
 	(crate.get_child(0) as CollisionShape3D).shape = SphereShape3D.new()
-	assert_false(BodyRigs._has_edges(crate), "a boulder has none")
+	assert_false(BodyRigs.has_edges(crate, crate.basis), "a boulder has none")
 
 
 # Was (2026-12-25): off the screen the three rigs went on with the skeleton, and back on it the feet and the hands were seen on their

@@ -295,11 +295,15 @@ func holds(side: int) -> bool:
 
 ## Hand [param side] (0 left, 1 right) goes to [param at], its palm facing [param palm], its fingers pointing
 ## [param fingers] and closed by [param curl] (0..1), in the way of [param grip] (its index's tip goes there when it points), all
-## in the skeleton's space. Said again every frame it holds.
-func hold(side: int, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, grip: Grip = Grip.ROUND) -> void:
-	_holds[side].on = true
-	_holds[side].on_thigh = false
-	_go_to(_holds[side], at, palm, fingers, curl, grip)
+## in the skeleton's space. Said again every frame it holds; [param went]: how far what it holds has gone since, the hand with it.
+func hold(side: int, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, grip: Grip = Grip.ROUND, went := Vector3.ZERO) -> void:
+	var h: Hold = _holds[side]
+	h.on = true
+	h.on_thigh = false
+	h.at += went
+	h.wrist += went
+	h.from_wrist += went
+	_go_to(h, at, palm, fingers, curl, grip)
 
 
 ## The Grip of a hold said as an array ([at, palm, fingers, curl], and its grip when it is not ROUND). Pure.

@@ -6,12 +6,14 @@ extends RefCounted
 ##   HANDS   what is taken leaves the ground with the hands, or what is laid touches it
 ##   END     standing upright again
 ## A take has a second or two of standing around them, to be joined to other clips: no one who plays wants to wait for it.
+## The way the hands go between the first and the last (CrateGesture.PATH) goes with it: what they carry goes the same way.
 
 const ClipSeams := preload("res://test/animation/clip_seams.gd")
+const CrateGesture := preload("res://scenes/_universe/characters/humanoids/crate_gesture.gd")
 
-const START := &"start"
-const HANDS := &"hands"
-const END := &"end"
+const START := CrateGesture.START
+const HANDS := CrateGesture.HANDS
+const END := CrateGesture.END
 ## Hands that go lower than this (m, halfway between the wrists) reach for the ground: below the knees.
 const REACH_M := 0.5
 ## They are on what they take, or lay, within this of their lowest point (m).
@@ -26,7 +28,7 @@ const STEADY_S := 0.15
 const CHEST := &"Chest"
 
 
-## Writes the three markers and returns what was found, for the log; "" when the clip is no such gesture.
+## Writes the three markers and the hands' way, and returns what was found, for the log; "" when the clip is no such gesture.
 static func mark(animation: Animation, clip: ClipSeams.Clip) -> String:
 	var found: Vector3i = find(clip)
 	if found.z == 0:
@@ -34,6 +36,11 @@ static func mark(animation: Animation, clip: ClipSeams.Clip) -> String:
 	animation.add_marker(START, found.x / clip.fps)
 	animation.add_marker(HANDS, found.y / clip.fps)
 	animation.add_marker(END, found.z / clip.fps)
+	var path := PackedVector2Array()
+	for frame in range(found.x, found.z + 1):
+		var between: Vector3 = _between_wrists(clip, frame)
+		path.append(Vector2(between.y, between.z))
+	animation.set_meta(CrateGesture.PATH, path)
 	return ", played from %.2f to %.2f s, the hands at %.2f" % [found.x / clip.fps, found.z / clip.fps, found.y / clip.fps]
 
 
@@ -42,7 +49,7 @@ static func find(clip: ClipSeams.Clip) -> Vector3i:
 	var hands: PackedFloat32Array = []
 	var lowest: int = 0
 	for frame in clip.frames:
-		hands.append((clip.joints[frame][ClipSeams.LEGS_FROM - 2].y + clip.joints[frame][ClipSeams.LEGS_FROM - 1].y) * 0.5)
+		hands.append(_between_wrists(clip, frame).y)
 		if hands[frame] < hands[lowest]:
 			lowest = frame
 	var held: bool = clip.holds[0].z < ClipSeams.HOLDING_M
@@ -54,6 +61,10 @@ static func find(clip: ClipSeams.Clip) -> Vector3i:
 	while at + step > 0 and at + step < clip.frames - 1 and hands[at + step] < hands[lowest] + ON_IT_M:
 		at += step
 	return Vector3i(_still(clip, lowest, -1), at, _still(clip, lowest, 1))
+
+
+static func _between_wrists(clip: ClipSeams.Clip, frame: int) -> Vector3:
+	return (clip.joints[frame][ClipSeams.LEGS_FROM - 2] + clip.joints[frame][ClipSeams.LEGS_FROM - 1]) * 0.5
 
 
 ## The first frame, going back or forward from the lowest one, where the body stands upright and still.

@@ -26,11 +26,15 @@ var _held_s: float = 0.0
 ## [param most_s] s at most. False when that is no way to go.
 func toward(body: Node3D, up: Vector3, dir: Vector3, distance: float, at_speed: float, most_s: float) -> bool:
 	var frame := body.get_parent() as Node3D
-	var flat: Vector3 = dir - up * dir.dot(up)
-	if frame == null or distance <= 0.0 or flat.length_squared() < 1.0e-6:
+	return frame != null and along(body, frame.global_basis.inverse() * (dir - up * dir.dot(up)), distance, at_speed, most_s)
+
+
+## The same along [param way], level, in the frame the body stands in.
+func along(body: Node3D, way: Vector3, distance: float, at_speed: float, most_s: float) -> bool:
+	if distance <= 0.0 or way.length_squared() < 1.0e-6:
 		return false
 	speed = at_speed
-	_toward = (frame.global_basis.inverse() * flat).normalized()
+	_toward = way.normalized()
 	_left_m = distance
 	_left_s = most_s
 	_start(body)

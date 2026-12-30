@@ -10,6 +10,7 @@ extends Node
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 const GOD_MODE := preload("res://scenes/player/god_mode.gd")
 const LED_WALK := preload("res://scenes/player/led_walk.gd")
+const CRATE_GESTURE := preload("res://scenes/_universe/characters/humanoids/crate_gesture.gd")
 ## How long a body waits for the ground under it before being released anyway. Generous: a cold start
 ## regenerates every chunk on worker threads, and being released early is exactly the bug.
 const SPAWN_GROUND_TIMEOUT: float = 20.0
@@ -220,8 +221,8 @@ var _vault_cooldown: float = 0.0          # seconds before another vault may sta
 ## speed-independent, and no cooldown so stairs climb freely. Same parent-frame (local) convention.
 var _stepping: bool = false
 ## The walk the server has the body do, over its owner's keys (LED_WALK; null: none), and what for: back from a mine layer that
-## falls (server_retreat), or along with an emote that walks (EmoteCatalog, "walks").
-enum Led { RETREAT, EMOTE }
+## falls (server_retreat), along with an emote that walks (EmoteCatalog, "walks"), or up to a crate on the ground.
+enum Led { RETREAT, EMOTE, CRATE }
 var _led: LED_WALK = null
 var _led_for: Led = Led.RETREAT
 ## The walk back: how fast (m/s), and for how long (s) at most.
@@ -234,6 +235,25 @@ const EMOTE_WALK_STALL_S := 1.0
 const EMOTE_WALK_STALL_M := 0.15
 const EMOTE_WALK_AIR_S := 0.4
 var _led_air_s: float = 0.0
+## A crate taken off the ground, or laid there, with the whole body (crate_gesture.gd): how long (s) that still lasts, 0: none.
+var _crate_left_s: float = 0.0
+var _crate_count: int = 0
+## The height of the eye then, and for how long (s) the arms are still where that has them: it goes down to the ground with the head, and
+## comes back a little after the gesture, or its interruption.
+var _crate_eye_y: float = 0.0
+var _crate_eye_s: float = 0.0
+const CRATE_EYE_BACK_S := 0.8
+## The steps missing to it: how fast (m/s), for how long (s) at most; none when less than that (m) is missing. The body stops that
+## far (m) after its last step.
+const CRATE_WALK_SPEED := 1.0
+const CRATE_WALK_MAX_S := 1.5
+const CRATE_NEAR_ENOUGH_M := 0.05
+const CRATE_STOPS_M := 0.02
+## What it steps up on its way to it is no higher (m): a kerb, not another crate.
+const CRATE_STEP_M := 0.2
+## A body that goes faster than this (m/s) is not standing still.
+const CRATE_STILL_MPS := 0.2
+var _in_vr: bool = false  # the player's own hands are the body's: no gesture has them
 ## Throttle for the step-up refusal print (see _report_step_refusal): it would otherwise fire 60x/s.
 var _step_report_at: int = 0
 var _step_start: Vector3 = Vector3.ZERO
@@ -632,6 +652,8 @@ func server_action_received(data: Dictionary) -> void:
 				props.erase("eye")  # the server's look ray needs it, nobody else does
 			if props.has("vr_hands") and not VrHandsCodec.valid(props["vr_hands"]):
 				props.erase("vr_hands")  # a VR player's hands are 40 characters or nothing (VrHandsCodec)
+			if props.has("vr_hands"):
+				_in_vr = str(props["vr_hands"]) != ""
 			if not props.is_empty():
 				player.server_send_properties_to_client(props)
 		"perforate_rock":
@@ -1077,6 +1099,10 @@ func server_action_received(data: Dictionary) -> void:
 					_carry_basis = Basis.IDENTITY
 					_place = {}  # the first physics tick fills it; nothing stale from the last carry
 					_measure_carried(parent_node)
+					# Off the ground, with the whole body: turned as little as it takes to hold it square.
+					var lifted: String = _begin_crate_gesture(CRATE_GESTURE.LIFT, parent_node)
+					if _crate_left_s > 0.0:
+						_carry_basis = CRATE_GESTURE.squared(parent_node.basis, CarryPlacement.is_a_box(parent_node))
 					parent_node.transform = _carry_mount_transform()
 					#  send reparent to client
 					parent_node.send_properties_to_client(player.client_uuid)
@@ -1087,7 +1113,7 @@ func server_action_received(data: Dictionary) -> void:
 					if parent_node.has_method("set_carried"):
 						parent_node.set_carried(true)
 					# Mark as carrying on all clients (perforator stows) (issue #124).
-					player.server_send_properties_to_client({"carrying": true})
+					player.server_send_properties_to_client({"carrying": true} if lifted == "" else {"carrying": true, "action": lifted})
 				if not picked_up:
 					# TEMPORARY (battery carry diagnosis): which gate refused the grab.
 					print("[carry] refused target=%s found=%s stance=%d locked=%s interact=%s blocked=%s" % [
@@ -1636,6 +1662,8 @@ func _physics_process_impl(delta: float) -> void:
 		_apply_client_rotation(player.input_from_server["rotation"], player.input_from_server["frame"])
 		if player.piloting:
 			player.input_direction = Vector2.ZERO  # seated in a vehicle: no walking
+	if _crate_eye_s > 0.0:
+		_server_watch_crate_gesture(delta)
 	if _led != null:
 		_server_update_led_walk(delta)  # it holds the walk key, over whatever the owner sends
 
@@ -2156,7 +2184,8 @@ func _server_update_vault(delta: float) -> void:
 ## up" and "vault") and the shared _solid_ray. The short step_up_reach keeps it from firing before the step.
 func _try_start_step_up(move_dir: Vector3) -> bool:
 	# Geometry lives in the shared StepProbe, so the debug HUD reads the SAME probe the server acts on.
-	var p: Dictionary = StepProbe.probe(player, move_dir, player.vault_min_height)
+	var most_m: float = CRATE_STEP_M if _led != null and _led_for == Led.CRATE else player.vault_min_height
+	var p: Dictionary = StepProbe.probe(player, move_dir, most_m)
 	if not bool(p["ok"]):
 		_report_step(p)
 		return false
@@ -3413,7 +3442,7 @@ func _relay_reach(at: Variant, anyway: bool = false) -> void:
 			return
 		at = null
 	_last_reach_ms = now
-	_stop_emote_walk()
+	_stop_gesture()
 	_emote_count += 1
 	player.server_send_properties_to_client({"action": BodyHands.reach_action(_emote_count, at)})
 
@@ -3560,7 +3589,7 @@ func _server_drop_carried_item() -> void:
 		player.hands_item.remove_meta("pre_carry_mask")
 	# Seat it on the disc BEFORE handing it to a bed / shelf: both of them read the body's world
 	# position to pick their slot, and the mount (on the chest) is not where the player is aiming.
-	player.hands_item.global_transform = CarryPlacement.seat(player.hands_item, place, _carry_basis)
+	player.hands_item.global_transform = CarryPlacement.seat(player.hands_item, place, player.global_basis * _carry_basis)
 	# Drop INTO a bed -> load it onto that truck. We load it if we stand in the bed, OR if we
 	# drop it from outside but it lands inside a nearby truck's cargo bay.
 	if item != null:
@@ -3606,6 +3635,9 @@ func _server_drop_carried_item() -> void:
 			player.server_send_properties_to_client({"carrying": false})
 			return
 	var drop_parent = player.get_parent()
+	var laid: String = ""
+	if bool(place["on_surface"]):
+		laid = _begin_crate_gesture(CRATE_GESTURE.PLACE, player.hands_item)
 	player.hands_item.server_parent_change(drop_parent)  # reparent() keeps the world pose we just seated
 	player.hands_item.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	player.hands_item.freeze = false
@@ -3614,7 +3646,7 @@ func _server_drop_carried_item() -> void:
 	player.hands_item.send_properties_to_client(str(drop_parent.uuid) if "uuid" in drop_parent else "")
 	player.hands_item = null
 	# Stop carrying on all clients (perforator comes back) (issue #124).
-	player.server_send_properties_to_client({"carrying": false})
+	player.server_send_properties_to_client({"carrying": false} if laid == "" else {"carrying": false, "action": laid})
 
 ## Spin the mounted crate by `rot` (BODY-local). The crate is pinned to its mount every tick, so the
 ## rotation accumulates in _carry_basis instead of the body's transform — and carries over to the
@@ -3663,7 +3695,7 @@ func _measure_carried(item: Node) -> void:
 ## replicated (camera_pivot, moved by _apply_eye): a character made shorter in the creator looks from
 ## lower down, and a load held at a fixed height had the camera inside it (playtest 2026-11-29).
 func _carry_mount_transform() -> Transform3D:
-	return carry_mount(player.carry_mount_offset, player.camera_pivot.position.y,
+	return carry_mount(player.carry_mount_offset, _crate_eye_y if _crate_eye_s > 0.0 else player.camera_pivot.position.y,
 			player.camera_pivot_rest.y, _carry_basis, _carry_center, _carry_half)
 
 
@@ -4111,7 +4143,7 @@ func _server_play_emote(key: String) -> void:
 	var pace: float = EmoteCatalog.walks_at(key)
 	if pace > 0.0 and (not _may_be_led() or player.hands_item != null or (_led != null and _led_for == Led.RETREAT)):
 		return
-	_stop_emote_walk()
+	_stop_gesture()
 	if pace > 0.0:
 		_stance_request = 0  # it stands up for it, if there is room
 		_led = LED_WALK.new()
@@ -4124,9 +4156,12 @@ func _server_play_emote(key: String) -> void:
 	player.server_send_properties_to_client({"action": "emote:%s:%d" % [key, _emote_count]})
 
 
-## Another gesture takes over from an emote that walks: the body stops, and nobody has to be told, the other gesture says it.
-func _stop_emote_walk() -> void:
-	if _led != null and _led_for == Led.EMOTE:
+## Another gesture takes over from an emote that walks, or from a crate lifted or laid: the body stops, and nobody has to be told, the
+## other gesture says it.
+func _stop_gesture() -> void:
+	_crate_left_s = 0.0
+	_crate_eye_s = minf(_crate_eye_s, CRATE_EYE_BACK_S)
+	if _led != null and _led_for != Led.RETREAT:
 		_end_led_walk(false)
 
 
@@ -4148,11 +4183,16 @@ func _server_update_led_walk(delta: float) -> void:
 		player.input_direction = key
 
 
-## Does something end the walk of an emote now: a step of the owner's own, a jump, a crouch, a load taken, or no more ground?
+## Does something end the walk of an emote now: what ends any move of the server's, or a load taken?
 func _emote_walk_broken(delta: float) -> bool:
-	_led_air_s = 0.0 if player.is_on_floor() else _led_air_s + delta
+	return _does_something_else(delta) or player.hands_item != null
+
+
+## Does the player do something else than what the server has the body do: a step of their own, a jump, a crouch, or no more ground?
+func _does_something_else(delta: float) -> bool:
+	_led_air_s = _led_air_s + delta if _was_airborne else 0.0
 	return _held_key() != Vector2.ZERO or player.is_jumping or _stance != 0 or _stance_request != 0 \
-			or player.hands_item != null or _led_air_s > EMOTE_WALK_AIR_S
+			or _led_air_s > EMOTE_WALK_AIR_S
 
 
 ## The walk key the owner holds: the last one it sent, it only sends a change.
@@ -4171,15 +4211,62 @@ func _end_led_walk(tell: bool = true) -> void:
 		return
 	if _led_for == Led.RETREAT:
 		player.server_send_properties_to_client({"action": "retreat:off:%d" % _retreat_count})
-	else:
+	elif _led_for == Led.EMOTE:
 		_emote_count += 1
 		player.server_send_properties_to_client({"action": "emote::%d" % _emote_count})  # no emote any more
+
+
+## [param crate], under the body but still where it lies, or already where it is laid, has just been taken or put down ([param kind]):
+## the body does it whole when it stands still with the crate at its feet, after the step or two that are missing to it, and this
+## returns the word that has everyone see it (crate_gesture.gd). "": it is in the arms, or down, at once.
+func _begin_crate_gesture(kind: StringName, crate: Node3D) -> String:
+	if _crate_left_s > 0.0:  # asked again before the last one was over: at once, and that one is over
+		_stop_gesture()
+		_crate_count += 1
+		return CRATE_GESTURE.word(&"", 0.0, _crate_count)
+	# Taken, it is in nobody's way; laid, it is solid at once, and may lie askew, lined up with another.
+	var way: Vector3 = CRATE_GESTURE.way_to(CRATE_GESTURE.box_of(crate, crate.transform) if kind == CRATE_GESTURE.LIFT
+			else Globals.collision_aabb(crate, crate.transform))
+	if way == Vector3.INF or player.is_npc or _in_vr or _led != null or not _may_be_led() or _was_airborne \
+			or _does_something_else(0.0) or player.datapad_raised \
+			or player.velocity.slide(player.up_direction).length() > CRATE_STILL_MPS:
+		return ""
+	var wait: float = 0.0
+	if way.length() > CRATE_NEAR_ENOUGH_M:
+		var walk := LED_WALK.new()
+		if walk.along(player, player.basis * way, way.length() - CRATE_STOPS_M, CRATE_WALK_SPEED, CRATE_WALK_MAX_S):
+			_led = walk
+			_led_for = Led.CRATE
+			wait = way.length() / CRATE_WALK_SPEED
+	_crate_left_s = wait + float(CRATE_GESTURE.LASTS[kind])
+	if _crate_eye_s <= 0.0:  # (else it is still on its way up from the last one)
+		_crate_eye_y = player.camera_pivot.position.y
+	_crate_eye_s = _crate_left_s + CRATE_EYE_BACK_S
+	_crate_count += 1
+	return CRATE_GESTURE.word(kind, wait, _crate_count)
+
+
+## One tick of that gesture: the player does something else, and it is over for everyone. (A look too far away ends it too: each client
+## sees that by itself.)
+func _server_watch_crate_gesture(delta: float) -> void:
+	_crate_eye_s -= delta
+	if _crate_left_s <= 0.0:
+		return
+	_crate_left_s -= delta
+	if _crate_left_s > 0.0 and not _does_something_else(delta) and _may_be_led():
+		return
+	var cut: bool = _crate_left_s > 0.0
+	_stop_gesture()
+	if cut:
+		_crate_count += 1
+		player.server_send_properties_to_client({"action": CRATE_GESTURE.word(&"", 0.0, _crate_count)})
 
 
 ## A step or vault stores an endpoint in the old frame. It must not resume
 ## after a teleport or a switch to free flight and pull the player back there.
 func cancel_scripted_motion() -> void:
 	_end_led_walk()
+	_stop_gesture()  # (a crate's: everyone sees the body go elsewhere)
 	_stepping = false
 	_vaulting = false
 	_vault_cooldown = 0.0

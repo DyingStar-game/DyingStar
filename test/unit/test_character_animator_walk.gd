@@ -50,6 +50,11 @@ func _live() -> void:
 	_anim.speed_scale = _animator._target_speed_scale
 
 
+func _live_for(seconds: float) -> void:
+	for frame in ceili(seconds / DT) + 1:
+		_live()
+
+
 func _stride() -> float:
 	return _anim.current_animation_position / _anim.current_animation_length
 
@@ -63,7 +68,7 @@ func test_the_walk_made_for_that_speed_plays() -> void:
 		assert_almost_eq(_anim.speed_scale, 1.0, 0.02, "at its own pace")
 	for speed: float in [0.35, 0.65, 0.8, 1.2, 1.3, 1.7, 1.8, 2.2, 2.3, 2.7, 2.8, 3.2]:
 		_go(speed)
-		_live()
+		_live_for(CharacterAnimator.PACE_SLOWER_S)
 		assert_almost_eq(_animator._made_for(_animator._current) * _anim.speed_scale, speed, 1e-3, "its feet go %.2f m/s" % speed)
 		assert_between(_anim.speed_scale, 0.7, 1.4, "neither dragged nor hurried at %.2f m/s" % speed)
 
@@ -88,15 +93,48 @@ func test_the_stride_goes_on_from_one_walk_to_another() -> void:
 	_go(1.0)
 	for frame in 40:
 		_live()
-	for next: Array in [[1.5, false], [2.0, false], [1.0, true], [0.5, true], [0.5, false], [3.0, false]]:
-		var before: float = _stride()
+	for next: Array in [[1.5, false, &"ds_walk_150"], [2.0, false, &"ds_walk_200"], [1.0, true, &"ds_walk_with_box_100"],
+			[0.5, true, &"ds_walk_with_box"], [0.5, false, &"ds_walk"], [3.0, false, &"ds_walk_300"]]:
 		_go(next[0], next[1])
-		_live()
-		var gone: float = fposmod(_stride() - before, 1.0)
-		assert_lt(gone, 0.04, "%s at %.1f m/s goes on from the same foot: %.2f, then %.2f of the stride" % [_animator._current, next[0],
-				before, _stride()])
-		for frame in 17:
+		for frame in ceili(CharacterAnimator.PACE_SLOWER_S / DT) + 2:
+			var before: float = _stride()
 			_live()
+			var gone: float = fposmod(_stride() - before, 1.0)
+			assert_lt(gone, 0.04, "%s at %.1f m/s goes on from the same foot: %.2f, then %.2f of the stride" % [_animator._current, next[0],
+					before, _stride()])
+		assert_eq(_animator._current, next[2])
+
+
+# Was (2026-12-30): it went by every slower walk within a few frames, each begun a new crossfade, and its feet jumped by 10 cm.
+func test_a_body_that_stops_does_not_go_by_every_slower_walk() -> void:
+	for frames: int in [3, 15]:  # our own body, and another's as we are told of it
+		_go(2.0)
+		_live_for(1.0)
+		var played: Array[StringName] = [_animator._current]
+		for frame in frames + 2:
+			_go(maxf(2.0 * (1.0 - float(frame + 1) / frames), 0.0))
+			_live()
+			if played[-1] != _animator._current:
+				played.append(_animator._current)
+		assert_eq(played, [&"ds_walk_200", &"ds_idle"] as Array[StringName], "in %d frames" % frames)
+	_go(2.0)
+	_live_for(1.0)
+	_go(1.0)
+	_live_for(CharacterAnimator.PACE_SLOWER_S)
+	assert_eq(_animator._current, &"ds_walk_100", "one that only slows down comes to it")
+
+
+func test_a_body_that_rises_from_a_gesture_keeps_the_walk_it_went_off_with() -> void:
+	_animator._play(ANIM_SET.carry_pick_up)
+	_go(0.5, true)
+	_live()
+	assert_eq(_animator._current, &"ds_walk_with_box")
+	_go(1.0, true)
+	for frame in floori(CharacterAnimator.GESTURE_BLEND / DT) - 1:
+		_live()
+	assert_eq(_animator._current, &"ds_walk_with_box", "until it stands: a crossfade begun again would have it go down")
+	_live_for(DT)
+	assert_eq(_animator._current, &"ds_walk_with_box_100", "then the walk made for its speed")
 
 
 func test_a_variation_is_played_once_and_whole() -> void:
@@ -156,7 +194,7 @@ func test_the_feet_are_right_only_as_the_body_goes_the_way_of_its_walk() -> void
 			[1.0, 1.0, true, false, "aside, a crate in the arms"], [-1.0, 0.0, true, true, "back with it"], [0.0, 0.0, false, false, "standing"],
 			[-1.0, 0.0, false, false, "back, a bought walk"]]:
 		_go(case[0], case[2], case[1])
-		_live()
+		_live_for(CharacterAnimator.PACE_SLOWER_S)
 		assert_eq(_animator._feet_are_exact(), case[3], "%s: %s" % [case[4], _animator._current])
 
 

@@ -25,6 +25,8 @@ enum EmotePhase { NONE, ENTER, HOLD, EXIT }
 
 ## Crossfade time (s) between clips.
 const BLEND: float = 0.15
+## ... into and out of a gesture that takes the whole body down to the ground (crate_gesture.gd), cut short or not.
+const GESTURE_BLEND: float = CrateGesture.RISE_S
 ## How many crossfades the head camera waits after a posture change with no transition clip before it
 ## takes the new posture's eye point (HeadCam.stance_switched): the fade itself, and a margin.
 const STANCE_SWITCH_SETTLE: float = 2.0
@@ -63,6 +65,9 @@ const WARP_MIN: float = 0.4
 ## A walk made for several speeds (CharacterAnimationSet.walk_fwd_paces) keeps the clip it plays until the body's speed is this many
 ## times past the middle between two, so that a speed near it does not go back and forth.
 const PACE_KEEP: float = 1.06
+## ... and goes to a slower one when its speed has been that low for this long (s), none at all while it rises from a gesture: a body that
+## stops goes by all of them within a few frames, and a crossfade begun again on each of them is not seen, then comes all at once.
+const PACE_SLOWER_S: float = 0.35
 ## Absolute ceiling on the walk warp. The real cap is derived per player in setup() -- the top of the
 ## mouse wheel -- and this only guards against an absurd walk_speed_max in a scene.
 const WARP_MAX: float = 4.0
@@ -85,6 +90,7 @@ const IDLE_GAP_MAX: float = 18.0
 ## The raised-wrist rig. Preloaded rather than named by its class, so a client started before the editor
 ## registered the class still compiles the puppet (same as PlayerClient's PROMPT_SHADE).
 const WRIST_RAISE := preload("res://scenes/_universe/characters/humanoids/wrist_raise.gd")
+const CrateGesture := preload("res://scenes/_universe/characters/humanoids/crate_gesture.gd")
 ## How fast (per second) a finger held on a screen catches up with the crosshair: a remote one hears of
 ## it a few times a second (ScreenPoke.HOLD_SAY_S), and slides between rather than jumps.
 const POKE_FOLLOW_HZ := 18.0
@@ -258,6 +264,8 @@ var _head_written: Quaternion = Quaternion(Vector3.UP, 1.0e-3)  # never a pose a
 var _current: StringName = &""
 var _current_at: float = 0.0  # how far into it (s) it was the frame before: a loop that starts over goes back
 var _paces: Dictionary = {}  # the slowest clip of a walk made for several speeds -> [its clips, the speed (m/s) of each], slowest first
+var _pace_past_s: float = 0.0  # how long the body's speed has been another one's (see PACE_SLOWER_S)
+var _rises_s: float = 0.0  # what is left (s) of the crossfade out of a gesture that had the body down (GESTURE_BLEND)
 var _idle: StringName = &""  # resolved idle clip (the set's idle, or the first clip if names don't match)
 var _jump_phase: JumpPhase = JumpPhase.GROUND
 var _target_speed_scale: float = 1.0  # AnimationPlayer speed_scale for the current clip (walk speed-warp)
@@ -292,6 +300,9 @@ var _sprint_min: float = 4.0  # walk -> sprint boundary (m/s), midpoint of walk_
 
 var _dormant: bool = false  # frozen off-screen / hidden (see set_dormant)
 var _rigs: BodyRigs = null  # the feet on the ground, the gaze, the hands on things (IK over the clips)
+var _crate: CrateGesture = null  # a crate taken off the ground, or laid there, with the whole body
+var _crate_asked: bool = false  # it was asked for its clip this frame: nothing more pressing has the body
+var _look_down: float = 1.0  # the share of the look's pitch the head takes: none while a gesture has it look at its hands
 var _hips_bone: int = -1
 var _hands: HandsOnWheel = null  # a driver's hands on the steering wheel (IK), null on a rig without arms
 var _hands_weight: float = 0.0  # 0 = the Driving clip alone, 1 = hands on the grips
@@ -357,6 +368,8 @@ func set_dormant(dormant: bool) -> void:
 		_anim.active = not dormant
 	if dormant and _rigs != null:
 		_rigs.sleep()
+	if _crate != null:
+		_crate.drop()  # unseen, a crate is where the server has it; seen again, that gesture is old
 	if not dormant and _player != null:
 		_vault_seen = _player.vault_key
 		if _player.emote_key == BodyHands.REACH_EMOTE and not _lying_shown:  # (in bed the emote under way is another)
@@ -418,6 +431,10 @@ func setup(player_body, is_local: bool) -> void:
 		if anim_set != null:
 			_learn_paces(anim_set.walk_fwd, anim_set.walk_fwd_paces)
 			_learn_paces(anim_set.carry_move, anim_set.carry_move_paces)
+			_crate = CrateGesture.new(_player, _anim, _skeleton, anim_set.carry_pick_up, anim_set.carry_put_down)
+			_player.crate_gesture = _crate
+			if _rigs != null:
+				_rigs.crate = _crate
 	set_process(_anim != null and anim_set != null)
 	# Local only: sample the vault probe in the physics frame (its space state is null in _process) so the
 	# debug HUD can show whether a ledge is climbable right now.
@@ -655,7 +672,11 @@ func _resolve_bone(candidates: Array[StringName]) -> int:
 	return -1
 
 func _process(delta: float) -> void:
+	_crate_asked = false
 	_play(_select_clip(delta))
+	if _crate != null and not _crate_asked:
+		_crate.interrupt()  # in the air, seated, afloat
+		_crate.update(delta, 0.0)
 	_anim.speed_scale = _target_speed_scale  # walk speed-warp (1.0 for every other clip)
 	if _wrist_weight >= 1.0:
 		# Reading the wrist: the clip holds still. Its breathing moved the shoulder, and so the arm, by a
@@ -679,6 +700,10 @@ func _process(delta: float) -> void:
 		var limit: float = deg_to_rad(head_look_max_deg)
 		var pitch: float = clampf(_player.camera_pivot.rotation.x * head_look_gain, -limit, limit)
 		var yaw: float = clampf(_player.camera_pivot.rotation.y * head_look_yaw_gain, -limit, limit)
+		if _crate != null:  # the body stays turned to what it lifts, the head alone looks away
+			_look_down = move_toward(_look_down, 0.0 if _crate.moves_head() else 1.0, delta / GESTURE_BLEND)
+			pitch *= _look_down
+			yaw = clampf(yaw - _crate.turned(), -limit, limit)
 		var animated: Quaternion = _skeleton.get_bone_pose_rotation(_head_bone)
 		# A clip held on its last frame (lying in bed) no longer writes the head: what is there is our own
 		# last write, and the look added on it again turned the head round and round (playtest
@@ -716,10 +741,14 @@ func _process(delta: float) -> void:
 				else 0.0
 		_float_tilt = lerp_angle(_float_tilt, tilt_target, 1.0 - exp(-float_blend * delta))
 		var tip := Basis(Vector3.RIGHT, _float_tilt)
+		if _crate != null:
+			tip = Basis(Vector3.UP, _crate.turned()) * tip
 		var pivot := Vector3(0.0, float_pivot_height, 0.0)
 		_puppet.basis = tip * _puppet_base_basis
 		_puppet.position = _puppet_base_position + offset + pivot - tip * pivot
-	_hold_tools(not _emote_takes_hands() or _player.vr_rig != null or _player.vr_hands_live)
+	if _crate != null:
+		_crate.follow(_anim.current_animation_position)
+	_hold_tools(not (_emote_takes_hands() or (_crate != null and _crate.takes_hands())) or _player.vr_rig != null or _player.vr_hands_live)
 	if _rigs != null and _puppet != null and _rigs.at_work(delta):
 		if _rigs.takes_settings():
 			_rigs.feet_on_ground = feet_on_ground
@@ -749,8 +778,8 @@ func _emote_takes_hands() -> bool:
 	return _emote_phase != EmotePhase.NONE and _emote_key != BodyHands.REACH_EMOTE
 
 
-## The tool out in the hands stays there ([param held]), or goes to the belt for as long as an emote takes them: nothing would
-## hold it.
+## The tool out in the hands stays there ([param held]), or goes to the belt for as long as an emote, or a crate, takes them: nothing
+## would hold it.
 func _hold_tools(held: bool) -> void:
 	if held == _tools_held:
 		return
@@ -791,7 +820,8 @@ func _place_camera(delta: float) -> void:
 		var moving: bool = float(_player.locomotion_sample.get("planar_speed", 0.0)) >= MOVE_EPSILON
 		_head_cam.advance(delta)
 		# Getting up from a bed is one too: woken there, the body has never stood, and the view rises with it.
-		var one_shot: bool = _stance_transition != &"" or _vault_clip != &"" or _bed_exit or _head_cam.switching()
+		var one_shot: bool = _stance_transition != &"" or _vault_clip != &"" or _bed_exit or _head_cam.switching() \
+				or (_crate != null and _crate.moves_head())
 		# Still = the posture's own pose: no gait, no one-shot, no emote, no idle variation, no turn on the spot
 		# (each moves the head, and the eye point taken now is kept for good).
 		var still: bool = not moving and not one_shot and _emote_phase == EmotePhase.NONE and _idle_variation == &"" \
@@ -811,6 +841,8 @@ func _place_camera(delta: float) -> void:
 	else:
 		_neck_applied = _neck_offset(eased)
 		_neck_held = _neck_applied
+	if _crate != null:
+		eased = _crate.clear_of(eased + _neck_applied) - _neck_applied
 	_player.camera_pivot.position = eased + _neck_applied  # kept out of walls by PlayerClient, once the body moved
 
 
@@ -1119,6 +1151,8 @@ func _select_clip(delta: float) -> StringName:
 	var s: Dictionary = _player.locomotion_sample
 	_target_speed_scale = 1.0  # reset each frame; a gait plays at the pace of the body (see _paced)
 	_tier_held += delta  # ages the current locomotion tier (see TIER_MIN_HOLD in _tier_for_speed)
+	_pace_past_s += delta
+	_rises_s -= delta
 	if s.is_empty():
 		return _idle
 	if bool(s.get("seated", false)):
@@ -1176,6 +1210,18 @@ func _select_clip(delta: float) -> StringName:
 			_shown_stance = jump_stance
 			_head_cam.stance_switched(BLEND * STANCE_SWITCH_SETTLE)
 		return jump
+	# A crate taken off the ground or laid there, with the whole body.
+	var carrying: bool = bool(s.get("carrying", false))
+	if _crate != null:
+		_crate_asked = true
+		if _player.emote_key != _emote_seen or int(s.get("stance", 0)) != 0:
+			_crate.interrupt()
+		var gesture: StringName = _crate.update(delta, speed)
+		carrying = _crate.carries(carrying)
+		if gesture != &"":
+			_cancel_emote()
+			_reset_idle()
+			return gesture
 	# Emote (on foot): start on a fresh request; a staged emote plays its exit when you move, else drops.
 	if _player.emote_key != _emote_seen:
 		_emote_seen = _player.emote_key
@@ -1222,7 +1268,6 @@ func _select_clip(delta: float) -> StringName:
 		return _crawl_clip(speed, float(s.get("forward", 0.0)), float(s.get("right", 0.0)))
 	# Carrying a box: the arms-full pose overrides the normal gait (still split standing vs moving). The
 	# carried speed is capped (x0.5) so it always reads as a walk. Falls back to locomotion if unavailable.
-	var carrying: bool = bool(s.get("carrying", false))
 	if speed < MOVE_EPSILON:
 		_current_tier = Tier.WALK  # reset so resuming from idle starts in walk, not a stale sprint tier
 		var turn: StringName = _turn_clip(float(s.get("yaw_rate", 0.0)))
@@ -1459,7 +1504,13 @@ func _locomotion_clip(speed: float, forward: float, right: float) -> StringName:
 func _paced(clip: StringName, speed: float) -> StringName:
 	if _paces.has(clip):
 		var clips: Array = _paces[clip][0]
-		clip = clips[pace_at(_paces[clip][1], speed, clips.find(_current))]
+		var now: int = clips.find(_current)
+		var pace: int = pace_at(_paces[clip][1], speed, now)
+		if now == -1 or pace == now:
+			_pace_past_s = 0.0
+		elif _rises_s > 0.0 or (pace < now and _pace_past_s < PACE_SLOWER_S):
+			pace = now
+		clip = clips[pace]
 	_target_speed_scale = clampf(speed / _made_for(clip), WARP_MIN, _warp_max)
 	return clip
 
@@ -1592,14 +1643,21 @@ func _clip_or(clip: StringName, fallback: StringName) -> StringName:
 	return fallback
 
 func _play(clip: StringName) -> void:
-	if clip == &"" or clip == _current or not _anim.has_animation(clip):
+	var from: float = _crate.starts_at() if _crate != null else -1.0
+	if clip == &"" or (clip == _current and from < 0.0) or not _anim.has_animation(clip):
 		return
 	var stride: float = 0.0  # a share of the clip: from one pace to another, or as a crate is taken, the stride goes on where it is
 	if _anim.is_playing() and _is_a_pace(_current) and _is_a_pace(clip):
 		stride = _anim.current_animation_position / _anim.current_animation_length
-	_anim.play(clip, BLEND)
+	var bent: bool = anim_set != null and _current in [anim_set.carry_pick_up, anim_set.carry_put_down]
+	_anim.play(clip, GESTURE_BLEND if bent or from >= 0.0 else BLEND)
+	if bent:
+		_rises_s = GESTURE_BLEND
+		_head_cam.stance_switched(GESTURE_BLEND)  # the head comes up with the body
 	if stride > 0.0:
 		_anim.seek(stride * _anim.current_animation_length)
+	elif from >= 0.0:
+		_anim.seek(from)
 	_current = clip
 	_current_at = 0.0
 

@@ -4,6 +4,7 @@ extends Node
 
 const JUMP: String = "jump"  # kept in sync with Player.JUMP
 const GOD_MODE := preload("res://scenes/player/god_mode.gd")
+const CRATE_GESTURE := preload("res://scenes/_universe/characters/humanoids/crate_gesture.gd")
 ## The dark patch behind the interaction prompt. Preloaded rather than named by its class: a client started
 ## before the editor has registered a new class_name must still compile the player.
 const PROMPT_SHADE := preload("res://ui/hud/prompt_shade.gd")
@@ -207,6 +208,7 @@ var _surface_age: float = 0.0              # seconds since that sample
 var _last_jump_action: String = ""  # last "jump:<n>" seen, so a re-broadcast state is not re-played
 var _last_land_action: String = ""  # last "land:<n>" seen (crisp jump-loop end on server touchdown)
 var _last_emote_action: String = ""  # last "emote:<key>:<n>" seen, so a re-broadcast isn't re-triggered
+var _last_crate_action: String = ""  # same, for the gesture of a crate (crate_gesture.gd)
 var _last_tap_action: String = ""  # last "tap:<n>:x:y:z" seen (ScreenPoke.tap_action)
 var _last_hold_action: String = ""  # last "hold:<n>:x:y:z" seen (ScreenPoke.hold_action)
 var _last_blip_action: String = ""  # last "blip:<n>:x:y:z" seen (ScreenPoke.blip_action)
@@ -718,6 +720,8 @@ func _process(_delta: float) -> void:
 		_update_footsteps(dt)  # remote avatars too: everyone hears everyone walk
 		_update_thruster(player.thrusting, dt)
 		player._interp.update(player, dt)  # entity interpolation: glide between server updates
+		if player.crate_gesture != null:
+			player.crate_gesture.moved()
 		_sit_remote()
 		_update_name_tag()
 		return
@@ -791,6 +795,8 @@ func _process(_delta: float) -> void:
 	# On foot: smooth our server-driven position (no client prediction yet) — position only, so
 	# the mouse look stays immediate.
 	player._interp.update_position(player, _delta, player.input_direction != Vector2.ZERO)
+	if player.crate_gesture != null:
+		player.crate_gesture.moved()
 	# Now that the body is where it is drawn this frame: the eye out of the walls, from the server's
 	# position when the glide led the body into one (see CharacterAnimator.keep_eye_out_of_walls).
 	if _animator != null:
@@ -1034,6 +1040,8 @@ func _physics_process(delta: float) -> void:
 		player.input_direction = dir_vect
 		if EmoteCatalog.walks_at(player.emote_key) > 0.0:
 			player.emote_key = ""  # a step of our own ends an emote that walks: we see it before the server says so
+		if player.crate_gesture != null:
+			player.crate_gesture.cut()  # ... and a crate lifted, or laid, with the whole body
 	else:
 		player.input_direction = Vector2.ZERO
 	# send move_direction
@@ -3071,6 +3079,7 @@ func set_player_name(player_name) -> void:
 ## perforator right away. The server stays authoritative (it may reject, e.g. a piece
 ## already taken); a mismatch self-corrects on the next interaction.
 func _predict_carry_stow(aim: Node) -> void:
+	_expect_crate_gesture(aim)
 	if player._owner_carrying:
 		player._owner_carrying = false
 		player.mining_tool.set_stowed(false)
@@ -3081,6 +3090,25 @@ func _predict_carry_stow(aim: Node) -> void:
 	if aim != null and aim.interact():
 		player._owner_carrying = true
 		player.mining_tool.set_stowed(true)
+
+## Owner-local: the crate asked for is on the ground at our feet, or is to be laid there, and we stand still: the server has us do it
+## with the whole body (PlayerServer._begin_crate_gesture). Until it says so the arms stay as they are, instead of going up, or down,
+## and back.
+func _expect_crate_gesture(aim: Node) -> void:
+	if player.crate_gesture == null or player.vr_rig != null or player.stance != 0 or player.input_direction != Vector2.ZERO:
+		return
+	if player._owner_carrying:
+		var held: Node3D = _placement_marker.held() if _placement_marker != null else null
+		if held == null or not bool(_placement_marker.place.get("on_surface", false)):
+			return
+		var size: Vector3 = CRATE_GESTURE.box_of(held, held.transform).size
+		var spot: Vector3 = player.to_local(_placement_marker.place["position"])
+		if CRATE_GESTURE.way_to(AABB(spot - Vector3(size.x * 0.5, 0.0, size.z * 0.5), size)) != Vector3.INF:
+			player.crate_gesture.expect(CRATE_GESTURE.PLACE)
+	elif aim is Node3D and aim.interact() and CRATE_GESTURE.way_to(CRATE_GESTURE.box_of(aim,
+			player.global_transform.affine_inverse() * (aim as Node3D).global_transform)) != Vector3.INF:
+		player.crate_gesture.expect(CRATE_GESTURE.LIFT)
+
 
 ## Apply a server->client property update (position, rotation, torch, carry prompt, mining state,
 ## carry reconciliation). Only a client receives this for a player; the Player facade delegates here.
@@ -3198,6 +3226,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 			if player.remote_player and _sfx_live and held_at != null:
 				player.tap_point = held_at
 				player.tap_hold_until_ms = Time.get_ticks_msec() + int(ScreenPoke.HOLD_KEEP_S * 1000.0)
+		elif action.begins_with(CRATE_GESTURE.WORD) and action != _last_crate_action:
+			_last_crate_action = action
+			if live and player.crate_gesture != null:  # (one that was under way when we came is over, or as good as)
+				player.crate_gesture.begin(action)
 		elif action.begins_with("emote:") and action != _last_emote_action:
 			_last_emote_action = action
 			var emote: String = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key, "" when one is over
@@ -3285,6 +3317,8 @@ func client_channel_data_update(data: Dictionary) -> void:
 			var carrying := bool(data["carrying"])
 			if live and carrying and not _remote_carrying:
 				_play_clothes_sfx(false)  # took a crate (the owner heard it on the key: _predict_carry_stow)
+			if carrying != _remote_carrying and player.crate_gesture != null:
+				player.crate_gesture.answered()  # (its word, if any, came with it: above)
 			_remote_carrying = carrying  # drives the remote avatar's carry pose
 		if data.has("datapad"):
 			player.datapad_raised = bool(data["datapad"])  # its wrist up, reading its DataPad (WristRaise)
@@ -3323,6 +3357,8 @@ func client_channel_data_update(data: Dictionary) -> void:
 	elif data.has("carrying"):
 		# Owner: reconcile the optimistic carry prediction with the server's verdict
 		# (e.g. a missed pickup) so we never get stuck stowed (issue #124).
+		if player.crate_gesture != null:
+			player.crate_gesture.answered()
 		var server_carrying := bool(data["carrying"])
 		if server_carrying != player._owner_carrying:
 			player._owner_carrying = server_carrying
@@ -3404,11 +3440,13 @@ func _sample_locomotion(delta: float) -> void:
 ## smoothed on top (LOCO_SMOOTH_RATE) because it arrives in 30 Hz bursts. Pressing Shift showed the
 ## run 0.6 s later (playtest 2026-10-19). Only we see our own animation, so this guess never becomes
 ## state (ADR 0002); the remote avatars keep the measured motion. Not seated, weightless, in the air
-## or in god mode, nor walked by the server (a mine layer falling, an emote that walks): there the keys do not set the gait.
+## or in god mode, nor walked by the server (a mine layer falling, an emote that walks, up to a crate): there the keys do not set
+## the gait.
 func _owner_gait_from_keys() -> bool:
 	return not player.remote_player and player.seated_role == "" and not player.floating \
 			and not player.god_mode and not _airborne \
-			and Time.get_ticks_msec() >= _retreat_until_ms and EmoteCatalog.walks_at(player.emote_key) <= 0.0
+			and Time.get_ticks_msec() >= _retreat_until_ms and EmoteCatalog.walks_at(player.emote_key) <= 0.0 \
+			and not (player.crate_gesture != null and player.crate_gesture.walks())
 
 
 ## The gait the keys ask for after one frame, in the body's frame (x right, y forward, m/s): from

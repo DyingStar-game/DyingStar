@@ -77,7 +77,9 @@ func test_anything_else_they_do_ends_it() -> void:
 			"crouch": _role._stance = 1
 			"ask to crouch": _role._stance_request = 1
 			"take a load": _player.hands_item = autofree(Node3D.new())
-			"fall": _role._led_air_s = PlayerServer.EMOTE_WALK_AIR_S
+			"fall":
+				_role._was_airborne = true
+				_role._led_air_s = PlayerServer.EMOTE_WALK_AIR_S
 		_role._server_update_led_walk(DT)
 		assert_null(_role._led, what)
 		assert_eq(_player.input_direction, Vector2.ZERO, what)

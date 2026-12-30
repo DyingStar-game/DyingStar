@@ -160,6 +160,11 @@ const GROUNDED: StringName = &"grounded"
 @export var carry_move: StringName = &"ds_walk_with_box"
 ## The same walk made for higher speeds, slowest first (see walk_fwd_paces).
 @export var carry_move_paces: Array[StringName] = [&"ds_walk_with_box_075", &"ds_walk_with_box_100", &"ds_walk_with_box_150"]
+## Taking a crate off the ground, from standing to standing with it, by a body that stands still (crate_gesture.gd reads its markers).
+## Empty/missing -> the crate is in the arms at once.
+@export var carry_pick_up: StringName = &"ds_lift_box_floor"
+## Laying a crate on the ground, from standing with it to standing. Empty/missing -> the crate is there at once.
+@export var carry_put_down: StringName = &"ds_place_box_floor"
 
 @export_group("Sit")
 ## Sitting-down transition. Not played yet: taking a seat switches straight to the seated pose.

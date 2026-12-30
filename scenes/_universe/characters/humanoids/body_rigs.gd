@@ -6,6 +6,8 @@ extends RefCounted
 ## Only the few bodies nearest to the camera have any of it (among_nearest): the others are their clips alone, past some metres
 ## nobody sees a foot float.
 
+const CrateGesture := preload("res://scenes/_universe/characters/humanoids/crate_gesture.gd")
+
 ## Bodies that have it at once, the nearest to the camera, and how far (m) at most.
 const MOST_BODIES: int = 8
 const FARTHEST_M: float = 12.0
@@ -62,6 +64,8 @@ var hips_drop_max: float = BodyIK.MOST_DROP_M
 var stance: float = 1.0
 ## Whether the clip under way has its feet exactly where a flat ground is (CharacterAnimator): they are left there (BodyIK.grounded).
 var exact_feet: bool = false
+## What takes a crate off the ground, or lays it there, with the whole body: it says then where the hands are.
+var crate: CrateGesture = null
 ## Whether its arms are a gesture's now (an emote): no rail keeps them from it, and the tool is on the belt (CharacterAnimator).
 var gesturing: bool = false
 
@@ -220,9 +224,15 @@ func _drive_feet(delta: float, on: bool, s: Dictionary) -> void:
 		_feet.stance = move_toward(_feet.stance, stance, delta * STANCE_RATE)
 	_feet.grounded = _eased(_feet.grounded, exact_feet, FEET_IN_S, delta)
 	_feet.follow(_feet_weight, _player, _puppet, _in_puppet, _space, Vector3(s.get("right", 0.0), 0.0, -float(s.get("forward", 0.0))),
-			s.get("yaw_rate", 0.0), hips_drop_max, _radius, delta)
+			_yaw_rate(s), hips_drop_max, _radius, delta)
 	if _slope != null or (_asked and _still_for > SLOPE_AFTER_S and _feet.asks_slope()):
 		_read_slope(_player.get_parent() as Planet)
+
+
+## How fast the body turns over its feet (radians/s): with its player's look, but for a crate it stays turned to.
+func _yaw_rate(s: Dictionary) -> float:
+	var look: float = s.get("yaw_rate", 0.0)
+	return crate.yaw_rate(look) if crate != null else look
 
 
 ## A body that stood there when it came near: it has gone no way to learn the slope of the planet's relief from.
@@ -279,13 +289,14 @@ func _drive_hands(delta: float, stands: bool, s: Dictionary) -> void:
 			_hands.drop()  # what they held before is not there
 		return
 	var to_skeleton: Transform3D = _in_body().affine_inverse()
+	var went: Vector3 = to_skeleton.basis * crate.went if crate != null and crate.has_hands() else Vector3.ZERO
 	for side in 2:
 		var h: Array = holds[side] if not holds.is_empty() else []
 		if h.is_empty() or not _within_reach(side, to_skeleton * (h[0] as Vector3), BodyHands.grip_of(h) == BodyHands.Grip.POINTS):
 			_hands.let_go(side)
 		else:
 			_hands.hold(side, to_skeleton * (h[0] as Vector3), to_skeleton.basis * (h[1] as Vector3), to_skeleton.basis * (h[2] as Vector3),
-					h[3], BodyHands.grip_of(h))
+					h[3], BodyHands.grip_of(h), went)
 	_hands.drive(delta)
 
 
@@ -324,12 +335,13 @@ static func touching(point: Vector3, side: int) -> Array:
 ## when not all round it (BodyHands.Grip), empty for a hand that is free; or nothing at all. What is carried first, then a tool, unless
 ## [param seated], then a rail; and one hand goes to what has just been worked, whatever it held.
 func _wanted(seated: bool) -> Array:
-	var holds: Array = _of_the_load()
-	if holds.is_empty() and not seated:
+	var lifts: bool = crate != null and crate.has_hands()
+	var holds: Array = crate.holds() if lifts else _of_the_load()
+	if holds.is_empty() and not seated and not lifts:
 		holds = _of_the_tool()
 	if _still_for <= RAIL_AFTER_S or gesturing:
 		_rails.fill(null)
-	elif holds.is_empty():
+	elif holds.is_empty() and not lifts:
 		holds = _of_the_rails()
 	if _reach_left > 0.0:
 		if holds.is_empty():
@@ -339,7 +351,7 @@ func _wanted(seated: bool) -> Array:
 
 
 func _of_the_load() -> Array:
-	if not _player.still_carries():
+	if not _player.still_carries() and not (crate != null and crate.carries(false)):
 		_load = null
 		return []
 	if not is_instance_valid(_load) or _load.get_parent() != _player:
@@ -354,19 +366,19 @@ func _of_the_load() -> Array:
 	if not _load.basis.is_equal_approx(_load_turn):  # it can be turned in the arms
 		_load_turn = _load.basis
 		_load_box = Globals.collision_aabb(_load, Transform3D(_load_turn, Vector3.ZERO))
-		_load_edges = _has_edges(_load)
+		_load_edges = has_edges(_load, _load_turn)
 	if _load_box.size == Vector3.ZERO:
 		return []
 	return BodyHands.on_a_crate(_load.position + _load_box.get_center(), _load_box.size * 0.5, _load_edges)
 
 
-## Whether [param carried] is a crate, not a rock or a wheel, its faces square to the body that carries it.
-static func _has_edges(carried: Node3D) -> bool:
+## Whether [param carried] is a crate, not a rock or a wheel, its faces square to the body that carries it turned by [param turn].
+static func has_edges(carried: Node3D, turn: Basis) -> bool:
 	for axis in 3:
-		var along: Vector3 = carried.basis[axis].normalized().abs()
+		var along: Vector3 = turn[axis].normalized().abs()
 		if along[along.max_axis_index()] < SQUARE:
 			return false
-	return carried.get_children().any(func(part: Node) -> bool: return part is CollisionShape3D and part.shape is BoxShape3D)
+	return CarryPlacement.is_a_box(carried)
 
 
 func _of_the_tool() -> Array:
