@@ -46,7 +46,7 @@ env:
 jobs:
   build:
     name: Build Server Docker Image
-    runs-on: dyingstar-runners
+    runs-on: dyingstar-runners-node1
     steps:
       # No "apt-get install" step: nothing here needs more than the runner image (unzip is there; wget is
       # installed only when the engine or templates cache misses). Its apt-get update alone took up to 4 min 30

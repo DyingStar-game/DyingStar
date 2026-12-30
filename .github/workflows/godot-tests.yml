@@ -32,7 +32,7 @@ jobs:
   # from tools/ci/run_gut.sh, which fails on a failing test AND on a test script that did not load.
   execute-gut:
     name: Run GUT tests
-    runs-on: dyingstar-runners
+    runs-on: dyingstar-runners-node1
     timeout-minutes: 60
     steps:
       - name: Install test tooling

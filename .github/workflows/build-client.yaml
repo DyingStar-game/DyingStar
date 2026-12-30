@@ -118,7 +118,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.os_name }} client
-    runs-on: dyingstar-runners
+    runs-on: dyingstar-runners-node1
     needs: version
     # A failed diagnostic client must not hold back the preprod deploy of the release ones.
     continue-on-error: ${{ matrix.export_mode == 'debug' }}
