@@ -16,7 +16,7 @@ public partial class NovaLayNative : RefCounted
     private enum N
     {
         Variant, Seed, Density, Side, X0, Y0, R, ClumpCells, ClumpShare, Blocks, ScaleMin, ScaleMax, Sink, Align, Regular, CosSlope,
-        Spill, Slot, BodyWide, Solid,
+        Spill, Slot, BodyWide, Solid, Heap,
     }
 
     /// <summary>Numbers per model: height (m), reach (m), the scale it collides from, the first model of the layer that is the same
@@ -45,6 +45,8 @@ public partial class NovaLayNative : RefCounted
     private int[] _fineFrom;
     private float[] _fineHeights;
     private double _fineRadius;
+    private CanalTalusNative _heaps;
+    private double _pastToe;
 
     [ThreadStatic] private static float[] _rows;
     [ThreadStatic] private static float[] _sorted;
@@ -88,6 +90,14 @@ public partial class NovaLayNative : RefCounted
 
     /// <summary>The shore cliffs' keep-out, null without them.</summary>
     public void SetCliffs(GodotObject cliffs) => _cliffs = cliffs as ShoreCliffNative;
+
+    /// <summary>The heaps at the foot of a plateau's canal walls, null without them: a layer kept to them (Heap) lies no farther
+    /// than pastToe (m) from their toe.</summary>
+    public void SetHeaps(GodotObject heaps, double pastToe)
+    {
+        _heaps = heaps as CanalTalusNative;
+        _pastToe = pastToe;
+    }
 
     /// <summary>The ground round a wide object (direction -> height, m): zone_context's "ground_at".</summary>
     public void SetGround(Callable groundAt)
@@ -164,7 +174,7 @@ public partial class NovaLayNative : RefCounted
         double clumpShare = v[(int)N.ClumpShare], scaleMin = v[(int)N.ScaleMin], scaleMax = v[(int)N.ScaleMax];
         double sink = v[(int)N.Sink], align = v[(int)N.Align], regular = v[(int)N.Regular];
         double cosSlope = v[(int)N.CosSlope], spill = v[(int)N.Spill], slot = v[(int)N.Slot];
-        bool bodyWide = v[(int)N.BodyWide] != 0.0, solid = v[(int)N.Solid] != 0.0;
+        bool bodyWide = v[(int)N.BodyWide] != 0.0, solid = v[(int)N.Solid] != 0.0, heap = v[(int)N.Heap] != 0.0;
         int models = m.Length / ModelRow, n = _res + 1, kept = 0;
 
         // The cell's hash, its part along x worked out once a column (NovaCellsNative.CellHash).
@@ -221,6 +231,8 @@ public partial class NovaLayNative : RefCounted
                 if (normal.Dot(up) < 0.0)
                     normal = -normal;
                 if (normal.Dot(up) < cosSlope)
+                    continue;
+                if (heap && _heaps != null && !_heaps.Holds(up, _pastToe))
                     continue;
                 double reach = m[at + 1] * sc;
                 double uYaw = NovaCellsNative.Unit(h, 4), uTurn = NovaCellsNative.Unit(h, 7), uFar = NovaCellsNative.Unit(h, 8);

@@ -76,6 +76,7 @@ static var _corundum_logged := false
 # method on it errors out). Constants and static funcs read fine off the script.
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
 const CanalWalls := preload("res://scenes/planet/canal_walls.gd")
+const CanalTalus := preload("res://scenes/planet/canal_talus.gd")
 const PlateauBlocks := preload("res://scenes/planet/plateau_blocks.gd")
 const CanyonBlocks := preload("res://scenes/planet/canyon_blocks.gd")
 const MassifCrystals := preload("res://scenes/planet/volcano/massif_crystals.gd")
@@ -2911,6 +2912,23 @@ static func generate_mesh_healpix(
 				_canal_col.append(colors[_k])
 			mesh.set_meta(&"canal_walls_colors", _canal_col)
 			mesh.set_meta(&"canal_walls_slot", maxi(_pal.find(_canal_vid), 0))
+		if data.corundum_default_biome and _crack_vtx_spacing <= CANAL_WALL_PITCH_M and _carved.has(1):
+			# The heap at the foot of the canals' walls lies on this floor (CanalTalus), in the colour the ground has there.
+			var _heap_on := CanalTalus.floor_of(CanalTalus.native_for(data, cc_f32, _crack_vtx_spacing), cc_f32,
+					vertices.slice(0, (res + 1) * (res + 1)), res, _carved, _rw_band, _rw_ref_quads,
+					func(d: Vector3) -> float: return data.crack_factor(d, _crack_pois, _frame) if _crack_masked else 1.0)
+			if not _heap_on.is_empty():
+				# In the colour of the stones on it (PlanetData.canal_rock_tint_at).
+				var _none := PackedFloat32Array()
+				_none.resize(vert_count)
+				var _rim_col := RockImpurity.tint_chunk(_imp_slugs, _imp_slot, _vdirs, normals, data.radius, _chunk_heights,
+						_imp_core, _none, colors.slice(0, vert_count), _none)
+				var _heap_col := PackedColorArray()
+				for _k: int in _heap_on.tris:
+					_heap_col.append(colors[_k] if _rim_col.is_empty() else colors[_k].lerp(_rim_col[_k], PlanetData.FALLEN_FROM))
+				_heap_on["tints"] = _heap_col
+				mesh.set_meta(CanalTalus.META, _heap_on)
+				mesh.set_meta(&"canal_walls_slot", maxi(_pal.find(nova_vid[_heap_on.tris[0]]), 0))
 		if _cy_chunk:
 			CanyonBlocks.keep(mesh, data, hp_nside, hp_ipix, cc_f32, [vertices, _cy_ground, _rw_ref_quads], colors,
 					arrays[Mesh.ARRAY_CUSTOM3])
@@ -4438,6 +4456,7 @@ static func generate_collision_shape(
 	# PlanetTerrain._make_chunk_collision_body (navmesh CW-front) treats bed
 	# and ground alike. Stations on the collision grid's pitch, like the mesh.
 	var _nova_fine: Array = []
+	var _col_gone := PackedByteArray()  # the cells the refinement draws
 	if not _col_rw.is_empty() or not _col_rw_ctx.is_empty() or not _col_rd.is_empty():
 		var _rw_outward := _faces_outward(faces, hp_nside, hp_ipix)
 		var _rw_step_m := HEALPix.pixel_side_length(hp_nside, data.radius) \
@@ -4468,6 +4487,7 @@ static func generate_collision_shape(
 			faces = _cut_faces(faces, res, _rw_ref.get("quads", PackedByteArray()), _col_dune, _rw_outward, col_origin)
 			if not _rw_ref.is_empty():
 				_nova_fine = _rw_ref.get("fine", [])
+				_col_gone = _rw_ref["quads"]
 				var _rf_pos: Array = _rw_ref["pos"]
 				var _rf_n := (res + 1) * (res + 1)
 				var _rf_from := faces.size()
@@ -4525,6 +4545,15 @@ static func generate_collision_shape(
 								RoadRibbon.Edges.new(RoadTerrain.edge_bevels(_rd_strip, _rd_layout), _rd_whole))["faces"])
 	if not _cy_ground.is_empty():
 		faces.append_array(CanyonBlocks.collision_faces(data, hp_nside, hp_ipix, _cy_ground, _cy_quads, col_origin))
+	if hp_mode and _cor_col_walls(data, _col_crack_spacing) and _col_carved.has(1):
+		# The heap at the foot of the canals' walls, on the mesh's floor (CanalTalus).
+		var _heap := CanalTalus.native_for(data, col_origin, _col_crack_spacing)
+		var _points := PackedVector3Array()
+		for _p: Vector3 in grid:
+			_points.append(_p - col_origin)
+		faces.append_array(CanalTalus.faces(_heap, CanalTalus.floor_of(_heap, col_origin, _points, res, _col_carved, _col_rw_band,
+				_col_gone, func(d: Vector3) -> float:
+					return data.crack_factor(d, _col_crack_pois, _frame) if _col_crack_masked else 1.0)))
 
 	var shape := ConcavePolygonShape3D.new()
 	# Zéro = tous les sommets ont lu leur propre tuile ; la forme est persistable.
@@ -4969,19 +4998,20 @@ static func road_surface_for_zone(data: PlanetData, road_type: String,
 ## in its order: the planet's default rock where corundum is the default, the
 ## zone's rock where it names one (both shaded by RockImpurity at the surface,
 ## level, uncarved), the biome colour else. [param height_m] is the surface
-## height when the caller has it; NAN samples it.
+## height when the caller has it; NAN samples it. [param carve_m], [param wall_m]: how deep it is cut there, and how far from
+## a canal's wall it is.
 static func road_ground_tint(data: PlanetData, d: Vector3, zone: Dictionary,
-		cor_bd: BiomeDefinition, height_m: float = NAN, carve_m: float = 0.0) -> Color:
+		cor_bd: BiomeDefinition, height_m: float = NAN, carve_m: float = 0.0, wall_m: float = INF) -> Color:
 	var zone_bd: BiomeDefinition = null
 	if not zone.is_empty():
 		zone_bd = data.get_biome_by_type(String(zone.get("biome_type", "")))
 	var base: Color = zone_bd.color if zone_bd else (
 			cor_bd.color if cor_bd else Color(0.823, 0.784, 0.69))
 	if data.corundum_applies_to_zone(zone):
-		return RockImpurity.ground_tint(data, d, data.corundum_default_rock, base, height_m, carve_m)
+		return RockImpurity.ground_tint(data, d, data.corundum_default_rock, base, height_m, carve_m, wall_m)
 	var rock_type := str(zone.get("rock_type", ""))
 	if not rock_type.is_empty() and RockCatalogue.has(rock_type):
-		return RockImpurity.ground_tint(data, d, rock_type, base, height_m, carve_m)
+		return RockImpurity.ground_tint(data, d, rock_type, base, height_m, carve_m, wall_m)
 	return base
 
 
