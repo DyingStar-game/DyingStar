@@ -741,6 +741,9 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## shut, and the wind cannot move it either; from inside, a shove still opens it (nobody is shut in).
 ## Higher = doors jam sooner.
 @export_range(0.0, 1.0, 0.01) var damage_door_jam_health: float = 0.4
+## A door (or bay hatch) pulled out of shape by this much (m) when the body crumples around it leaves its hinges; bent
+## less, it only loses health, and jams. Higher = doors hold on better.
+@export_range(0.05, 2.0, 0.01) var damage_door_tear_m: float = 0.4
 ## A head light under a dent at least this deep (m) is broken: it stays dark, switched on or not.
 ## Lower = lamps break at lighter knocks.
 @export_range(0.0, 0.5, 0.005) var damage_lamp_break_depth_m: float = 0.03
@@ -1031,6 +1034,13 @@ var damage: VehicleDamage:
 			_damage.zone_energy_j = damage_zone_energy_j
 		return _damage
 var _damage: VehicleDamage = null
+## The body crushed by a blow: its shape, its collision and what it carries (Charpy, the frame).
+var crumple: VehicleFrame:
+	get:
+		if _crumple == null:
+			_crumple = VehicleFrame.new(self)
+		return _crumple
+var _crumple: VehicleFrame = null
 ## What the damage breaks: jammed doors, broken lamps, torn-off wheels (Charpy, layer 5). Rules only, read
 ## on both sides from the replicated damage.
 var failures: VehicleFailures:
@@ -1038,6 +1048,7 @@ var failures: VehicleFailures:
 		if _failures == null:
 			_failures = VehicleFailures.new(damage)
 			_failures.door_jam_health = damage_door_jam_health
+			_failures.door_tear_m = damage_door_tear_m
 			_failures.lamp_break_depth_m = damage_lamp_break_depth_m
 			_failures.wheel_tear_health = damage_wheel_tear_health
 			_failures.wheel_reach_m = damage_wheel_reach_m
@@ -1062,6 +1073,12 @@ var _damage_debug_seen: int = -1  # damage.changes when the debug drawing was la
 var _damage_debug_node: Node3D = null
 var _dents_view: CharpyDents = null  # client: the dents drawn on the model's meshes
 var _sand_view: CharpySandView = null  # client: the wind's sand wear drawn on them (Charpy, layer 10)
+## How long (ms) after a vehicle appears its state is still how we found it (the slowest channel sends once a second).
+const MET_MS := 2500
+var _met_ms: int = Time.get_ticks_msec()
+var _metal_ready: bool = false  # client: whether the first blow has nothing left to wait for (CharpyDents.prepare)
+var _doors_seen: int = 0  # damage.changes when the torn doors were last applied
+var _wheels_posed: bool = false  # the wheels' meshes were placed by hand, as a set piece
 var _dents_seen: int = -1  # damage.changes when the dents were last handed to _dents_view
 var _dents_started_usec: int = 0  # when the current dents' rebuild began (measurement line)
 var _damage_effects_seen: int = 0  # damage.changes when the lamps were last checked against the dents
@@ -1393,6 +1410,7 @@ func _build_door_collision() -> void:
 		add_child(col)
 		_door_shapes[id] = [col, mi]
 		_place_door_shape(id)
+		col.set_meta(VehicleFrame.REST_META, col.transform)  # shut, as built: what bends it is written there
 
 
 ## The convex hull of [param mesh], [param scale] baked into its points (a collision shape must not be
@@ -2448,6 +2466,7 @@ func _charpy_watch(on: bool) -> void:
 	if on:
 		CharpyWatch.of(get_tree()).watch(self)
 		CharpyWeathering.of(get_tree()).expose(self)
+		crumple.learn()
 	else:
 		CharpyWatch.of(get_tree()).unwatch(self)
 		CharpyWeathering.of(get_tree()).unexpose(self)
@@ -2469,7 +2488,7 @@ func charpy_full_wear_s() -> float:
 ## SERVER (CharpyWatch): a blow the body took. Recorded for the clients (VehicleImpacts) when it is strong
 ## enough to be heard; a vehicle off the network plays it itself.
 func charpy_impact(impact: Dictionary) -> void:
-	var local := to_local(impact.point as Vector3)
+	var local: Vector3 = impact.get("local", to_local(impact.point as Vector3))
 	if impact.get("audible", true):  # one blow, one sound: only one body of the pair plays it
 		var kind := VehicleImpacts.kind_of(str(impact.kind))
 		var hit := impacts.record(float(impact.energy_j), local, kind)
@@ -2489,8 +2508,25 @@ func charpy_impact(impact: Dictionary) -> void:
 		contact.axis = to_mine * (patch.axis as Vector3)
 	var share := float(impact.get("share_j", impact.energy_j))
 	var on_hubs := _wheels_on_hubs()  # before the blow: a wheel it brings to none in one go still falls
-	damage.hit(charpy_zone(int(impact.shape), local), share, local, push, contact)
+	var framed := crumple.took(impact.get("other"))  # the frame bent already: the dent is only the mark of it
+	var zone := crumple.zone_before(int(impact.shape), local) if framed else charpy_zone(int(impact.shape), local)
+	damage.hit(zone, share, crumple.rest_of(local), push, contact, framed)
 	_knock_loose(local, push, share, on_hubs)
+
+
+## SERVER (CharpyWatch): the first tick of a blow: a strong one is worked out from here (VehicleFrame).
+func charpy_struck(blow: Dictionary) -> void:
+	crumple.struck(blow)
+
+
+## CharpyWatch: whether the body is still going through a blow.
+func charpy_is_crashing() -> bool:
+	return crumple.is_crashing()
+
+
+## CharpyWatch: the velocity (m/s) the body has, or leaves the blow it is going through with.
+func charpy_velocity() -> Vector3:
+	return crumple.velocity()
 
 
 ## Speed (m/s) a part knocked out of its bay leaves with, on top of the vehicle's: along the blow and upwards.
@@ -2599,9 +2635,11 @@ func _apply_torn_doors() -> void:
 	for id in door_ids():
 		var torn := failures.is_door_torn(id)
 		var door := _door_mesh(id)
+		var entry: Array = _door_shapes.get(id, [])
+		if torn and door != null and door.visible and not entry.is_empty() and is_witnessed() and VehicleScraps.drawn(self):
+			VehicleScraps.drop_door(self, door, (entry[0] as CollisionShape3D).shape, (entry[0] as CollisionShape3D).transform)
 		if door != null:
 			door.visible = not torn
-		var entry: Array = _door_shapes.get(id, [])
 		if not entry.is_empty() and is_instance_valid(entry[0]):
 			(entry[0] as CollisionShape3D).set_deferred("disabled", torn)
 		var handle := _door_handle(id)
@@ -2642,7 +2680,7 @@ func _update_sand() -> void:
 		if damage.sand() <= 0.0:
 			return
 		_sand_view = CharpySandView.new(self)
-		_sand_view.set_targets(_dent_targets())
+		_sand_view.set_targets(dent_targets())
 	_sand_view.show_wear(damage.sand(), damage.sand_from())
 
 
@@ -2681,7 +2719,7 @@ func charpy_stiffness() -> float:
 ## nearest [param local] (m, our frame), if one is given: never a door torn off (its shape is off), nor any door
 ## when [param doors] is false (what a wheel or a bay is bolted to is the body, never a hatch).
 func charpy_zone(shape_index: int, local: Variant = null, doors: bool = true) -> String:
-	if shape_index >= 0 and shape_index < _shape_count():
+	if shape_index >= 0 and shape_index < shape_count():
 		var owner_node := shape_owner_get_owner(shape_find_owner(shape_index))
 		return str(owner_node.get_meta(CHARPY_ZONE_META, "body")) if owner_node != null else "body"
 	if not (local is Vector3):
@@ -2702,7 +2740,13 @@ func charpy_zone(shape_index: int, local: Variant = null, doors: bool = true) ->
 	return best
 
 
-func _shape_count() -> int:
+## Whether what happens to the vehicle now happens before our eyes: its state when we met it came in the first moments.
+func is_witnessed() -> bool:
+	return Time.get_ticks_msec() - _met_ms > MET_MS
+
+
+## How many collision shapes the body has, all owners together (what a contact's shape index counts).
+func shape_count() -> int:
 	var count := 0
 	for owner_id in get_shape_owners():
 		count += shape_owner_get_shape_count(owner_id)
@@ -2727,6 +2771,8 @@ func _on_damage_debug_changed(on: bool) -> void:
 ## a few meshes a frame. The server has no picture to draw: it only keeps the numbers.
 func _update_dents() -> void:
 	if damage.changes == _dents_seen and (_dents_view == null or not _dents_view.is_pending()):
+		if not _metal_ready and DisplayServer.get_name() != "headless":
+			_metal_ready = CharpyDents.prepare(dent_targets())
 		return
 	if OS.has_feature("dedicated_server") or (_is_networked() and GameOrchestrator.is_server()):
 		_dents_seen = damage.changes
@@ -2735,20 +2781,21 @@ func _update_dents() -> void:
 		_dents_view = CharpyDents.new(self)
 	if damage.changes != _dents_seen:
 		_dents_seen = damage.changes
-		_dents_view.set_targets(_dent_targets())
-		_dents_view.set_dents(damage.dents())
+		_dents_view.set_targets(dent_targets())
+		_dents_view.set_dents(damage.dents(), damage.frame(), is_witnessed())
 		_dents_started_usec = Time.get_ticks_usec()
 	_dents_view.process()
 	var stats := _dents_view.cycle_stats
 	if not _dents_view.is_pending() and stats.meshes > 0:  # a vehicle never hit draws nothing, says nothing
-		print("[Charpy] %s dents drawn: %d dent(s), %d mesh(es), %d vertices moved, %.1f ms of work over %.0f ms"
+		print("[Charpy] %s dents drawn: %d dent(s), %d mesh(es), %d vertices moved, %.1f ms of work over %.0f ms%s"
 				% [name, damage.dents().size(), stats.meshes, stats.moved, stats.usec / 1000.0,
-				(Time.get_ticks_usec() - _dents_started_usec) / 1000.0])
+				(Time.get_ticks_usec() - _dents_started_usec) / 1000.0,
+				", %.0f ms on the workers" % stats.workers_ms if stats.has("workers_ms") else ""])
 
 
 ## The model's meshes a dent may bend: not the collision-only ones, not the parts that move on their own
 ## (the wheels, the steering wheel).
-func _dent_targets() -> Array[MeshInstance3D]:
+func dent_targets() -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
 	var alone: Array[Node] = []
 	alone.append_array(_real_wheel_meshes)
@@ -3581,20 +3628,31 @@ func _process(delta: float) -> void:
 	if _damage_debug and damage.changes != _damage_debug_seen:  # also on the bench: before the guards below
 		_draw_damage_debug()
 	_update_dents()  # also on the bench, and on a parked replica
+	if _crumple != null:
+		_crumple.settle(delta)
 	if damage.changes != _damage_effects_seen:  # a lamp under a new dent goes dark (and back after a repair)
 		_damage_effects_seen = damage.changes
 		set_headlights(_headlights_on)
+		crumple.show(is_witnessed())
 		_apply_torn_wheels()
-		_apply_torn_doors()
 		_update_smoke()
 		_update_sand()
+	if damage.changes != _doors_seen and (_dents_view == null or not _dents_view.is_pending()):
+		_doors_seen = damage.changes  # a door leaves with the metal that lets it go, not before it is seen to bend
+		_apply_torn_doors()
 	# Frozen and off the network — a set piece (the main menu's stage): no physics hangs the wheels
 	# and no server sends them, so they would sit on their mounts, a whole rest length up in the body.
 	# Drawn as a replica that has not heard yet: the rest pose, rolling with the moves it is given.
 	if freeze and not _is_networked() and not GameOrchestrator.is_server():
 		_update_wheels_visual(delta)
 		_update_dust(delta)  # a carried truck still raises its dust: it is seen driving
+		_wheels_posed = true
 		return
+	if _wheels_posed:  # let go: the physics hangs the wheels again, and their meshes with them
+		_wheels_posed = false
+		for wheel in _wheels:
+			if _wheel_visual(wheel) != null:
+				_wheel_visual(wheel).position.y = 0.0
 	if not _is_networked() or GameOrchestrator.is_server():
 		return
 	# Smooth for everyone, driver included: the driver is parented to the vehicle, so the camera
@@ -3637,6 +3695,8 @@ func _physics_process_impl(delta: float) -> void:
 	# (the dust itself is raised from _process, on the smoothed pose).
 	if dust != null and DustEmitter.enabled() and _dust_probe_wanted():
 		_scrub_surface_family()
+	if not _is_networked() or GameOrchestrator.is_server():
+		crumple.tick(delta)
 	if _is_networked():
 		# Server-authoritative: only the game server simulates + replicates. The client replica
 		# has physics off; its smoothing + wheels are done in _process.
@@ -3795,7 +3855,7 @@ func _update_wheels_visual(delta: float) -> void:
 		index += 1
 	_update_steering_wheel(_net_steering)  # turn the volant on the replica too (no-op if absent)
 
-## Client: raise the tyres' dust for this frame (see VehicleDust).
+## Client: raise the tyres' dust for this frame (see VehicleDust), and the water it goes through (BodySplash).
 func _update_dust(delta: float) -> void:
 	if _girth == Vector3.ZERO:
 		var bounds := _body_local_aabb(self)
@@ -4238,6 +4298,48 @@ func _restore_wheel_mounts() -> void:
 	for wheel in _wheels:
 		if is_instance_valid(wheel) and wheel.has_meta(WHEEL_MOUNT_META):
 			wheel.transform = wheel.get_meta(WHEEL_MOUNT_META)
+
+
+## The wheels, as VehicleFrame moves them: their mount is what they hang from.
+func hung_wheels() -> Array[VehicleWheel3D]:
+	return _wheels
+
+
+## Where [param wheel] hangs from now (the vehicle's frame).
+func wheel_mount(wheel: VehicleWheel3D) -> Transform3D:
+	return wheel.get_meta(WHEEL_MOUNT_META, wheel.transform)
+
+
+## Hang [param wheel] from [param mount], as low under it as it was. A wheel reads its mount when it enters the tree: it leaves
+## and comes back.
+func set_wheel_mount(wheel: VehicleWheel3D, mount: Transform3D) -> void:
+	var ride := wheel_mount(wheel).affine_inverse() * wheel.transform
+	wheel.set_meta(WHEEL_MOUNT_META, mount)
+	var index := wheel.get_index()
+	remove_child(wheel)
+	wheel.transform = mount
+	add_child(wheel)
+	move_child(wheel, index)
+	wheel.transform = mount * ride
+	shocks.forget()
+
+
+## The doors' (and hatches') own collision shapes.
+func door_collisions() -> Array[CollisionShape3D]:
+	var out: Array[CollisionShape3D] = []
+	for entry: Array in _door_shapes.values():
+		if is_instance_valid(entry[0]):
+			out.append(entry[0] as CollisionShape3D)
+	return out
+
+
+## The steering wheel and its hub: they move with the body they are fixed to.
+func steering_parts() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for part: Node3D in [_steering_wheel, _steering_hub]:  # the grips are put on the wheel every frame
+		if is_instance_valid(part):
+			out.append(part)
+	return out
 
 
 ## Server: a truck leaving the tree stops blocking NPCs where it stood — whether it is gone or only
@@ -4877,6 +4979,7 @@ func _driven_wheels_grounded() -> bool:
 ## handbrake_hold * step, so a hit still pushes it (it then re-settles).
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_wheel_contacts_frame = Engine.get_physics_frames()  # wheel rays re-cast in this same callback
+	crumple.note_spin(state.angular_velocity)
 	# Capture the real "up" from the gravity acting on us (radial on a planet, world-up on the bench,
 	# zero in space). This is the ONLY place the actual gravity vector is exposed. Used by the rollover
 	# check + reset_upright, which must measure tilt against the LOCAL vertical, not world Y — at

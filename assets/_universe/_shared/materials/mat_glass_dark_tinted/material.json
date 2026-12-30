@@ -20,6 +20,9 @@
   "author": "Discord - Tarcellos - 571991741763158016",
   "ai_generated": false,
   "notes": "Mini truck windows and mirrors: opaque dark grey for now.",
+  "physical": {
+    "like": "steel"
+  },
   "godot": "handmade",
   "delivery": {
     "type": "hosted",

@@ -1316,6 +1316,7 @@ bool in_depth_pass(mat4 inv_view, mat4 projection) {
 #ifdef NOVA
 #include "res://scenes/planet/rivers/river_banks.gdshaderinc"
 #include "res://scenes/planet/nova/grass/grass_floor.gdshaderinc"
+#include "res://scenes/planet/nova/crash_ground.gdshaderinc"
 #endif
 void fragment() {
 	float crack_drop = crack_drop_alt.x;
@@ -1325,6 +1326,16 @@ void fragment() {
 	if (stand_in_underside(VERTEX)) {
 		discard;
 	}
+#endif
+#ifdef NOVA
+	// Where a wreck lies (NovaCrashPlain).
+	vec3 crash_at = crash_place(tri_pos);
+	bool crashed = crash_spans.w > 0.0 && crash_near(crash_at, body_pos);
+#ifdef GROUND_CUT
+	if (crashed && crash_cut(crash_at)) {
+		discard;
+	}
+#endif
 #endif
 	// ── Base biome colour from vertex color ─────────────────────────
 	vec3 biome_color = mix(base_color.rgb, COLOR.rgb, vertex_color_strength);
@@ -2249,6 +2260,11 @@ void fragment() {
 	lay_grass_floor(ALBEDO, ROUGHNESS, SPECULAR, nova_w, nova_palette, cam_dist, slope, nova_alt - nova_sea_level_m, tri_pos,
 			dot(planet_up, star_dir_world), pow(clamp(dot(normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), star_dir_world), 0.0, 1.0), 4.0),
 			max(dot(normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), -planet_up), 0.0));
+#endif
+#ifdef NOVA
+	if (crashed) {
+		crash_paint(crash_at, 1.0, ALBEDO, ROUGHNESS, SPECULAR, EMISSION);
+	}
 #endif
 #ifdef NOVA
 	// The banks and the beds of the rivers (RiverWater).

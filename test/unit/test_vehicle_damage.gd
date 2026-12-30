@@ -220,12 +220,20 @@ func test_the_key_is_whitelisted_by_horizon() -> void:
 	assert_has(allowed, VehicleDamage.KEY, "or Horizon drops it in silence, and it never comes back from the database")
 
 
+func test_the_key_travels_alone() -> void:
+	# Horizon sends a channel whole whenever one of its keys changes: a crushed body (about 2 KB) would go out with every bump.
+	var def: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://items_def/vehicle_def.json"))
+	for channel: Dictionary in def["channels"]:
+		if (channel["properties"] as Array).has(VehicleDamage.KEY):
+			assert_eq(channel["properties"], [VehicleDamage.KEY])
+
+
 func test_every_collision_zone_of_the_truck_is_named() -> void:
 	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
 	add_child_autofree(truck)
 	await wait_physics_frames(2)
 	var zones: Array[String] = []
-	for i in truck._shape_count():
+	for i in truck.shape_count():
 		zones.append(truck.charpy_zone(i))
 	zones.sort()
 	assert_eq(zones, ["bed", "bed_left", "bed_rear", "bed_right", "cabin", "front_l_door", "front_r_door",

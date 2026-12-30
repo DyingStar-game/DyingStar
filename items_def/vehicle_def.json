@@ -49,8 +49,7 @@
 				"mass",
 				"cargo_mass",
 				"suspension",
-				"odometer_km",
-				"damage"
+				"odometer_km"
 			]
 		},
 		{
@@ -60,6 +59,14 @@
 			"properties": [
 				"suspension_shocks",
 				"impacts"
+			]
+		},
+		{
+			"zone": 3,
+			"distance": 200.0,
+			"frequency": 10.0,
+			"properties": [
+				"damage"
 			]
 		},
 		{

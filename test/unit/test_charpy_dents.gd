@@ -217,7 +217,7 @@ func test_the_truck_dents_its_body_not_its_wheels() -> void:
 	add_child_autofree(truck)
 	await wait_physics_frames(2)
 	var names: Array[String] = []
-	for mi in truck._dent_targets():
+	for mi in truck.dent_targets():
 		names.append(String(mi.name).to_lower())
 	assert_has(names, "carrosserie", "the cab's body")
 	for n in names:
@@ -240,5 +240,5 @@ func test_the_truck_dents_its_body_not_its_wheels() -> void:
 	truck._update_dents()
 	while truck._dents_view.is_pending():
 		truck._update_dents()
-	for mi in truck._dent_targets():
+	for mi in truck.dent_targets():
 		assert_false(mi.has_meta(CharpyDents.ORIGINAL_META), "%s as new after a repair" % mi.name)

@@ -2,7 +2,7 @@ extends Node3D
 ## Things thrown in the water of a flat sea of its own, the game's waves on it (SeaWaves), to look at how they float without a planet.
 ##
 ##   WATER_OUT=<folder> godot --path . --fixed-fps 60 res://test/water/water_bench.tscn
-##   WATER_CASE=crates,truck,ship   WATER_WIND=7   WATER_AT=2,6,20 (pictures at these times, s)   WATER_LONG=30 (without a picture)
+##   WATER_CASE=crates,truck,ship,crash   WATER_WIND=7   WATER_AT=2,6,20 (pictures at these times, s)   WATER_LONG=30 (without a picture)
 
 const RADIUS := 1.0e6
 const GRAVITY := 9.04
@@ -15,8 +15,10 @@ const VIEWS := {
 	"crates": [Vector3(5.5, 2.6, 7.5), Vector3(0.0, 0.0, 0.0)],
 	"truck": [Vector3(6.0, 2.6, 5.0), Vector3(0.0, 0.0, 0.0)],
 	"ship": [Vector3(34.0, 11.0, 30.0), Vector3(0.0, 1.0, 0.0)],
+	"crash": [Vector3(62.0, 13.0, -58.0), Vector3(0.0, 4.0, 6.0)],
 }
 const GIVES_UP_US := 60_000_000
+const CRASH := "res://scenes/planet/nova/nova_crash_sea.gd"
 
 var _out := OS.get_environment("WATER_OUT")
 var _camera := Camera3D.new()
@@ -27,6 +29,7 @@ var _t := 0.0
 var _set: Node3D
 var _planet: Node3D
 var _sheets: Array[MeshInstance3D] = []  # the water: round what is looked at, and far
+var _crash: Node3D = null
 
 
 func _ready() -> void:
@@ -66,6 +69,9 @@ func _play(case: String) -> void:
 	_set = Node3D.new()
 	add_child(_set)
 	match case:
+		"crash":
+			await _play_crash()
+			return
 		"crates":
 			for i in CRATES.size():
 				_drop(load(PROPS + CRATES[i] + ".tscn").instantiate(), Vector3((i % 3 - 1) * 2.0, 2.5 + i * 0.4, (i / 3) * 2.4 - 1.2), 0.1, 0.1)
@@ -98,6 +104,36 @@ func _play(case: String) -> void:
 		if not times.is_empty() and _t >= float(times[0]):
 			times.pop_front()
 			await _picture(case)
+
+
+## A ship that comes down in the sea (nova_crash_sea.gd), its clock and the waves' moved together, a picture at a time.
+func _play_crash() -> void:
+	_planet.set_meta(&"sea_look", _mat)
+	var held := Globals.reference_time()
+	_crash = (load(CRASH) as Script).call("begin_sea", _planet, "bench", PlanetWater.bench, Vector3.UP, Vector3.FORWARD)
+	var worst := 0.0
+	for t: float in OS.get_environment("WATER_AT").split_floats(",", false):
+		while float(_crash.call("_now")) < t:
+			if (_crash._steps as Array).is_empty() or float(_crash.call("_now")) < 1.0:
+				held += 1.0 / 60.0  # else it waits for its reel: this bench runs faster than time
+			Globals._clock_offset += held - Globals.reference_time()
+			_mat.set_shader_parameter(&"sea_wave_time", SeaWaves.time_of(held))
+			var began := Time.get_ticks_usec()
+			if began > GIVES_UP_US:
+				print("[water] the crash is never ready")
+				return
+			await get_tree().process_frame
+			worst = maxf(worst, (Time.get_ticks_usec() - began) / 1000.0)
+		var ship: Node3D = _crash._ship
+		var told: PackedFloat32Array = _crash._reel.call("Told", t - float(_crash.REEL_AT), false)
+		print("[water] crash %.2f s: %s, under water %d %%, inside %.0f m3, blow %.1f MN, breaks at %.2f s, %s, worst frame %.0f ms" % [t,
+				ship.position, roundi(told[3] * 100.0),
+				told[4], told[5] / 1e6, float(_crash._breaks), _crash._reel.call("Said"), worst])
+		worst = 0.0
+		_t = t
+		var middle := _crash.global_position + ship.position
+		middle.y = 0.0
+		await _shoot("crash", middle, held)
 
 
 func _say(case: String) -> void:
