@@ -6,6 +6,7 @@ const Cyclone := preload("res://scenes/planet/weather/cyclone.gd")
 const RADIUS := 5875000.0
 const FIRST := 1470  # the stretch of time the ways are looked at from
 const STRETCHES := 24
+const LOOKS := 48  # at the rain under a called storm, seven hours apart
 
 var _weather: WaterWeather = null
 
@@ -84,8 +85,8 @@ func test_it_pours_under_the_wall_and_the_eye_is_clear() -> void:
 	assert_eq(_weather.called(), &"eye")
 	var rain := 0.0
 	var wet := 0
-	for hour in 12:  # the showers come and go: whatever the hour it is called at
-		var r := _weather.rule(null, ClimateWeather.now() + 600.0 + hour * 3600.0, 30.0, [])
+	for k in LOOKS:  # the showers come and go, half a day can be dry: two weeks of them, always the same ones
+		var r := _weather.rule(null, FIRST * Cyclone.EVERY_S + k * 25200.0, 30.0, [])
 		assert_true(r.storm != null)
 		var over_eye := _weather.rule_at(r.storm.eye, r)
 		assert_lt(over_eye.x, 0.05)
@@ -95,10 +96,10 @@ func test_it_pours_under_the_wall_and_the_eye_is_clear() -> void:
 			var w := _weather.rule_at(d, r)
 			assert_gt(w.x, 0.95, "closed")
 			wet += int(w.z > 5.0)
-			rain += w.z / 96.0
-	gut.p("%.1f mm an hour under the wall, over 5 on %d of 96" % [rain, wet])
+			rain += w.z / (LOOKS * 8.0)
+	gut.p("%.1f mm an hour under the wall, over 5 on %d of %d" % [rain, wet, LOOKS * 8])
 	assert_gt(rain, 12.0, "mm an hour all round")
-	assert_gt(wet, 57, "it pours over most of it")
+	assert_gt(wet, LOOKS * 6, "it pours over most of it")
 	_weather.call_weather(&"", 0.0, 0.0)
 	assert_eq(_weather.called(), &"")
 

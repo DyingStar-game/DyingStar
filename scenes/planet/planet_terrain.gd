@@ -177,6 +177,7 @@ const _CACHE_GEOM_TOLERANCE_M := 1500.0
 ## dupliquer les valeurs.
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
 const FAR_GROUND := preload("res://scenes/planet/far_ground.gd")
+const STAND_IN_GROUND := preload("res://scenes/planet/stand_in_ground.gd")
 const PLATEAU_BLOCKS := preload("res://scenes/planet/plateau_blocks.gd")
 const CANAL_WALLS := preload("res://scenes/planet/canal_walls.gd")
 const CANYON_BLOCKS := preload("res://scenes/planet/canyon_blocks.gd")
@@ -547,7 +548,7 @@ var _admit_queue: Array[String] = []
 ## step 2 of the next update (4 Hz, under STALE_BUDGET_MS) kept old and new ground stacked ~2 s longer.
 var _retired: Array[String] = []
 ## Keys of the chunks on screen that the last LOD update did not want: each stays until what replaces it
-## has all come, and is drawn as a stand-in meanwhile (lod_stand_in, terrain_far_light.gdshaderinc) — a
+## has all come, and is drawn as a stand-in meanwhile (StandInGround) — a
 ## coarse one stands metres over the real ground where it is hollow, a ceiling over a player under it.
 var _stand_ins: Dictionary = {}
 
@@ -5174,22 +5175,24 @@ func _mark_stand_ins(stale: Array[String], desired: Dictionary) -> void:
 		if not _stand_ins.has(key):
 			_stand_ins[key] = true
 			_draw_as_stand_in(key, true)
+	if not _stand_ins.is_empty():
+		STAND_IN_GROUND.follow_grounds()
 
 
-## A stand-in is drawn whole with its ground material: a biome's own material (the meadow's, a plain
-## two-sided one) knows nothing of lod_stand_in and kept its underside over the player.
+## A stand-in is drawn whole with its ground, as stand-ins wear it (StandInGround): a biome's own material (the meadow's, a
+## plain two-sided one) kept its underside over the player.
 func _draw_as_stand_in(key: String, on: bool) -> void:
 	var mi: MeshInstance3D = (_active_chunks[key] as Dictionary).get("mesh_instance") as MeshInstance3D
-	if not is_instance_valid(mi):
+	if not is_instance_valid(mi) or mi.mesh == null or mi.mesh.get_surface_count() == 0:
 		return
-	mi.set_instance_shader_parameter("lod_stand_in", 1.0 if on else 0.0)
-	if mi.mesh == null:
-		return
-	var ground: Material = mi.get_active_material(0)
-	for surface in range(1, mi.mesh.get_surface_count()):
+	var ground := STAND_IN_GROUND.ground_of(mi)
+	var worn := STAND_IN_GROUND.material_of(ground) if on else null
+	for surface in mi.mesh.get_surface_count():
 		if mi.mesh.surface_get_name(surface) == PlanetChunk.SEA_SURFACE:
 			continue  # the level sea stays water: it is level, no coarser shape of it stands over the ground
-		mi.set_surface_override_material(surface, ground if on else null)
+		mi.set_surface_override_material(surface, worn)
+	if not on and ground != mi.mesh.surface_get_material(0):
+		mi.set_surface_override_material(0, ground)
 
 
 ## An instance uniform of a chunk, set on its ground and on its level sea alike (PlanetSea).
