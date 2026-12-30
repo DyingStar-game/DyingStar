@@ -28,6 +28,8 @@ public partial class NovaLayNative : RefCounted
     private const double FootprintMinReachM = 12.0, FootprintGapShare = 0.035, FootprintGapM = 1.0;
     private const long M32 = 0xFFFFFFFFL, ClumpSalt = 0x5BD1E995L;
     private const double ClumpSoft = 0.07;
+    /// <summary>GradeRefine.FINE_LEFT_OUT.</summary>
+    private const byte FineLeftOut = 255;
 
     private long _face, _ix, _iy;
     private int _res;
@@ -39,6 +41,10 @@ public partial class NovaLayNative : RefCounted
     private long _level;
     private bool _oneVariant, _hasGroundAt;
     private ShoreCliffNative _cliffs;
+    private byte[] _fineLevels, _fineTurned;
+    private int[] _fineFrom;
+    private float[] _fineHeights;
+    private double _fineRadius;
 
     [ThreadStatic] private static float[] _rows;
     [ThreadStatic] private static float[] _sorted;
@@ -55,6 +61,16 @@ public partial class NovaLayNative : RefCounted
         _res = (int)res;
         _grid = grid;
         _center = center;
+    }
+
+    /// <summary>The cells of the ground cut finer than the grid: NovaScatter.Ground.fine, not empty.</summary>
+    public void SetFine(Godot.Collections.Array fine)
+    {
+        _fineLevels = fine[0].AsByteArray();
+        _fineFrom = fine[1].AsInt32Array();
+        _fineHeights = fine[2].AsFloat32Array();
+        _fineTurned = fine[3].AsByteArray();
+        _fineRadius = fine[4].AsDouble();
     }
 
     /// <summary>
@@ -194,7 +210,14 @@ public partial class NovaLayNative : RefCounted
                 int i00 = yi * n + xi, i10 = i00 + 1, i01 = i00 + n, i11 = i01 + 1;
                 Vector3 g00 = _grid[i00], g10 = _grid[i10], g01 = _grid[i01], g11 = _grid[i11];
                 Vector3 up = FaceXyToVec(_face, fx, fy, side);
-                Vector3 normal = (g10 - g00 + g11 - g01).Cross(g01 - g00 + g11 - g10).Normalized();
+                Vector3 ex = g10 - g00 + g11 - g01, ey = g01 - g00 + g11 - g10;
+                bool finer = FineAt(yi * _res + xi, tx, ty, out double fineRad, out double alongX, out double alongY);
+                if (finer)
+                {
+                    ex += up * (2.0 * alongX - ex.Dot(up));
+                    ey += up * (2.0 * alongY - ey.Dot(up));
+                }
+                Vector3 normal = ex.Cross(ey).Normalized();
                 if (normal.Dot(up) < 0.0)
                     normal = -normal;
                 if (normal.Dot(up) < cosSlope)
@@ -226,6 +249,8 @@ public partial class NovaLayNative : RefCounted
                 double r00 = Radial(g00), r10 = Radial(g10), r01 = Radial(g01), r11 = Radial(g11);
                 double rad = tx + ty <= 1.0 ? r00 + tx * (r10 - r00) + ty * (r01 - r00)
                     : r11 + (1.0 - tx) * (r01 - r11) + (1.0 - ty) * (r10 - r11);
+                if (finer)
+                    rad = fineRad;
                 bool wide = _hasGroundAt && reach >= FootprintMinReachM;
                 if (wide)
                 {
@@ -325,6 +350,42 @@ public partial class NovaLayNative : RefCounted
     {
         double s = Math.Clamp((x - from) / (to - from), 0.0, 1.0);
         return s * s * (3.0 - 2.0 * s);
+    }
+
+    /// <summary>NovaScatter.Ground.fine_at: false where the grid itself is the ground.</summary>
+    private bool FineAt(int q, double tx, double ty, out double rad, out double alongX, out double alongY)
+    {
+        rad = alongX = alongY = 0.0;
+        if (_fineLevels == null || _fineLevels[q] == 0 || _fineLevels[q] == FineLeftOut)
+            return false;
+        int m = 1 << _fineLevels[q];
+        int a = Math.Clamp((int)(tx * m), 0, m - 1), b = Math.Clamp((int)(ty * m), 0, m - 1);
+        double u = tx * m - a, v = ty * m - b;
+        int start = _fineFrom[q], at = start + b * (m + 1) + a;
+        double h00 = _fineHeights[at], h10 = _fineHeights[at + 1], h01 = _fineHeights[at + m + 1], h11 = _fineHeights[at + m + 2];
+        double du, dv, h;
+        if (_fineTurned[start + b * m + a] == 1)
+        {
+            du = v >= u ? h11 - h01 : h10 - h00;
+            dv = v >= u ? h01 - h00 : h11 - h10;
+            h = h00 + u * du + v * dv;
+        }
+        else if (u + v <= 1.0)
+        {
+            du = h10 - h00;
+            dv = h01 - h00;
+            h = h00 + u * du + v * dv;
+        }
+        else
+        {
+            du = h11 - h01;
+            dv = h11 - h10;
+            h = h11 - (1.0 - u) * du - (1.0 - v) * dv;
+        }
+        rad = _fineRadius + h;
+        alongX = du * m;
+        alongY = dv * m;
+        return true;
     }
 
     /// <summary>NovaScatter._radial.</summary>

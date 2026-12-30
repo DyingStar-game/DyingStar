@@ -836,6 +836,8 @@ func _push_overcast() -> void:
 			# the shader lights the sea with.
 			env.ambient_light_color = Color(colour.x, colour.y, colour.z).linear_to_srgb()
 	env.ambient_light_sky_contribution = 1.0 - share
+	# The rippled sand models its slopes under that light, which comes alike from everywhere (terrain_biome).
+	RenderingServer.global_shader_parameter_set(&"overcast_share", share)
 	_overcast_share = share
 
 
