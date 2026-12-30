@@ -5603,6 +5603,15 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "tex_crystal_grain_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_grain_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "tex_crystal_sand_*",
 			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_albedo.png",
 			"author": "Hugo Lisoir",
@@ -5722,6 +5731,15 @@
 		{
 			"asset": "tex_sand_ripple_*",
 			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_sand_wind_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_wind_albedo.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
