@@ -33,6 +33,9 @@ const ROWS_A_STEP := 12
 const CLODS := 1500
 const SIDES_M := 12.0
 const Wreck := preload("res://scenes/planet/nova/nova_crash_wreck.gd")
+const STAND_IN_GROUND := preload("res://scenes/planet/stand_in_ground.gd")
+## What the ground's shader is given while there is a trench to cut out of it, and only then (StandInGround: what a discard costs).
+const CUT := "#define GROUND_CUT"
 ## Where the engines' middle is on the ship.
 const ENGINES_AT := Vector3(0.0, 2.5, 22.0)
 ## The earth its nose pushes: how many heaps it meets on its way, how high they stand over the ground at most (m): never even across.
@@ -489,6 +492,7 @@ func _exit_tree() -> void:
 	super()
 	if ground_material != null:
 		ground_material.set_shader_parameter(&"crash_spans", Vector4.ZERO)
+		ground_material.shader = load(NovaBody.NOVA_SHADER)
 
 
 func _pose(t: float) -> Transform3D:
@@ -547,6 +551,9 @@ func _tell_ground(t: float) -> void:
 	_clods.set_shader_parameter("front", front)
 	if ground_material == null:
 		return
+	var cut: Shader = STAND_IN_GROUND.shader_of(load(NovaBody.NOVA_SHADER), CUT)
+	if ground_material.shader != cut:
+		ground_material.shader = cut
 	# In the planet's frame, as the ground's own fine position (tri_pos): the same place in the picture and in the shadows.
 	ground_material.set_shader_parameter(&"crash_where", position)
 	ground_material.set_shader_parameter(&"crash_fine", position.posmod(8192.0))

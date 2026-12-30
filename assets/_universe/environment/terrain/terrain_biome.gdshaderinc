@@ -1331,9 +1331,11 @@ void fragment() {
 	// Where a wreck lies (NovaCrashPlain).
 	vec3 crash_at = crash_place(tri_pos);
 	bool crashed = crash_spans.w > 0.0 && crash_near(crash_at, body_pos);
+#ifdef GROUND_CUT
 	if (crashed && crash_cut(crash_at)) {
 		discard;
 	}
+#endif
 #endif
 	// ── Base biome colour from vertex color ─────────────────────────
 	vec3 biome_color = mix(base_color.rgb, COLOR.rgb, vertex_color_strength);

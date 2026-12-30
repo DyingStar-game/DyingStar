@@ -10,20 +10,21 @@ const DEFINE := "#define GROUND_STAND_IN"
 const SPATIAL := "shader_type spatial;"
 const GROUND := &"stand_in_of"
 
-## A ground's shader -> the one of its stand-ins, and the names of its settings.
+## [a ground's shader, a define] -> the one made of them, and a ground's shader -> the names of its settings.
 static var _shaders: Dictionary = {}
 static var _settings: Dictionary = {}
 ## The instance id of a ground's material -> what its stand-ins wear, which carries that id (GROUND).
 static var _twins: Dictionary = {}
 
 
-## The shader of [param ground] for a stand-in.
-static func shader_of(ground: Shader) -> Shader:
-	if not _shaders.has(ground):
+## The shader of [param ground] with [param define] set: a stand-in's, or another ground's that has to discard.
+static func shader_of(ground: Shader, define := DEFINE) -> Shader:
+	var key := [ground, define]
+	if not _shaders.has(key):
 		var made := Shader.new()
-		made.code = ground.code.replace(SPATIAL, SPATIAL + "\n" + DEFINE)
-		_shaders[ground] = made
-	var shader: Shader = _shaders[ground]
+		made.code = ground.code.replace(SPATIAL, SPATIAL + "\n" + define)
+		_shaders[key] = made
+	var shader: Shader = _shaders[key]
 	# The view in its depth pass is told to the shader, not to a material (GroundPassFlag).
 	var flag := ground.get_default_texture_parameter(GroundPassFlag.PARAM)
 	if shader.get_default_texture_parameter(GroundPassFlag.PARAM) != flag:

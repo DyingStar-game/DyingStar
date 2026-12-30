@@ -7,12 +7,14 @@ const GROUNDS: PackedStringArray = ["res://assets/_universe/environment/terrain/
 		"res://assets/_universe/environment/terrain/rocky_ground.gdshader",
 		"res://assets/_universe/environment/terrain/terrain_far_flat.gdshader",
 		"res://scenes/planet/planet_surface.gdshader"]
+## The define of a stand-in's ground, and that of a ground a wreck has dug (NovaCrashPlain).
+const OURS: PackedStringArray = ["#ifdef GROUND_STAND_IN", "#ifdef GROUND_CUT"]
 
 
 ## A `discard`, reached or not, doubles or triples what the ground costs (2026-12-30).
 func test_only_a_stand_in_s_ground_discards() -> void:
 	for path in GROUNDS:
-		assert_eq(_discards(path, false, {}), PackedStringArray(), "%s: behind GROUND_STAND_IN" % path)
+		assert_eq(_discards(path, false, {}), PackedStringArray(), "%s: behind a define of ours" % path)
 		assert_gt(_discards(path, true, {}).size(), 0, "%s: a stand-in's does" % path)
 
 
@@ -81,7 +83,7 @@ func _chunk() -> MeshInstance3D:
 	return chunk
 
 
-## The lines of [param path] and of all it includes that discard, those behind GROUND_STAND_IN or the others.
+## The lines of [param path] and of all it includes that discard, those behind a define of OURS or the others.
 func _discards(path: String, behind: bool, seen: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
 	if path in seen:
@@ -92,7 +94,7 @@ func _discards(path: String, behind: bool, seen: Dictionary) -> PackedStringArra
 	for line in FileAccess.get_file_as_string(path).split("\n"):
 		var code := line.split("//")[0].strip_edges()
 		if code.begins_with("#if"):
-			open.append(code == "#ifdef GROUND_STAND_IN")
+			open.append(code in OURS)
 		elif code.begins_with("#endif"):
 			open.pop_back()
 		elif line.strip_edges().begins_with("#include"):
