@@ -213,6 +213,14 @@ public partial class TileFrameNative : RefCounted
 
     private ShoreCliffNative _shores;
 
+    /// <summary>The body's rivers (RiverNetNative, shared read-only by every frame), null without any.</summary>
+    public void SetRivers(GodotObject rivers)
+    {
+        _rivers = rivers as RiverNetNative;
+    }
+
+    private RiverNetNative _rivers;
+
     /// <summary>The pack's canyon lines (CanyonTilesNative, one registry per body), null without any.</summary>
     public void SetCanyonTiles(GodotObject tiles)
     {
@@ -337,6 +345,9 @@ public partial class TileFrameNative : RefCounted
             double cy = cset == null ? 0.0 : cset.Offset(dir, h, vtxSpacing);
             h = h + cy;
         }
+        // The rivers (RiverNetNative), over all the relief: their valley, their banks, their bed.
+        if (_rivers != null)
+            h = _rivers.GroundD(dir.X, dir.Y, dir.Z, h, vtxSpacing);
         if (cracks == CracksNone || !_cracksOn)
             return h;
         double carve = Crack(dir, vtxSpacing, cracks);

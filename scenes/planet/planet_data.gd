@@ -1329,6 +1329,8 @@ class TileFrame:
 				native.SetShore(data._shore_k, data._shore_sea)
 			if data._cy_tiles != null:
 				native.SetCanyonTiles(data._cy_tiles)
+			if data._river_native != null:
+				native.SetRivers(data._river_native)
 			native_ok = data._native_frame_ok(self)
 
 	## Loaded lazily: without the assembly, the GDScript path (as MountainRelief's twins do).
@@ -1341,7 +1343,7 @@ class TileFrame:
 					"NormalsServed", "SetVertZones", "SetVertRoads", "SetVertStitch", "SetVertGrade", "SetVertPads",
 					"VertsBegin", "VertsRun", "VertsDir", "VertsResult", "VertsForCollision", "VertsCollision",
 					"SetDunes",
-					"SetCanyonTiles", "SetShores", "SetShore", "ShoreDistance"])
+					"SetCanyonTiles", "SetShores", "SetShore", "ShoreDistance", "SetRivers"])
 		return _native_script != null
 
 	## Tout ce qui ne dépend que de la tuile, calculé au premier accès.
@@ -1722,6 +1724,8 @@ func _ensure_modifier_pack():
 						% [planet_name, RemoteModifierPack.SUFFIX]
 						+ "absent. Publish the linked pack with tools/planettech/publish/publish_tiles.py.")
 			if pack != null:
+				prepare_rivers()  # the dry plains of its tiles give way to them
+				pack.water = _river_native
 				_modifier_pack = pack
 				var caps: Dictionary = pack.get_manifest().get("kind_max_nside", {})
 				var road_cap := int(caps.get("road", 0))
@@ -1981,8 +1985,9 @@ func apply_chunk_manifest() -> bool:
 			% [export_nside_min, chunk_is_pyramid, chunk_heightmap_res, height_offset, max_height]
 			+ " data_version=%s" % ("(none)" if chunk_data_version == "" else chunk_data_version))
 	if path.get_file() != MANIFEST_FILE and height_offset >= water_level and not Engine.is_editor_hint():
-		# An older map with no ground under the sea: the sea was made for the newest.
+		# An older map with no ground under the sea: the sea and the rivers were made for the newest.
 		sea_surface = false
+		_river_tried = true
 	return true
 
 
@@ -2098,6 +2103,7 @@ func prepare_off_main_thread() -> void:
 	set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet_name))
 	prepare_dunes()
 	prepare_shores()  # before the bridges and the line profiles: they stand on the ground it makes
+	prepare_rivers()
 	_warm_whole_lines()
 	if _preparing_stop[0]:
 		return
@@ -6023,6 +6029,9 @@ func sample_height_for_direction(dir: Vector3, known_export_ipix: int = -1,
 							temp_hf.append(fb)
 						h = h + float(cy_set.CliffOffset(dir, temp_hf, vtx_spacing_m))
 				h = h + (float(cy_set.Offset(dir, h, vtx_spacing_m)) if cy_set != null else 0.0)
+	if _river_native != null:
+		# The rivers (RiverNetNative), over all the relief: TileFrameNative.Sample's order.
+		h = _river_native.Ground(dir, h, vtx_spacing_m)
 	if cracks != CrackCarve.NONE and corundum_default_biome:
 		h = h + CrackCarve.offset(self, dir, frame, vtx_spacing_m, cracks)
 	return h
@@ -6433,6 +6442,127 @@ func shores_near(dir: Vector3, reach_m: float) -> PackedInt32Array:
 	if _shore_native == null:
 		return PackedInt32Array()
 	return PackedInt32Array(_shore_native.LinesNear(dir, reach_m))
+
+
+# ── Rivers (RiverNetNative) ─────────────────────────────────────────────
+
+## The body's rivers file, made from its map; none: a body without rivers.
+const RIVERS_PATH := "res://assets/planets/%s/rivers/%s_rivers.bin"
+const RIVER_CAVES_PATH := "res://assets/planets/%s/rivers/%s_caves.tres"
+## How much finer than the finest level the ground is drawn along a bank: 2^3 times, some 3 m between two points on tarsis_4.
+const RIVER_LEVELS := 3
+## The body's marshes (MarshCore), beside its rivers; and how much finer their ground is drawn: some 0.75 m between two points on tarsis_4,
+## for shores a stride wide.
+const MARSHES_PATH := "res://assets/planets/%s/rivers/%s_marshes.json"
+const MARSH_LEVELS := 5
+## The body's small lakes (LakeFile), thousands of them, found once for the whole body in the hollows of its ground.
+const LAKES_PATH := "res://assets/planets/%s/rivers/%s_lakes.bin"
+## How far from the water the banks' own scatter layers may reach (NovaSchema "bank_max_m"), m.
+const RIVER_BELT_M := 60.0
+## The body's RiverNetNative: the one object the server's and the players' ground both ask; null without rivers.
+var _river_native: RefCounted = null
+var _river_tried := false
+var _river_mutex := Mutex.new()
+
+
+## Opens the body's rivers. Before the modifier pack's first tile, the bridges, the line profiles, the cache key and the first chunk. Any
+## thread.
+func prepare_rivers() -> void:
+	if _river_tried:
+		return
+	_river_mutex.lock()
+	if not _river_tried:
+		_open_rivers()
+		_river_tried = true
+	_river_mutex.unlock()
+
+
+func _open_rivers() -> void:
+	var path := RIVERS_PATH % [planet_name, planet_name]
+	if not FileAccess.file_exists(path):
+		return
+	var script := NativeScript.load_usable("res://scenes/planet/native/RiverNetNative.cs",
+			["Load", "Signature", "Covers", "Ground", "Edge", "At", "Banks", "Near", "Drop", "Water", "Bed", "BankMap", "OpenMap", "Wet",
+			"Bank", "BankSteps", "Falls", "CliffsToAsk", "Cliff", "Crags", "LoadMarshes", "LoadLakes", "MarshCount", "Shores", "Channels",
+			"UnderRock"])
+	if script == null:
+		push_warning("[rivers] %s: no C# assembly, no river" % planet_name)
+		return
+	var native: RefCounted = script.new()
+	if not bool(native.Load(path)):
+		return
+	var marshes := MARSHES_PATH % [planet_name, planet_name]
+	if FileAccess.file_exists(marshes):
+		native.LoadMarshes(marshes)
+	var lakes := LAKES_PATH % [planet_name, planet_name]
+	if FileAccess.file_exists(lakes):
+		native.LoadLakes(lakes)
+	_river_native = native
+	print("[rivers] %s: %d blocks (%s)" % [planet_name, int(native.BlockCount()), river_signature()])
+
+
+func has_rivers() -> bool:
+	return _river_native != null
+
+
+## The caves behind the body's falls, each fitted to this very ground; null without any.
+func river_caves() -> CaveSiteCatalog:
+	var path := RIVER_CAVES_PATH % [planet_name, planet_name]
+	if _river_tried and _river_native == null or not ResourceLoader.exists(path):
+		return null
+	return load(path) as CaveSiteCatalog
+
+
+## What the rivers add to the chunk cache key: "" without any (every other body keeps its key byte for byte).
+func river_signature() -> String:
+	return "_river%s" % _river_native.Signature() if _river_native != null else ""
+
+
+## May the water of a river come within HEALPix pixel ([param nside], [param ipix])? Any thread.
+func river_banks_near(nside: int, ipix: int) -> bool:
+	return _river_native != null and bool(_river_native.Wet(HEALPix.pix2vec_nest(nside, ipix),
+			HEALPix.pixel_side_length(nside, radius) * 0.75 + RIVER_BELT_M))
+
+
+## Does a river's bank cross HEALPix pixel ([param nside], [param ipix])? Its ground is then drawn finer; past RIVER_LEVELS, only a marsh's.
+## Any thread.
+func river_banks_in(nside: int, ipix: int) -> bool:
+	if _river_native == null:
+		return false
+	if nside >= 1 << (max_quadtree_depth + RIVER_LEVELS):
+		return marsh_in(nside, ipix)
+	return bool(_river_native.Banks(HEALPix.pix2vec_nest(nside, ipix), HEALPix.pixel_side_length(nside, radius) * 0.75))
+
+
+## How much of its biome's small relief (BiomeRelief) the ground keeps at unit [param dir], 0..1: none in a marsh. Any thread.
+func relief_left(dir: Vector3) -> float:
+	return 1.0 if _river_native == null else float(_river_native.Relief(dir))
+
+
+## Do the shores of a marsh, not a lake's, cross HEALPix pixel ([param nside], [param ipix])? Any thread.
+func marsh_in(nside: int, ipix: int) -> bool:
+	return _river_native != null \
+			and bool(_river_native.Channels(HEALPix.pix2vec_nest(nside, ipix), HEALPix.pixel_side_length(nside, radius) * 0.75))
+
+
+## How much finer than the finest level the ground is drawn at most along the water of the land.
+func bank_levels() -> int:
+	return 0 if _river_native == null else MARSH_LEVELS if int(_river_native.MarshCount()) > 0 else RIVER_LEVELS
+
+
+## The ground (m) a massif's mesh stands on at unit [param dir]: the terrain's, but under a marsh, which lies in a hole of its rock.
+## [param frame] as in [method sample_height_for_direction]. Any thread.
+func ground_under_massif(dir: Vector3, frame: TileFrame = null) -> float:
+	var h := sample_height_for_direction(dir, -1, -1, Vector2i(-1, -1), null, -1, frame)
+	return h if _river_native == null else float(_river_native.UnderRock(dir, h))
+
+
+## How high (m) the ground of a marsh stands over the one its massif's mesh takes there, 0 elsewhere. Any thread.
+func marsh_over_rock(dir: Vector3) -> float:
+	if _river_native == null or not bool(_river_native.Shores(dir, 200.0)):
+		return 0.0
+	var h := sample_height_for_direction(dir)
+	return h - float(_river_native.UnderRock(dir, h))
 
 
 # ── Dune fields (DuneRelief) ─────────────────────────────────────────────

@@ -134,3 +134,34 @@ func test_after_a_quiet_moment_the_next_sea_rises_from_the_one_before() -> void:
 		var a: Vector4 = first.swell.call("At", at, 100.0, PackedFloat32Array())
 		var b: Vector4 = sea.swell.call("At", at, 100.0, PackedFloat32Array())
 		assert_almost_eq(b.x, a.x, 1e-3)
+
+
+## A bed 1.2 m under the sea, all of it in a river that stands [member over] m over that sea.
+class LowRiver extends RefCounted:
+	var over := 0.35
+
+	func At(_dir: Vector3) -> PackedFloat64Array:  # gdlint: ignore=function-name
+		return PackedFloat64Array([3.0, 20.0, over, 1.2 + over, 0.0002, 1.0, 0.6, 0.0, 0.0])
+
+
+class LowGround extends PlanetData:
+	func sample_height_for_direction(_dir: Vector3, _ipix: int = -1, _face: int = -1, _xy: Vector2i = Vector2i(-1, -1), _near = null,
+			_nside: int = -1, _frame: TileFrame = null, _vtx_m: float = 0.0, _cracks: int = CrackCarve.AUTO) -> float:
+		return -1.2
+
+
+func test_a_river_near_its_mouth_holds_what_floats_until_it_is_down_to_the_sea() -> void:
+	var pd := LowGround.new()
+	pd.radius = R
+	pd.sea_surface = true
+	var river := LowRiver.new()
+	pd._river_native = river
+	var ground := Node3D.new()
+	add_child_autofree(ground)
+	var water := PlanetWater.new(ground, pd)
+	var here := water.look(_up * R)
+	assert_true(here.river, "its bed is under the sea, its water is not")
+	assert_almost_eq(here.level - R, 0.35, 1e-6)
+	assert_gt(here.current.length(), 0.5)
+	river.over = 0.0
+	assert_false(water.look(_up * R).river, "the sea's from there on")

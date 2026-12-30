@@ -266,6 +266,14 @@ func _start_bathy(center: Vector3, e1: Vector3, e2: Vector3) -> void:
 				var ground := tile_h + BiomeRelief.offset(dir, data.radius, data.biome_at(dir))
 				var depth := sea - ground
 				var smooth := sea - tile_h
+				# A river comes down to the sea here, its own water stands there: this patch is cut out (sea_surface.gdshader). So is it on its
+				# banks, over the ground as the river raised it: between two texels it would come back over the river, under its water.
+				if data.has_rivers():
+					var by_bank: bool = data._river_native.Bank(dir).x < 1.5 * BATHY_SPAN_M / BATHY_SIZE
+					if by_bank:
+						depth = sea - data._river_native.Ground(dir, ground, 0.0)
+					if data._river_native.Covers(dir) or (by_bank and depth <= 0.0 and depth > -3.0):
+						depth = -1.0
 				if is_nan(depth) or is_inf(depth):
 					bad += 1
 					depth = 100.0  # no height here (yet): open water, the depth test still draws the shore
@@ -277,6 +285,20 @@ func _start_bathy(center: Vector3, e1: Vector3, e2: Vector3) -> void:
 				tiles[j * BATHY_SIZE + i] = smooth
 				var xg := data.shore_at(dir) if beach else Vector3.ZERO
 				img.set_pixel(i, j, Color(depth, 0.0, clampf(xg.y, -50000.0, 50000.0), xg.z))
+		# Up a river, past the texels that touch the sea, lower than the swash's own cut (sea_refraction.gdshader): its shell, lifted over what it
+		# takes for a beach, stood as a pale sheet over the river.
+		if data.has_rivers():
+			for j in BATHY_SIZE:
+				for i in BATHY_SIZE:
+					var c := img.get_pixel(i, j)
+					if c.r != -1.0:
+						continue
+					var by_sea := false
+					for q in 9:
+						@warning_ignore("integer_division")
+						by_sea = by_sea or img.get_pixel(clampi(i + q % 3 - 1, 0, BATHY_SIZE - 1), clampi(j + q / 3 - 1, 0, BATHY_SIZE - 1)).r > 0.0
+					if not by_sea:
+						img.set_pixel(i, j, Color(-3.0, c.g, c.b, c.a))
 		var smoothed := SeaNearPatch.box_blur(tiles, BATHY_SIZE, SHORE_SMOOTH_TEXELS)
 		var slope_sum := 0.0
 		var slope_n := 0

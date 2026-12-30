@@ -190,6 +190,8 @@ const COVERAGE_FULL := 0
 const COVERAGE_PARTIAL := 1
 const COVERAGE_POINT := 2
 
+## The body's rivers (ICalmWater), that its dry plains give way to; null without any. Set before the first tile is read.
+var water: RefCounted = null
 var _path: String = ""
 var _level_count: int = 0
 var _flags: int = 0

@@ -105,7 +105,7 @@ static func of(node: Node) -> PlanetWater:
 	if planet == null:
 		return bench
 	if not planet.has_meta(&"water"):
-		if planet.planet_data == null or not (planet.planet_data.sea_surface):
+		if planet.planet_data == null or not (planet.planet_data.sea_surface or planet.planet_data.has_rivers()):
 			return null
 		planet.set_meta(&"water", PlanetWater.new(planet, planet.planet_data))
 	return planet.get_meta(&"water")
@@ -140,7 +140,18 @@ func look(at: Vector3) -> Place:
 		var under := data.sea_level() - data.sample_height_for_direction(dir)
 		if under > 0.0:
 			sea = _open_sea(sea_radius(), under, _sea_at(at))
-	return sea
+	if not data.has_rivers() or (sea != null and sea.depth > DEEPEST_M):
+		return sea
+	var r: PackedFloat64Array = data._river_native.At(dir)
+	if r.is_empty() or r[5] <= RIVER_FROM or r[0] > r[1] or (sea != null and data.radius + r[2] < sea.level + MOUTH_M):
+		return sea
+	var place := Place.new()
+	place.river = true
+	place.level = data.radius + r[2]
+	place.depth = r[3]
+	place.current = Vector3(r[6], r[7], r[8])
+	place.fall = place.current.normalized() * r[4]
+	return place
 
 
 ## The waves' clock (s), shared by every machine.

@@ -1313,6 +1313,9 @@ bool in_depth_pass(mat4 inv_view, mat4 projection) {
 }
 
 
+#ifdef NOVA
+#include "res://scenes/planet/rivers/river_banks.gdshaderinc"
+#endif
 void fragment() {
 	float crack_drop = crack_drop_alt.x;
 	float cor_alt = crack_drop_alt.y;
@@ -2240,10 +2243,16 @@ void fragment() {
 	SPECULAR  = mix(0.5 + 0.5 * glint_on, cor_spec, cor_w);
 	ROUGHNESS = mix(ROUGHNESS, cy_rough, cy_w);
 	SPECULAR  = mix(SPECULAR, mix(0.45, 0.6, cy_cor), cy_w);
+#ifdef NOVA
+	// The banks and the beds of the rivers (RiverWater).
+	float river_under = lay_river_banks(ALBEDO, ROUGHNESS, SPECULAR, shaded_normal, body_pos, tri_pos, nova_alt, cam_dist, planet_up, w2m, m2w,
+			slope, abs(dot(normalize(cross(dFdx(VERTEX), dFdy(VERTEX))), mat3(VIEW_MATRIX) * planet_up)));
+#endif
 	// The rain (WaterWeather): soaked ground, puddles on the flats.
 	bool rained = wet_ground.x > 0.002 && cam_dist < 20000.0;
 #ifdef NOVA
 	rained = rained && (sea_bed_optics.w == 0.0 || nova_alt > nova_sea_level_m);  // not the bed of the sea
+	rained = rained && river_under < 0.5;  // nor that of a river
 #endif
 	if (rained) {
 		lay_rain(ALBEDO, ROUGHNESS, SPECULAR, shaded_normal, planet_up, tri_pos, w2m * planet_up, m2w, slope, cam_dist);

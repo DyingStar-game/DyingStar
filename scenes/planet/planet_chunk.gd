@@ -1755,7 +1755,7 @@ static func generate_mesh_healpix(
 			# the offset is 0 and the road weight it would scale is a walk over every road for nothing.
 			if has_relief_overlap and BiomeRelief.visible_at(bd, _crack_vtx_spacing):
 				var _rl_w := BiomeRelief.road_weight(HEALPix.vec2lonlat(dir),
-						_relief_roads, _relief_mpd, _crack_vtx_spacing)
+						_relief_roads, _relief_mpd, _crack_vtx_spacing) * data.relief_left(dir)
 				if _rl_w > 0.0:
 					height += _rl_w * BiomeRelief.offset(dir, data.radius, bd, _crack_vtx_spacing)
 					relief_vertex[idx] = int(_relief_index.get(bd.get_instance_id(), 0))
@@ -4339,7 +4339,7 @@ static func generate_collision_shape(
 					var _rl_bd := data.biome_of_zone(_rl_zones[0])
 					if BiomeRelief.visible_at(_rl_bd, _col_crack_spacing):
 						var _rl_w := BiomeRelief.road_weight(HEALPix.vec2lonlat(dir),
-								_col_relief_roads, _col_relief_mpd, _col_crack_spacing)
+								_col_relief_roads, _col_relief_mpd, _col_crack_spacing) * data.relief_left(dir)
 						if _rl_w > 0.0:
 							height += _rl_w * BiomeRelief.offset(dir, data.radius, _rl_bd, _col_crack_spacing)
 
@@ -4681,6 +4681,14 @@ static func add_sea_surface(mesh: ArrayMesh, data: PlanetData, ground: PackedVec
 					# Over the band it holds no sea anyway: counted behind, so it does not keep its quad alive.
 					var high := depth[i].x <= -band and depth[i].y <= -band
 					behind[i] = 1 if high or data.shore_at(row[xi]).y > crest else 0
+	# No sea under a river that comes down to it: its own water stands there (RiverWater), the waves would come through.
+	if data.has_rivers():
+		if behind.is_empty():
+			behind.resize(n)
+		for i in n:
+			if behind[i] == 0:
+				@warning_ignore("integer_division")
+				behind[i] = 1 if data._river_native.Covers(grid_dirs[i / stride][i % stride]) else 0
 	var idx := PackedInt32Array()
 	for q in res * res:
 		@warning_ignore("integer_division")
@@ -4936,8 +4944,37 @@ static func generate_collision_shape_healpix(
 	if nside >= (1 << data.max_quadtree_depth) and data.shore_fine_mesh_on() \
 			and data.shore_holds_waterline(nside, ipix) == 1:
 		resolution *= 2
-	return generate_collision_shape(data, 0, 0.0, 0.0, 0.0, 0.0, resolution,
+	# Along a river's bank the visual ground is RIVER_LEVELS finer (PlanetTerrain._traverse): the same points here.
+	if nside == (1 << data.max_quadtree_depth) and data.river_banks_in(nside, ipix):
+		resolution = maxi(resolution, data.chunk_resolution << PlanetData.RIVER_LEVELS)
+	var shape := generate_collision_shape(data, 0, 0.0, 0.0, 0.0, 0.0, resolution,
 			nside, ipix)
+	if shape != null and nside == (1 << data.max_quadtree_depth) and data.marsh_in(nside, ipix):
+		_marsh_faces(data, shape, nside, ipix)
+	return shape
+
+
+## The ground of chunk ([param nside], [param ipix]), which a marsh reaches, gets the very faces that are drawn there from close by: those
+## of the smallest chunks the quadtree comes down to (PlanetTerrain._traverse), 0.75 m between two points along the marsh's shores.
+static func _marsh_faces(data: PlanetData, shape: ConcavePolygonShape3D, nside: int, ipix: int) -> void:
+	var origin := snap_to_f32(HEALPix.pix2vec_nest(nside, ipix) * data.radius)
+	var finest := nside << PlanetData.MARSH_LEVELS
+	var faces := PackedVector3Array()
+	var climbs := int(shape.get_meta("provisional_climbs", 0))
+	var todo: Array[PackedInt64Array] = [PackedInt64Array([nside, ipix])]  # (past 32 bits)
+	while not todo.is_empty():
+		var at: PackedInt64Array = todo.pop_back()
+		if at[0] < finest and data.river_banks_in(at[0], at[1]):
+			for child: int in HEALPix.child_pixels(at[1]):
+				todo.append(PackedInt64Array([at[0] * 2, child]))
+			continue
+		var part := generate_collision_shape(data, 0, 0.0, 0.0, 0.0, 0.0, data.chunk_resolution, at[0], at[1])
+		if part == null:
+			return
+		climbs += int(part.get_meta("provisional_climbs", 0))
+		faces.append_array(Transform3D(Basis.IDENTITY, snap_to_f32(HEALPix.pix2vec_nest(at[0], at[1]) * data.radius) - origin) * part.get_faces())
+	shape.set_meta("provisional_climbs", climbs)
+	shape.set_faces(faces)
 
 
 # ------------------------------------------------------------------
