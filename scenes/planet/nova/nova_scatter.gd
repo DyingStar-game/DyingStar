@@ -1047,10 +1047,10 @@ class Ground extends RefCounted:
 	var vid: PackedInt32Array
 	## The chunk's centre, planet-local.
 	var center: Vector3
-	## The cells drawn finer than the grid, a road's cutting or a building's pad (GradeRefine.build), a canyon's walls
-	## (CanyonBlocks.ground_of): [times halved per cell (0: not cut finer, GradeRefine.FINE_LEFT_OUT: cut finer, but the
-	## grid answers for it), where its points start, their heights over the body's radius (m), the quads' diagonals, that
-	## radius]. Empty: none.
+	## The cells drawn finer than the grid, a road's cutting or a building's pad (GradeRefine.build), dunes
+	## (DuneMesh.ground_of), a canyon's walls (CanyonBlocks.ground_of): [times halved per cell (0: not cut finer,
+	## GradeRefine.FINE_LEFT_OUT: cut finer, but the grid answers for it), where its points start, their heights over the
+	## body's radius (m), the quads' diagonals, that radius]. Empty: none.
 	var fine: Array
 
 	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3, p_fine: Array = []) -> void:

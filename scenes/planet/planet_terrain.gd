@@ -1239,6 +1239,10 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# v97 → v105: a canyon's walls break into blocks, kept with the mesh and in the collision, and the scatter stands on their
 		# finer ground (CanyonBlocks; v98 to v104 are other changes').
 		# v101, v105 → v106: the two together, "nova_fine" in one form for both.
+		# v106 → v107: the dunes are cut finer than the grid where they turn, on the ground drawn and in the collision
+		# (DuneMesh), the scatter stands on that cut, and the vertices carry how much of a hollow they are (UV2.x's fraction).
+		# v106, v107 → v108: the two together, those dunes and Tarsis 4's ground (HEALPix neighbours across the base faces, overlays
+		# lit on the side they face).
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))

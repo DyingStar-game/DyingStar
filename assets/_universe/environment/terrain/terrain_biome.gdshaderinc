@@ -143,6 +143,11 @@ const float NOVA_GLINT_ROUGH = 0.25;
 const float NOVA_WET_SATURATION = 0.35;
 // The highest the swash may run (m over the still water): sea_common's SEA_SWASH_TOP_M.
 const float SEA_SWASH_TOP = 1.75;
+// The sine of the star's height between which a stone's own glow comes (column 25: chromium in corundum gives back at night
+// the light of the day), and how far it is seen (m): not from an orbit.
+const float NOVA_GLOW_LOW = -0.1;
+const float NOVA_GLOW_HIGH = 0.12;
+const vec2 NOVA_GLOW_FAR = vec2(8000.0, 20000.0);
 // One row per variant id, NovaBody.PARAM_COLUMNS RGBA float texels (see NovaBody.refresh_ground):
 // 0 = albedo layer, normal layer, tile (m), texture strength; 1 = gain, normal strength, roughness,
 // blend sharpness; 2 = macro strength, macro size (m), anti-tiling, occlusion / roughness / height layer;
@@ -152,12 +157,15 @@ const float SEA_SWASH_TOP = 1.75;
 // material's roughness offset, grain strength; 13 = the slabs near a shore cliff (as 11), 14 to 16 = their three tints;
 // 19 to 21 = the corundum rock's light, dark and core tints, with how much of it, its gloss and its veins; 22 = its clarity;
 // 23 and 24 = the first two materials' tints when the star is low (a chameleon stone), 23.w how much of them, 24.w how
-// soft the second material's edge is;
+// soft the second material's edge is; 25 = the wind ripples, the overcast's modelling of the slopes and the glow at night;
+// 26 = the third material's tint when the star is low;
 // 27 = the wet band over the body's sea (m), soaked brightness, soaked roughness, the second material's pull to it.
 uniform sampler2D nova_params : filter_nearest, repeat_disable;
 // The sines of the star's height between which this body's air reddens its light (AtmosphereProfile.evening_sines, set by
 // PlanetTerrain): x full evening, y still day. A chameleon stone turns between the two (columns 23 and 24).
 uniform vec2 nova_evening = vec2(0.0, 0.01);
+// How much of the light round the eye is the overcast's of the dust sea or of a storm (AtmosphereRenderer), 0..1.
+global uniform float overcast_share;
 // Dying Cliffs (ShoreSlabBand): a map round the viewer of how far inland (m) of the nearest shore cliff's lip the ground
 // is, its centre (body frame, m), axes and side (m). A rock plateau's ground (column 13) is slabs within
 // shore_band_full_m of the lip, fading out over shore_band_fade_m along a broken edge.
@@ -213,6 +221,7 @@ varying vec3 world_normal;
 varying vec3 model_normal;
 varying vec3 tri_pos;
 varying flat float detail_layer;
+varying float dune_low;  // how much of a hollow between the dunes this is, 0..1 (DUNE_FLANK: a flank or a crest; 0: no dunes)
 varying float detail_scale;
 varying float cam_dist;  // camera -> fragment distance (m), for the far-distance radial normal blend
 varying vec3 planet_radial_world;  // true smooth sphere normal (world space): terminator + star NdotL
@@ -1055,11 +1064,145 @@ void nova_hex_tri(mat3 pm, vec3 dx, vec3 dy, float s, vec3 w, vec3 layers, float
 	nova_hex_tri_surface(pm, dx, dy, s, w, layers.xy, k, n, hw, alb, nrm);
 }
 
+// ── Wind ripples ("ground/ripples", column 25) ──
+// A ground of sand reads its first material flat on the ground, turned to the prevailing wind of its latitude (NovaWind:
+// the images' wind blows towards +V), at three sizes at once: the ripples underfoot (the close-up tile), the great ripples
+// (the large tile) and the small dunes seen from a crest (RIPPLE_BROAD large tiles). The three projections drew each its own
+// ripples, crossed where two of them meet.
+// The ground is cut in cubes of RIPPLE_CELL_M (a whole number of them in WRAP), each with its own origin, its own place in the
+// images and its own small turn (rad, at most); two lattices half a cube apart, the second seen only near the first one's faces.
+const float RIPPLE_CELL_M = 512.0;
+const float RIPPLE_SEAM_M = 14.0;
+const float RIPPLE_TURN = 0.22;
+const float RIPPLE_BROAD = 8.3;
+// How much the star's side of the overcast is brighter than the zenith's (0 = none): what models the dunes under the dust sea,
+// where nothing casts a shadow.
+const float OVERCAST_LEAN = 0.75;
+// The lean grows no more once the star is lower than 50 degrees (its cosine): the evening is dark enough.
+const float OVERCAST_SIDE = 0.65;
+
+// NovaWind.prevailing: the unit vector the wind blows towards at up (body frame), tangent to the ground.
+vec3 ripple_wind(vec3 up) {
+	float s = clamp(up.y, -1.0, 1.0);
+	float c2 = 1.0 - s * s;
+	if (c2 < 1e-6) {
+		return vec3(1.0, 0.0, 0.0);
+	}
+	float c = sqrt(c2);
+	vec3 east = vec3(up.z, 0.0, -up.x) / c;
+	vec3 north = vec3(-up.x * s, c2, -up.z * s) / c;
+	float cos4 = 1.0 - 8.0 * s * s * c2;
+	float sin4 = 4.0 * s * c * (1.0 - 2.0 * s * s);
+	return normalize(east * -cos4 - north * (0.35 * sin4));
+}
+
+// The rippled ground at p (screen derivatives dx, dy) round the normal n: layers = albedo, normal, orh; tiles = the close-up
+// one and the large one (m); k = the normal's strength, amount = how much of the ripples is left (0..1). Gives the colour, the
+// occlusion / roughness / height, the normal, and in broad the normal without the close-up ripples (for what lies over them).
+void nova_ripples(vec3 p, vec3 dx, vec3 dy, vec3 up, vec3 n, vec3 layers, vec2 tiles, float k, float amount,
+		out vec3 tex, out vec3 orh, out vec3 nrm, out vec3 broad) {
+	vec3 wind = ripple_wind(up);
+	vec3 across = cross(up, wind);
+	// The crests wander, and fade in places.
+	float s1 = snap_scale(1.0 / 27.0);
+	float s2 = snap_scale(1.0 / 130.0);
+	float n1 = nova_noise(p * s1, WRAP * s1);
+	float n2 = nova_noise(p * s2 + vec3(5.0, 9.0, 2.0), WRAP * s2);
+	float warp = (n1 - 0.5) * 5.0 + (n2 - 0.5) * 34.0;
+	amount *= mix(0.45, 1.0, smoothstep(0.25, 0.6, n1 * 0.5 + n2 * 0.5));
+	float size[3] = float[](tiles.x, tiles.y, tiles.y * RIPPLE_BROAD);
+	float share[3] = float[](
+			tiles.x > 0.0 ? 1.0 - smoothstep(tiles.x * 4.0, tiles.x * 11.0, cam_dist) : 0.0,
+			mix(0.42, 0.7, smoothstep(tiles.y * 0.15, tiles.y * 0.8, cam_dist)) * (1.0 - smoothstep(tiles.y * 14.0, tiles.y * 40.0, cam_dist)),
+			0.8 * smoothstep(tiles.y * 1.5, tiles.y * 9.0, cam_dist) * (1.0 - smoothstep(tiles.y * 110.0, tiles.y * 220.0, cam_dist)));
+	vec3 mean = max(textureLod(nova_albedo, vec3(0.5, 0.5, layers.x), 16.0).rgb, vec3(0.02));
+	tex = vec3(0.0);
+	orh = vec3(0.0);
+	vec3 bend = vec3(0.0);
+	vec3 bend_broad = vec3(0.0);
+	float left = 1.0;
+	for (int l = 0; l < 2 && left > 0.004; l++) {
+		vec3 q = p / RIPPLE_CELL_M + 0.5 * float(l);
+		vec3 c = floor(q);
+		vec3 f = q - c;
+		vec3 e = min(f, 1.0 - f) * RIPPLE_CELL_M;
+		float w = l == 0 ? smoothstep(0.0, RIPPLE_SEAM_M, min(min(e.x, e.y), e.z) + (n1 - 0.5) * 8.0) : 1.0;
+		w *= left;
+		left -= w;
+		if (w <= 0.004) {
+			continue;
+		}
+		vec3 key = mod(c, WRAP / RIPPLE_CELL_M) + float(l) * 37.0;
+		float turn = (nova_hash(key + 3.0) - 0.5) * 2.0 * RIPPLE_TURN;
+		vec3 v = normalize(wind + across * turn);
+		vec3 u = cross(up, v);
+		vec3 at = (f - 0.5) * RIPPLE_CELL_M;
+		vec2 uv = vec2(dot(at, u), dot(at, v) + warp);
+		vec2 gx = vec2(dot(dx, u), dot(dx, v));
+		vec2 gy = vec2(dot(dy, u), dot(dy, v));
+		vec3 t = vec3(1.0);
+		vec3 o = vec3(1.0, 0.0, 0.5);
+		vec2 b = vec2(0.0);
+		vec2 bb = vec2(0.0);
+		float rough_w = 0.0;
+		for (int i = 0; i < 3; i++) {
+			float a = share[i] * amount;
+			if (a <= 0.004) {
+				continue;
+			}
+			float s = 1.0 / size[i];
+			vec2 at_i = uv * s + vec2(nova_hash(key + float(i) * 5.0 + 11.0), nova_hash(key.zxy + float(i) * 7.0 + 23.0));
+			t *= mix(vec3(1.0), textureGrad(nova_albedo, vec3(at_i, layers.x), gx * s, gy * s).rgb / mean, a);
+			vec3 r = textureGrad(nova_orh, vec3(at_i, layers.z), gx * s, gy * s).rgb;
+			o.r *= mix(1.0, r.r, a);
+			o.g += r.g * a;
+			rough_w += a;
+			o.b += (r.b - 0.5) * a * (i == 1 ? 0.8 : 0.4);
+			if (layers.y >= 0.0) {
+				vec2 slope_i = (textureGrad(nova_normal, vec3(at_i, layers.y), gx * s, gy * s).rg * 2.0 - 1.0) * NOVA_FLIP_V * a;
+				b += slope_i;
+				if (i > 0) {
+					bb += slope_i;
+				}
+			}
+		}
+		o.g = rough_w > 0.0 ? o.g / rough_w : NOVA_ROUGH_REF;
+		o.b = clamp(o.b, 0.0, 1.0);
+		tex += t * mean * w;
+		orh += o * w;
+		bend += (u * b.x + v * b.y) * w;
+		bend_broad += (u * bb.x + v * bb.y) * w;
+	}
+	nrm = normalize(n + bend * k);
+	broad = normalize(n + bend_broad * k);
+}
+
+// dune_low on a dune's flank or crest (DuneMeshNative.LowFloor).
+const float DUNE_FLANK = 0.04;
+// The slip face of a dune, where the sand avalanches: from about 23 degrees, whole at 28 (cosines). Its grains are the coarse
+// ones, darker and without ripples, and neither the dust nor the crystals of the hollows stay on it.
+const vec2 DUNE_SLIP = vec2(0.92, 0.883);
+const vec3 DUNE_SLIP_TINT = vec3(0.78, 0.75, 0.73);
+
+// Where a ground's second material lies (0..1, the most likely at 1) among dunes (low: dune_low): in their hollows, where the
+// patches (where, as without dunes) leave tongues of the first one; never on a flank.
+float nova_dune_where(float where, float low) {
+	return mix(where, where * 0.75 + low * 0.5, min(low / DUNE_FLANK, 1.0));
+}
+
+// Among dunes the other materials gather in the troughs of the first one's ripples (x: how much its height decides) over a
+// wide rim; from afar, where the ripples are averaged away, the rim is as wide without them (y: its half width).
+vec2 nova_dune_rim(float low) {
+	float dune = min(low / DUNE_FLANK, 1.0);
+	return vec2(mix(0.35, 1.0, dune), mix(0.0, mix(0.09, 0.22, smoothstep(20.0, 150.0, cam_dist)), dune));
+}
+
 // How much of ground id its second (x) and third (y) materials cover at p, 0..1, where the first material's
 // height is h: a slow noise of its own says where each lies, and it takes the hollows of the first material
 // first, so the rim of a patch follows the rock's own grain instead of a flat cross-fade. kept: a patch noise
-// already read (-1: not read). shore: how wet the ground is, and how much the second material follows it.
-vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept, vec2 shore) {
+// already read (-1: not read). shore: how wet the ground is, and how much the second material follows it. low: dune_low
+// (nova_dune_where).
+vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept, vec2 shore, float low) {
 	vec2 cover = vec2(0.0);
 	for (int k = 0; k < 2; k++) {
 		vec4 pa = nova_param(id, 3 + k * 2);
@@ -1069,12 +1212,17 @@ vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept, vec2 shore) {
 		float sp = snap_scale(1.0 / max(nova_param(id, 4 + k * 2).x, 1.0));
 		float was = k == 0 ? kept.x : kept.y;
 		// Its patches (nova_patch_where, stretched already), pulled toward the first material's hollows.
-		float where = (was >= 0.0 ? was : nova_patch_where(p, sp, k)) + (0.5 - h) * 0.35;
+		float where = was >= 0.0 ? was : nova_patch_where(p, sp, k);
+		vec2 rim = nova_dune_rim(low);
+		if (k == 0 || pa.x == nova_param(id, 3).x) {
+			where = nova_dune_where(where, low);
+		}
+		where += (0.5 - h) * rim.x;
 		// The second material can follow the wet band instead (a damp sand along the sea).
 		if (k == 0 && shore.y > 0.0) {
 			where = nova_wet_where(where, shore.x, shore.y);
 		}
-		float soft = k == 0 ? nova_param(id, 24).w : 0.07;
+		float soft = max(k == 0 ? nova_param(id, 24).w : 0.07, rim.y);
 		float c = smoothstep(1.0 - pa.w - soft, 1.0 - pa.w + soft, where);
 		if (k == 0) {
 			cover.x = c;
@@ -1139,7 +1287,8 @@ void vertex() {
 		float r = dot(v, normalize(body_pos));
 		crack_drop_alt.y = r - max(dot(v, v) - r * r, 0.0) / (2.0 * l) + (l - crack_body_radius);
 	}
-	detail_layer = UV2.x;    // integer layer index (0 = blank)
+	detail_layer = floor(UV2.x + 0.001);    // integer layer index (0 = blank)
+	dune_low = clamp((UV2.x - detail_layer) * 2.0, 0.0, 1.0);  // the fraction, up to a half (DuneMeshNative.LowShare)
 	detail_scale = UV2.y;    // per-biome tiling scale (world-space)
 	nova_w     = CUSTOM3;
 #ifdef NOVA
@@ -1209,6 +1358,7 @@ void fragment() {
 	// sits at the origin and normalize(world_pos) happens to be right. That is why it survived.
 	vec3 planet_up = planet_radial_world;
 	float slope = dot(world_normal, planet_up);  // 1.0 = flat, 0.0 = vertical
+	float dune_slip = min(dune_low / DUNE_FLANK, 1.0) * smoothstep(-DUNE_SLIP.x, -DUNE_SLIP.y, -slope);
 	float cliff_lo = cliff_slope_threshold - cliff_blend_range;
 	float cliff_hi = cliff_slope_threshold + cliff_blend_range;
 	float cliff_factor = 1.0 - smoothstep(cliff_lo, cliff_hi, slope);
@@ -1344,6 +1494,7 @@ void fragment() {
 	float st_sum = nova_on && !in_depth_pass(INV_VIEW_MATRIX, PROJECTION_MATRIX) ? dot(nova_w, vec4(1.0)) : 0.0;
 	vec3 st_col = vec3(1.0);
 	float st_rough = roughness;
+	float night_glow = 0.0;  // the light the ground gives at night, as a share of its colour
 	// How much of the fragment is a glinting grain (sparkle, below).
 	float glint_on = 0.0;
 	// The corundum rock's share of the fragment and its specular.
@@ -1358,6 +1509,7 @@ void fragment() {
 	float cy_w = canyon_pack_range.z > 0.5 && (rock.w > 0.5 * CANYON_PACK_FLAG || crack_w > 15000.0) ? canyon_weights(COLOR.a).x : 0.0;
 	float cy_sum = 0.0;
 	float cy_cor = 0.0;
+	float cy_night = 0.0;
 	vec3 cy_light = vec3(0.0);
 	vec3 cy_deep = vec3(0.0);
 	float cy_rough = 0.0;
@@ -1517,6 +1669,7 @@ void fragment() {
 				cy_light += wi * tone * 0.72;
 				cy_deep += wi * dark;
 				cy_cor += p19.a > 0.0 ? wi : 0.0;
+				cy_night += wi * nova_param(id, 25).z;
 				if (cy_w > 0.99 && (cy_flat <= 0.0 || p19.a > 0.0)) {
 					continue;  // nothing of the ground itself shows
 				}
@@ -1649,7 +1802,10 @@ void fragment() {
 			// The overlays' patch noise, read here for the parallax and kept for the overlays below (-1: not read).
 			float where_kept[2] = float[](-1.0, -1.0);
 			float pom_m = p7.x;
-			float pom_k = pom_m > 0.0 ? 1.0 - smoothstep(NOVA_POM_NEAR, NOVA_POM_FAR, cam_dist) : 0.0;
+			// Sand rippled by the wind (nova_ripples): the first material is read there, and slides under no parallax.
+			vec4 p25 = nova_param(id, 25);
+			bool rippled = p25.x > 0.0 && p0.x >= 0.0 && p2.w >= 0.0;
+			float pom_k = pom_m > 0.0 && !rippled ? 1.0 - smoothstep(NOVA_POM_NEAR, NOVA_POM_FAR, cam_dist) : 0.0;
 			if (pom_k > 0.0) {
 				float pom_layer = p2.w;
 				float pom_s = fine > 0.5 ? sd : s;
@@ -1663,8 +1819,11 @@ void fragment() {
 					// Stretched already (nova_patch_where), kept for the overlays below before the wet pull.
 					float where = nova_patch_where(tri_pos, sp, k);
 					where_kept[k] = where;
-					if (k == 0 && p27.w > 0.0) {
-						where = nova_wet_where(where, wet, p27.w);
+					if (k == 0) {
+						where = nova_dune_where(where, dune_low);
+						if (p27.w > 0.0) {
+							where = nova_wet_where(where, wet, p27.w);
+						}
 					}
 					if (where > 1.0 - pa.w) {
 						pom_layer = pb.z;
@@ -1682,14 +1841,20 @@ void fragment() {
 			bool hex = p0.x >= 0.0 && nova_param(id, 6).w > 0.5;
 			vec3 hex_orh = vec3(1.0, 1.0, 0.5);
 			vec3 hex_nrm = nrm_m;
+			vec3 under_n = nrm_m;  // the ground's normal under the overlays
+			vec3 rip_tex = vec3(0.5);
+			if (rippled) {
+				nova_ripples(tri_pos, tri_dx, tri_dy, slab_up, nrm_m, vec3(p0.x, p0.y, p2.w), vec2(fine_tile, p0.z), p1.y,
+						p25.x * (1.0 - 0.85 * dune_slip), rip_tex, hex_orh, hex_nrm, under_n);
+			}
 			// A hex-tiled ground with a height image reads that image first (hw, hw_f: its reads' weights). The
 			// overlays' cover needs nothing else: where one of them hides the ground whole, the ground's own colour
 			// and normal are not read. Slabs fade the overlays out: nothing is hidden under them.
-			bool late = hex && p2.w >= 0.0;
+			bool late = (hex || rippled) && p2.w >= 0.0;
 			bool plain = p11.x <= 0.0 && !shore_slab;
 			mat3 hw = mat3(vec3(0.0), vec3(0.0), vec3(0.0));
 			mat3 hw_f = hw;
-			if (hex) {
+			if (hex && !rippled) {
 				nova_hex_tri_orh(pm, tri_dx, tri_dy, s, tw, p2.w, hex_orh, hw);
 				if (fine > 0.0) {
 					vec3 orh_f;
@@ -1704,14 +1869,17 @@ void fragment() {
 			bool again[2] = bool[](p0.x >= 0.0 && over_a[0].xyz == p0.xyz, p0.x >= 0.0 && over_a[1].xyz == p0.xyz);
 			vec2 cover = vec2(-1.0);
 			if (late) {
-				cover = nova_overlay_cover(id, pp, hex_orh.b, vec2(where_kept[0], where_kept[1]), vec2(wet, p27.w));
+				cover = nova_overlay_cover(id, pp, hex_orh.b, vec2(where_kept[0], where_kept[1]), vec2(wet, p27.w), dune_low);
 			}
+			cover *= 1.0 - dune_slip;
 			// An overlay at full cover that has its own normal (or no relief asked at all) leaves nothing of what
 			// lies under it.
 			bool hid0 = plain && !again[0] && cover.x >= 1.0 && (over_a[0].y >= 0.0 || p1.y <= 0.0);
 			bool hid1 = plain && !again[0] && !again[1] && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
 			bool shown = !(hid0 || hid1);
-			if (hex) {
+			if (rippled) {
+				tex = rip_tex;
+			} else if (hex) {
 				if (shown) {
 					nova_hex_tri_surface(pm, tri_dx, tri_dy, s, tw, vec2(p0.x, p0.y), p1.y, nrm_m, hw, tex, hex_nrm);
 					if (fine > 0.0) {
@@ -1758,8 +1926,8 @@ void fragment() {
 			vec3 orh = vec3(1.0, 1.0, dot(tex, vec3(0.333)));
 			float rough_i = p1.z;
 			if (p2.w >= 0.0) {
-				orh = hex ? hex_orh : nova_tri_orh(p2.w, pm, s, tw, tri_dx, tri_dy);
-				if (fine > 0.0 && !hex) {
+				orh = hex || rippled ? hex_orh : nova_tri_orh(p2.w, pm, s, tw, tri_dx, tri_dy);
+				if (fine > 0.0 && !hex && !rippled) {
 					orh = mix(orh, nova_tri_orh(p2.w, pm, sd, tw, tri_dx, tri_dy), fine);
 				}
 				cols[i] *= mix(1.0, orh.r, NOVA_AO);
@@ -1768,7 +1936,8 @@ void fragment() {
 				rough_i = clamp(p1.z + p12.y, 0.04, 1.0);
 			}
 			if (!late) {
-				cover = nova_overlay_cover(id, pp, orh.b, vec2(where_kept[0], where_kept[1]), vec2(wet, p27.w));
+				cover = nova_overlay_cover(id, pp, orh.b, vec2(where_kept[0], where_kept[1]), vec2(wet, p27.w), dune_low)
+						* (1.0 - dune_slip);
 				hid1 = plain && !again[0] && !again[1] && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
 			}
 			float over[2] = float[](cover.x, cover.y);
@@ -1777,6 +1946,13 @@ void fragment() {
 				over[0] = 0.0;
 			}
 			vec3 over_n[2];
+			// The third material made of the second's image at its tile: another tint of it, read once.
+			bool twin = over_a[0].x >= 0.0 && over_a[1].x == over_a[0].x && over_a[1].z == over_a[0].z;
+			vec3 kept_tex;
+			vec3 kept_orh;
+			// Over sand the other materials wear its ripples: their crests' light and their troughs' shade.
+			float rip_light = rippled ? dot(rip_tex, vec3(0.3333)) / max(dot(textureLod(nova_albedo, vec3(0.5, 0.5, p0.x), 16.0).rgb,
+					vec3(0.3333)), 0.02) * mix(1.0, hex_orh.r, NOVA_AO) : 1.0;
 			for (int k = 0; k < 2; k++) {
 				if (over[k] > 0.0) {
 					vec4 pa = over_a[k];
@@ -1784,11 +1960,16 @@ void fragment() {
 					float sb = snap_scale(1.0 / max(pa.z, 0.01));
 					vec3 tex_b;
 					vec3 orh_b = vec3(1.0, 1.0, 0.5);
+					bool kept = k == 1 && twin && over[0] > 0.0;
 					if (again[k]) {
 						tex_b = tex;
 						orh_b = orh;
+					} else if (kept) {
+						tex_b = kept_tex;
+						orh_b = kept_orh;
+						over_n[1] = over_n[0];
 					} else if (hex) {
-						nova_hex_tri(pm, tri_dx, tri_dy, sb, tw, vec3(pa.x, pa.y, pb.z), p1.y, nrm_m,
+						nova_hex_tri(pm, tri_dx, tri_dy, sb, tw, vec3(pa.x, pa.y, pb.z), p1.y, under_n,
 								tex_b, orh_b, over_n[k]);
 					} else {
 						tex_b = nova_tri_albedo(pa.x, pm, sb, tw, tri_dx, tri_dy);
@@ -1796,15 +1977,17 @@ void fragment() {
 							orh_b = nova_tri_orh(pb.z, pm, sb, tw, tri_dx, tri_dy);
 						}
 					}
-					if (!again[k]) {
+					if (!again[k] && !kept) {
 						tex_b = nova_contrast(tex_b, pa.x, contrast);
+						kept_tex = tex_b;
+						kept_orh = orh_b;
 					}
 					// Its tint and roughness offset (column 9 for the second, 10 for the third).
 					vec4 pt = nova_param(id, 9 + k);
-					if (k == 0 && p23.w > 0.0) {
-						pt.rgb = mix(pt.rgb, nova_param(id, 24).rgb, p23.w * night);
+					if (p23.w > 0.0) {
+						pt.rgb = mix(pt.rgb, nova_param(id, k == 0 ? 24 : 26).rgb, p23.w * night);
 					}
-					vec3 col_b = mix(vec3(1.0), tex_b * pb.y, p0.w) * pt.rgb;
+					vec3 col_b = mix(vec3(1.0), tex_b * pb.y, p0.w) * pt.rgb * rip_light;
 					if (pb.z >= 0.0) {
 						col_b *= mix(1.0, orh_b.r, NOVA_AO);
 						rough_i = mix(rough_i, clamp(orh_b.g * p1.z / NOVA_ROUGH_REF + pt.a, 0.04, 1.0), over[k]);
@@ -1820,6 +2003,7 @@ void fragment() {
 						+ nova_noise(pp * sm * 2.0, WRAP * sm * 2.0) * 0.35;
 				cols[i] *= 1.0 + (m - 0.5) * 2.0 * p2.x;
 			}
+			cols[i] *= mix(vec3(1.0), DUNE_SLIP_TINT, dune_slip);
 			// Its own colour: the rock's hue (biome_color, which multiplies everything below) divided out by
 			// that share, so the tints are the colour.
 			if (p7.w > 0.0) {
@@ -1874,8 +2058,8 @@ void fragment() {
 				cols[i] = mix(cols[i], vec3(0.82) / max(biome_color, vec3(0.02)), lines_k * beach_w.w * torn);
 			}
 			if (p0.y >= 0.0 && p1.y > 0.0) {
-				nrms[i] = hex ? hex_nrm : nova_tri_normal(p0.y, pm, s, tw, nrm_m, p1.y, tri_dx, tri_dy);
-				if (fine > 0.0 && !hex) {
+				nrms[i] = hex || rippled ? hex_nrm : nova_tri_normal(p0.y, pm, s, tw, nrm_m, p1.y, tri_dx, tri_dy);
+				if (fine > 0.0 && !hex && !rippled) {
 					nrms[i] = normalize(mix(nrms[i], nova_tri_normal(p0.y, pm, sd, tw, nrm_m, p1.y, tri_dx, tri_dy), fine));
 				}
 			}
@@ -1883,11 +2067,21 @@ void fragment() {
 				if (over[k] > 0.0 && !again[k] && over_a[k].y >= 0.0 && p1.y > 0.0) {
 					float sb = snap_scale(1.0 / max(over_a[k].z, 0.01));
 					nrms[i] = normalize(mix(nrms[i], hex ? over_n[k]
-							: nova_tri_normal(over_a[k].y, pm, sb, tw, nrm_m, p1.y, tri_dx, tri_dy), over[k]));
+							: nova_tri_normal(over_a[k].y, pm, sb, tw, under_n, p1.y, tri_dx, tri_dy), over[k]));
 				}
 			}
 			// Slabs are smooth rock: the ground's relief and micro-grain nearly left out (they hid the slabs' own marbling).
-			nrms[i] = normalize(mix(nrms[i], nrm_m, 0.95 * slab_on) + slab_bump * slab_on);
+			nrms[i] = normalize(mix(nrms[i], nrm_m, max(0.95 * slab_on, 0.8 * dune_slip)) + slab_bump * slab_on);
+			// Under the overcast the engine's ambient light is the same from everywhere: the slopes are modelled here, by a
+			// sky brighter on the star's side.
+			float modelled = p25.y * overcast_share;
+			if (modelled > 0.0) {
+				vec3 star_m = w2m * star_dir_world;
+				vec3 side = star_m - slab_up * dot(star_m, slab_up);
+				side *= min(1.0, OVERCAST_SIDE / max(length(side), 1e-3));
+				vec3 lean = normalize(slab_up + side * OVERCAST_LEAN);
+				cols[i] *= mix(1.0, clamp(dot(nrms[i], lean) / max(dot(slab_up, lean), 0.2), 0.25, 1.7), modelled);
+			}
 			rgh[i] = rough_i;
 			grain_s[i] = p12.z * (1.0 - 0.9 * slab_on);
 			grain_t[i] = p7.z;
@@ -1906,6 +2100,7 @@ void fragment() {
 			}
 			wts[i] = pow(max(wi * edge * (0.5 + h), 1e-4), p1.w);
 			wsum += wts[i];
+			night_glow += wts[i] * p25.z;
 		}
 		if (wsum > 0.0) {
 			vec3 c = vec3(0.0);
@@ -1929,6 +2124,7 @@ void fragment() {
 					gt = grain_t[i];
 				}
 			}
+			night_glow *= st_sum / wsum;
 			cor_spec /= max(cor_w, 1e-6);
 			cor_col /= max(cor_w, 1e-6);
 			cor_glow /= max(cor_w, 1e-6);
@@ -1969,6 +2165,7 @@ void fragment() {
 			cy_light /= cy_sum;
 			cy_deep /= cy_sum;
 			cy_cor /= cy_sum;
+			night_glow = mix(night_glow, cy_night / cy_sum, cy_w);
 			if (cy_w < 0.99) {
 				// Past the rim the ground takes over in tongues, not along the line; what is steep is rock as long as it climbs.
 				cy_w = max(smoothstep(0.30, 0.70, cy_w + (cor_n(tri_pos.xz + tri_pos.yy, 9.0).x - 0.5) * 0.7
@@ -2015,6 +2212,10 @@ void fragment() {
 		ALBEDO = mix(ALBEDO, clamp(cy_light, vec3(0.0), vec3(1.0)), cy_w * (1.0 - from_orbit));
 	} else {
 		cy_w = 0.0;
+	}
+	if (night_glow > 0.0) {
+		EMISSION += ALBEDO * night_glow * (1.0 - smoothstep(NOVA_GLOW_LOW, NOVA_GLOW_HIGH, dot(star_dir_world, planet_radial_world)))
+				* (1.0 - smoothstep(NOVA_GLOW_FAR.x, NOVA_GLOW_FAR.y, cam_dist));
 	}
 	if (cor_w > 0.0) {
 		// In a canal's shade: the sky's light only, a little bluer.
