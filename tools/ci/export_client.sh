@@ -1,30 +1,31 @@
 #!/bin/bash
 #
-# Exports the client with its shaders baked, in a container with a Vulkan device and a virtual display.
+# Exports the client with its shaders baked, in a container with a Vulkan device (the CPU's will do) and a
+# virtual display.
 #
 # The export compiles every shader the game's resources use (~650, SPIR-V: Vulkan on Linux and on Windows)
 # into the game, but only when the editor runs on a Vulkan device. A --headless editor has none and skips
 # it without a word: players then compiled them all on their first launch, 7 s frames on a desktop GPU and
 # "not responding" on weak PCs (2026-11-19).
 #
-# On dyingstar-runners the steps run in the `runner` container, which has no /dev/dri; its Docker daemon
-# (the privileged `dind` sidecar) has the host's Intel UHD 770, and both share /home/runner/_work. So the
-# export runs in a container started through that daemon (tools/ci/bake/Dockerfile: Mesa, Xvfb), with the
-# workspace and copies of the editor and its templates under $RUNNER_TEMP. There the editor ends up on
-# llvmpipe, Mesa's CPU Vulkan, not on the Intel GPU (whose driver cannot present to Xvfb): the baked SPIR-V
-# does not depend on the device, a CI build read 506 shaders from its bake on an NVIDIA GPU (2026-11-20).
-# llvmpipe crashed the editor right after its file scan on a Xeon E5-2670 (no AVX2; Mesa 25.2 and 26.2);
-# it works on the runners' i5-13500. The container must see the render node (the runners' layout): without
-# it (no Docker, no device) the export is headless as before, with a warning; with it, an export that
-# stored no baked shader fails the build.
+# On dyingstar-runners the steps run in the `runner` container, which has neither Mesa nor a display; its Docker
+# daemon (the privileged `dind` sidecar) shares /home/runner/_work with it. So the export runs in a container
+# started through that daemon (tools/ci/bake/Dockerfile: Mesa, Xvfb), with the workspace and copies of the
+# editor and its templates under $RUNNER_TEMP. There the editor runs on llvmpipe, Mesa's CPU Vulkan, whether the host has a GPU or not (an Intel GPU's driver cannot present to Xvfb): the
+# baked SPIR-V does not depend on the device, a CI build read 506 shaders from its bake on an NVIDIA GPU
+# (2026-11-20). So a host without a GPU will do, if its CPU has AVX2: llvmpipe crashed the editor right after
+# its file scan on a Xeon E5-2670, which has not (Mesa 25.2 and 26.2).
+# Without Docker or a usable Vulkan device nothing can be baked: in CI the build fails, elsewhere the export is
+# headless, with a warning. An export that stored no baked shader fails too.
 #
 # Usage: tools/ci/export_client.sh <preset> <output file>
 #   GODOT_VERSION, GITHUB_WORKSPACE, RUNNER_TEMP, RUNNER_WORKSPACE   from the workflow (the folder above
 #                  RUNNER_WORKSPACE, /home/runner/_work, is what the Docker daemon shares with us)
 #   GODOT_DIR      the editor's folder (default: ~/godot/Godot_v<version>-stable_mono_linux_x86_64)
 #   DOTNET_ROOT    the .NET SDK, under $RUNNER_TEMP (actions/setup-dotnet with DOTNET_INSTALL_DIR)
-#   EXPORT_GPU_ARGS  the docker run arguments that give the container the GPU (default: the render node,
-#                  for Mesa; "--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all" on a machine with NVIDIA's runtime)
+#   EXPORT_GPU_ARGS  the docker run arguments that give the container the GPU (default: the render node, for
+#                  Mesa, or nothing on a host that has none; "--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all" on a
+#                  machine with NVIDIA's runtime)
 #   EXPORT_MODE    release (default) or debug: the diagnostic build, exported on Godot's debug template, the
 #                  one where Vulkan breadcrumbs (--accurate-breadcrumbs), GPU memory reports and GDScript
 #                  backtraces are compiled in
@@ -34,7 +35,7 @@
 #
 # The import runs first, headless, in the same container: the editor on llvmpipe under Xvfb imported the
 # project 3x slower (3 min 30 against 65 s for the server's headless import, 2026-12-01). The export that
-# follows finds everything imported and keeps the GPU for the shader bake only.
+# follows finds everything imported and only has the shaders to bake.
 
 set -uo pipefail
 
@@ -58,6 +59,11 @@ case "${EXPORT_MODE:-release}" in
 esac
 
 export_headless() {
+    # A warning in a CI log goes unseen, and players would get a client that compiles its shaders on first launch.
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        echo "::error::$1: the shaders cannot be baked"
+        exit 1
+    fi
     echo "::warning::$1: exporting headless, the shaders are NOT baked"
     "$godot_dir/$godot_bin" --headless --path "$GITHUB_WORKSPACE" --verbose \
         "$export_flag" "$preset" "$output" 2>&1 | tee "$log"
@@ -75,12 +81,22 @@ else
     # A failed save must not leave a truncated archive for the cache to keep.
     if [ -n "$bake_tar" ]; then docker save -o "$bake_tar" "$image" || rm -f "$bake_tar"; fi
 fi
-gpu=$(docker run --rm "${gpu_args[@]}" "$image" vulkaninfo --summary 2> /dev/null \
-    | grep -E "deviceName|deviceType" | tr -s ' ')
-echo "Vulkan devices seen with ${gpu_args[*]}:"
-echo "$gpu"
-grep -qE "PHYSICAL_DEVICE_TYPE_(INTEGRATED|DISCRETE)_GPU" <<< "$gpu" \
-    || export_headless "No Vulkan GPU in the container (${gpu_args[*]})"
+# The Vulkan devices a container started with these arguments sees: "deviceType = ..." and "deviceName = ...".
+vulkan_devices() {
+    docker run --rm "$@" "$image" vulkaninfo --summary 2> /dev/null | grep -E "deviceName|deviceType" | tr -s ' '
+}
+devices=$(vulkan_devices "${gpu_args[@]}")
+if [ -z "$devices" ] && [ -z "${EXPORT_GPU_ARGS:-}" ]; then
+    echo "No $device on this host: baking on the CPU"
+    gpu_args=()
+    devices=$(vulkan_devices)
+fi
+echo "Vulkan devices seen with '${gpu_args[*]}':"
+echo "$devices"
+if ! grep -qE "PHYSICAL_DEVICE_TYPE_(INTEGRATED|DISCRETE)_GPU" <<< "$devices"; then
+    grep -q "PHYSICAL_DEVICE_TYPE_CPU" <<< "$devices" || export_headless "No Vulkan device in the container"
+    grep -qw avx2 /proc/cpuinfo || export_headless "No GPU, and llvmpipe crashes the editor on a CPU without AVX2"
+fi
 
 # What the container sees of the runner: only $shared (the workspace and $RUNNER_TEMP).
 rm -rf "$stage"
@@ -111,10 +127,10 @@ rm -rf "$stage"
 baked=$(grep -cE "Storing File: res://\.godot/shader_cache/.*\.vulkan\.cache" "$log")
 echo "Baked shader files in the export: $baked"
 if [ "$status" -ne 0 ]; then
-    echo "::error::The export on the GPU failed (exit code $status)"
+    echo "::error::The export failed (exit code $status)"
     exit "$status"
 fi
 if [ "$baked" -lt "$min_baked" ]; then
-    echo "::error::The export ran on the GPU but stored $baked baked shader files (~200 expected)"
+    echo "::error::The export stored $baked baked shader files (~200 expected)"
     exit 1
 fi
