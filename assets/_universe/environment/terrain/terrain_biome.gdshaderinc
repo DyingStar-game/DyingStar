@@ -1315,6 +1315,7 @@ bool in_depth_pass(mat4 inv_view, mat4 projection) {
 
 #ifdef NOVA
 #include "res://scenes/planet/rivers/river_banks.gdshaderinc"
+#include "res://scenes/planet/nova/grass/grass_floor.gdshaderinc"
 #endif
 void fragment() {
 	float crack_drop = crack_drop_alt.x;
@@ -2243,6 +2244,12 @@ void fragment() {
 	SPECULAR  = mix(0.5 + 0.5 * glint_on, cor_spec, cor_w);
 	ROUGHNESS = mix(ROUGHNESS, cy_rough, cy_w);
 	SPECULAR  = mix(SPECULAR, mix(0.45, 0.6, cy_cor), cy_w);
+#ifdef NOVA
+	// Under the grass and beyond it (GrassKeeper).
+	lay_grass_floor(ALBEDO, ROUGHNESS, SPECULAR, nova_w, nova_palette, cam_dist, slope, nova_alt - nova_sea_level_m, tri_pos,
+			dot(planet_up, star_dir_world), pow(clamp(dot(normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), star_dir_world), 0.0, 1.0), 4.0),
+			max(dot(normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), -planet_up), 0.0));
+#endif
 #ifdef NOVA
 	// The banks and the beds of the rivers (RiverWater).
 	float river_under = lay_river_banks(ALBEDO, ROUGHNESS, SPECULAR, shaded_normal, body_pos, tri_pos, nova_alt, cam_dist, planet_up, w2m, m2w,

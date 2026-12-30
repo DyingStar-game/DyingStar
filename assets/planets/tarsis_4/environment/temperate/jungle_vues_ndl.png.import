@@ -1,0 +1,30 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://tcwmkblici5k"
+path.s3tc="res://.godot/imported/jungle_vues_ndl.png-5bf2fedcbc6db759b7121b23f3cbb8c5.s3tc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://assets/planets/tarsis_4/environment/temperate/jungle_vues_ndl.png"
+dest_files=["res://.godot/imported/jungle_vues_ndl.png-5bf2fedcbc6db759b7121b23f3cbb8c5.s3tc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/high_quality_mode=0
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=4
+slices/vertical=4

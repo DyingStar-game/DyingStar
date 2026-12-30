@@ -2791,6 +2791,11 @@ func _join_worker_tasks() -> void:
 	for id in _forest_tasks:
 		join_task(id)
 	_forest_tasks.clear()
+	_meadow_waiting.clear()
+	if _meadow_job != null:
+		_meadow_job[3][0] = true
+		join_task(_meadow_job[0])
+		_meadow_job = null
 	if _prefetch_task >= 0:
 		join_task(_prefetch_task)
 		_prefetch_task = -1
@@ -2890,6 +2895,7 @@ func _physics_process(_delta: float) -> void:
 	var _tk := _perf_begin()
 	_poll_pending_recipes()
 	_collect_modifier_warm_tasks()
+	_pump_meadow()
 	planet_data.poll_line_merge()
 	var _tkc := _perf_begin()
 	_poll_cache_loads()
@@ -6935,6 +6941,8 @@ func _prefetch_register_one(info: Dictionary, pipeline: Dictionary) -> void:
 var _nova_descs: Array = []
 ## SERVER: the colliders of the scattered rocks (by path: no class_name to register).
 const PLANTS_KEPT := preload("res://scenes/planet/nova/foliage/foliage_stand_ins.gd")
+## The grass round the camera, on the kinds of zone that wear some.
+const GRASS_KEEPER := preload("res://scenes/planet/nova/grass/grass_keeper.gd")
 const NOVA_ROCKS := preload("res://scenes/planet/nova/nova_rock_collision.gd")
 ## SERVER: the trunks among them that the great cyclone throws down.
 const NOVA_BLOWN := preload("res://scenes/planet/nova/nova_blown.gd")
@@ -6942,6 +6950,7 @@ const NOVA_BLOWN := preload("res://scenes/planet/nova/nova_blown.gd")
 var _nova_rock_descs: Array = []
 ## SERVER: chunk key → the stop flag of its rocks' task still running (see _nova_lay_rocks).
 var _nova_rock_jobs := {}
+var _grass := GRASS_KEEPER.new()
 ## Bumped on every scatter rebuild: a worker result of an older generation is dropped.
 var _nova_scatter_gen := 0
 ## The blocks of rocks coming up out of the ground (NovaScatter.grown_at): node id → since when (ms).
@@ -7334,6 +7343,7 @@ func _nova_follow_camera() -> void:
 	RenderingServer.global_shader_parameter_set("nova_to_planet", to_planet)
 	NovaScatter.turn_massif_rocks(to_planet)
 	_nova_grow()
+	_grass.follow(self, planet_data, _active_chunks, _last_local_cam)
 	_nova_stop_unwanted()
 	_plants_kept.look(_nova_layer_laid)
 	if not Engine.is_editor_hint() and ClientPerf.enabled:
@@ -8019,25 +8029,9 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh, blocks: RefCounte
 	if decor and lod <= MeadowSteppeMeadowTerrain.GRASS_MAX_LOD:
 		var _pz_grass := _get_chunk_populate_zones(info)
 		var _has_meadow := _zones_have_biome(_pz_grass, MeadowSteppeMeadowTerrain.BIOME_TYPE)
+		_has_meadow = _has_meadow and not _grass.replaces_meadow(planet_data)
 		if _has_meadow:
-			var grass_mm := MeadowSteppeMeadowSpawner.scatter_grass_hp(
-				planet_data, null, info.nside, info.ipix,
-				chunk_center, lod, _pz_grass)
-			if grass_mm:
-				var grass_mmi := MultiMeshInstance3D.new()
-				grass_mmi.multimesh = grass_mm
-				grass_mmi.name = key + "_grass"
-				grass_mmi.position = chunk_center
-				if lod == 0:
-					grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-				else:
-					grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				var corners_grass: Array = HEALPix.get_pixel_corners(info.nside, info.ipix)
-				var chunk_diag: float = (corners_grass[0] * planet_data.radius).distance_to(corners_grass[2] * planet_data.radius)
-				DrawRange.track(grass_mmi, "foliage_distance", 0.0, chunk_diag * 2.0)
-				grass_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-				_chunks_node.add_child(grass_mmi)
-				info["meadow"] = grass_mmi
+			_scatter_meadow(info, mi, _pz_grass)
 
 	# ---------- Forest tree scatter ----------
 	if decor and lod <= ForestTemperateForestSpawner.get_max_lod():
@@ -9324,19 +9318,79 @@ func _scatter_forest(info: Dictionary, mi: MeshInstance3D, zones: Array, feature
 
 ## Stands [param trees] by the chunk of [param info], unless the mesh they were made for ([param chunk_id]) has gone meanwhile.
 func _show_forest(info: Dictionary, chunk_id: int, trees: MultiMesh) -> void:
+	if trees != null and _is_mesh_of(info, chunk_id):
+		info["forest"] = _stand_plants(info, trees, "_forest_trees", 3.0, true)
+
+
+## Whether the mesh node [param chunk_id] is still the one of the chunk [param info].
+func _is_mesh_of(info: Dictionary, chunk_id: int) -> bool:
 	var mi := instance_from_id(chunk_id) as MeshInstance3D
-	if trees == null or mi == null or mi.is_queued_for_deletion() or info.get("mesh_instance") != mi:
-		return
+	return mi != null and not mi.is_queued_for_deletion() and info.get("mesh_instance") == mi
+
+
+## A node drawing [param plants] on the chunk of [param info], seen from [param reach] times its diagonal.
+func _stand_plants(info: Dictionary, plants: MultiMesh, suffix: String, reach: float, shadows: bool) -> MultiMeshInstance3D:
 	var node := MultiMeshInstance3D.new()
-	node.multimesh = trees
-	node.name = str(info.key) + "_forest_trees"
-	node.position = mi.position
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	node.multimesh = plants
+	node.name = str(info.key) + suffix
+	node.position = (info.mesh_instance as MeshInstance3D).position
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var corners: Array = HEALPix.get_pixel_corners(int(info.nside), int(info.ipix))
-	DrawRange.track(node, "foliage_distance", 0.0, (corners[0] * planet_data.radius).distance_to(corners[2] * planet_data.radius) * 3.0)
+	DrawRange.track(node, "foliage_distance", 0.0, (corners[0] * planet_data.radius).distance_to(corners[2] * planet_data.radius) * reach)
 	node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	_chunks_node.add_child(node)
-	info["forest"] = node
+	return node
+
+
+## The meadows waiting for their stalks, [info, mesh node's id, zones]; the one on a worker, null without any: [task, info,
+## mesh node's id, stop flag].
+var _meadow_waiting: Array[Array] = []
+var _meadow_job: Variant = null
+
+
+## The stalks of the meadow on the chunk of [param info], made on a worker: a chunk has up to 500 000 of them, and on the
+## main thread each such chunk stopped the picture 4 to 9 s (Tarsis 4 without Nova, 2026-12-28). One chunk at a time, the
+## nearest first, so that the ground keeps the other workers; a chunk that leaves stops its own.
+func _scatter_meadow(info: Dictionary, mi: MeshInstance3D, zones: Array) -> void:
+	_meadow_waiting.append([info, mi.get_instance_id(), zones])
+
+
+func _pump_meadow() -> void:
+	if _meadow_job != null:
+		if not _is_mesh_of(_meadow_job[1], _meadow_job[2]):
+			_meadow_job[3][0] = true
+		if not WorkerThreadPool.is_task_completed(_meadow_job[0]):
+			return
+		join_task(_meadow_job[0])
+		_meadow_job = null
+	if _meadow_waiting.is_empty():
+		return
+	_meadow_waiting = _meadow_waiting.filter(func(w: Array) -> bool: return _is_mesh_of(w[0], w[1]))
+	var next: Array = []
+	var nearest := INF
+	for waiting: Array in _meadow_waiting:
+		var away := _last_local_cam.distance_squared_to(waiting[0].center)
+		if away < nearest:
+			nearest = away
+			next = waiting
+	if next.is_empty():
+		return
+	_meadow_waiting.erase(next)
+	var info: Dictionary = next[0]
+	var data := planet_data
+	var stop := [false]
+	MeadowSteppeMeadowSpawner.get_grass_mesh(int(info.lod))  # made once a tier, here: the workers then only read it
+	var work := func() -> void:
+		var grass := MeadowSteppeMeadowSpawner.scatter_grass_hp(data, null, int(info.nside), int(info.ipix), info.center,
+				int(info.lod), next[2], stop)
+		if grass != null:
+			PerfTasks.deferred("flora:meadow_shown", _show_meadow.bind(info, next[1], grass))
+	_meadow_job = [PerfTasks.add_task("flora:meadow", work), info, next[1], stop]
+
+
+func _show_meadow(info: Dictionary, chunk_id: int, grass: MultiMesh) -> void:
+	if _is_mesh_of(info, chunk_id):
+		info["meadow"] = _stand_plants(info, grass, "_grass", 2.0, int(info.lod) == 0)
 
 
 func _remove_chunk(key: String) -> void:

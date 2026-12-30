@@ -1,0 +1,21 @@
+{
+ "nom": "chene_3",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 18.67,
+ "rayon_h": 12.18,
+ "triangles": [
+  49468,
+  14078,
+  3486,
+  1210
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 12.304,
+  "rayon_h": 12.304,
+  "centre": 9.242
+ }
+}

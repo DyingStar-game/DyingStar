@@ -1,0 +1,21 @@
+{
+ "nom": "mort_1",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 25.95,
+ "rayon_h": 11.58,
+ "triangles": [
+  26572,
+  10008,
+  3070,
+  1658
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 13.458,
+  "rayon_h": 11.815,
+  "centre": 12.912
+ }
+}

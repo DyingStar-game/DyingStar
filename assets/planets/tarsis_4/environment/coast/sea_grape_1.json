@@ -1,0 +1,23 @@
+{
+ "nom": "sea_grape_1",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 2.23,
+ "rayon_h": 2.15,
+ "triangles": [
+  49728,
+  11676,
+  2410,
+  844
+ ],
+ "pres": true,
+ "niveaux": [
+  11,
+  26,
+  60,
+  3000
+ ],
+ "fondu": 0.08,
+ "epars": true,
+ "ombre": 120
+}

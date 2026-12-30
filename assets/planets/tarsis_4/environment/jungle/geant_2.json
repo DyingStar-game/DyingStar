@@ -1,0 +1,21 @@
+{
+ "nom": "geant_2",
+ "etage": "emergent",
+ "tronc": true,
+ "hauteur": 64.36,
+ "rayon_h": 25.81,
+ "triangles": [
+  141440,
+  16680,
+  4088,
+  1638
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 37.356,
+  "rayon_h": 26.322,
+  "centre": 31.831
+ }
+}

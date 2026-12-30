@@ -1,0 +1,21 @@
+{
+ "nom": "dome_3",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 28.49,
+ "rayon_h": 11.99,
+ "triangles": [
+  53296,
+  10432,
+  2300,
+  1022
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 15.126,
+  "rayon_h": 12.229,
+  "centre": 14.207
+ }
+}

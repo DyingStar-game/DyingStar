@@ -1,0 +1,23 @@
+{
+ "nom": "beach_rocks_3",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 1.62,
+ "rayon_h": 3.83,
+ "triangles": [
+  15999,
+  4000,
+  1000,
+  260
+ ],
+ "pres": true,
+ "niveaux": [
+  14,
+  34,
+  80,
+  900
+ ],
+ "fondu": 0.08,
+ "epars": true,
+ "ombre": 90
+}

@@ -58,7 +58,7 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -311,7 +311,10 @@ def uncredited(added: set[Path], files: list[Path], root: Path) -> list[str]:
 def render(credits: list[Credit]) -> str:
     """The JSON text, stable for a given set of credits: no date, fixed order, LF."""
     out: dict[str, list[dict]] = {category: [] for category in CATEGORIES}
-    for credit in sorted(set(credits), key=lambda c: (c.asset.lower(), c.asset, c.author.lower(), c.source)):
+    # Down to the last field: two credits left equal (assets of the same name in two folders, two sources by one
+    # author) would come in the set's order, which changes from one run to the next.
+    for credit in sorted(set(credits), key=lambda c: (c.asset.lower(), c.asset, c.author.lower(), c.source, c.path,
+            astuple(c))):
         out[credit.category].append(credit.as_json())
     return json.dumps(out, indent="\t", ensure_ascii=False) + "\n"
 

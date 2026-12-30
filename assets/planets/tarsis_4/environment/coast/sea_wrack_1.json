@@ -1,0 +1,15 @@
+{
+ "nom": "sea_wrack_1",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 0.21,
+ "rayon_h": 4.03,
+ "triangles": [
+  5312,
+  790,
+  160,
+  44
+ ],
+ "pres": true,
+ "epars": true
+}
