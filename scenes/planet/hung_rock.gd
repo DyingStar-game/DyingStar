@@ -9,6 +9,7 @@ const STAR := &"star_dir_world"
 const CHECK_S := 0.2
 
 const ChunkWork := preload("res://scenes/planet/chunk_work.gd")
+const STAND_IN_GROUND := preload("res://scenes/planet/stand_in_ground.gd")
 
 var _chunk: MeshInstance3D
 var _star: Variant
@@ -24,7 +25,7 @@ static func eased(step: float) -> float:
 func _hung(mesh: ArrayMesh, morph: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = _chunk.get_active_material(0)
+	mi.material_override = STAND_IN_GROUND.ground_of(_chunk)
 	mi.layers = _chunk.layers
 	for p: StringName in PARAMETERS:
 		mi.set_instance_shader_parameter(p, _chunk.get_instance_shader_parameter(p))
