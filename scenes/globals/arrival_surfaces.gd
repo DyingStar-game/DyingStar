@@ -26,6 +26,7 @@ const SKIRT_CRACKS := Mesh.ARRAY_FORMAT_CUSTOM0 | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT 
 const ROCKS := Mesh.ARRAY_FORMAT_CUSTOM1 | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 
 const NOVA_GROUND := preload("res://assets/_universe/environment/terrain/terrain_biome_nova.gdshader")
+const STAND_IN_GROUND := preload("res://scenes/planet/stand_in_ground.gd")
 const GROUND_FRINGE := preload("res://assets/_universe/_shared/shaders/terrain_blend.gdshader")
 ## [shader, [vertex formats]].
 const BY_FORMAT: Array = [
@@ -70,6 +71,8 @@ static func warm_surfaces() -> Array:
 		var material := _material(entry[0])
 		for format: int in entry[1]:
 			out.append([mesh_of(format), [material]])
+			if entry[0] == NOVA_GROUND:
+				out.append([mesh_of(format), [_material(STAND_IN_GROUND.shader_of(NOVA_GROUND))]])
 	for entry: Array in BY_PRIMITIVE:
 		out.append([ClassDB.instantiate(entry[1]) as Mesh, [_material(entry[0])]])
 	for entry: Array in IN_CODE:
