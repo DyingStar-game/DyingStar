@@ -51,31 +51,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up .NET 10.0
-        uses: actions/setup-dotnet@v4
-        env:
-          # The ARC runner runs as an unprivileged user and cannot write to /usr/share/dotnet.
-          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+      # Godot and .NET: from the runner's local cache when it has one
+      - name: Set up the engine
+        uses: ./.github/actions/setup-engine
         with:
-          dotnet-version: '10.0.x'
-
-      # Same key and path as build-client.yaml: one cached engine for both.
-      - name: Cache Godot binary
-        id: cache-godot
-        uses: actions/cache@v4
-        with:
-          path: ~/godot
-          key: godot-${{ env.GODOT_RELEASE }}-mono-linux
-
-      - name: Install Godot
-        if: steps.cache-godot.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/godot
-          wget -q -O "$RUNNER_TEMP/godot.zip" \
-            "https://github.com/DyingStar-game/godotandaddons/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip"
-          unzip -q "$RUNNER_TEMP/godot.zip" -d ~/godot
-          rm "$RUNNER_TEMP/godot.zip"
-          chmod +x "$GODOT"
+          templates: false
 
       # Every LiveKit dependency present, or a clear error here rather than 2 skipped test scripts.
       - name: LiveKit extension loads

@@ -1,0 +1,71 @@
+# Godot (~/godot), its export templates and .NET 10, for the workflows that run on dyingstar-runners: from the
+# runner's local cache (tools/ci/local_cache.sh), else from GitHub's cache, else downloaded.
+# Reads GODOT_VERSION and GODOT_RELEASE from the workflow's env.
+name: Set up the engine
+description: Godot, its export templates and .NET, from the runner's local cache when it has one
+inputs:
+  templates:
+    description: "Also the export templates (from the local cache they always come)"
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Engine from the local cache
+      id: engine
+      shell: bash
+      run: tools/ci/local_cache.sh engine-restore
+
+    - name: .NET from the local cache
+      shell: bash
+      run: tools/ci/local_cache.sh dotnet-restore "$RUNNER_TEMP/dotnet"
+
+    # Finds the SDK copied above and only sets the environment; installs it otherwise, or when a newer one is out.
+    - name: Set up .NET 10.0
+      uses: actions/setup-dotnet@v4
+      env:
+        # The runner's user cannot write to the default /usr/share/dotnet
+        DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Cache Godot binary
+      if: steps.engine.outputs.hit != 'true'
+      id: cache-godot
+      uses: actions/cache@v4
+      with:
+        path: ~/godot
+        key: godot-${{ env.GODOT_RELEASE }}-mono-linux
+
+    - name: Install Godot
+      if: steps.engine.outputs.hit != 'true' && steps.cache-godot.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
+        mkdir -p ~/godot
+        wget -q -O "$RUNNER_TEMP/godot.zip" \
+          "https://github.com/DyingStar-game/godotandaddons/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip"
+        unzip -q "$RUNNER_TEMP/godot.zip" -d ~/godot
+        rm "$RUNNER_TEMP/godot.zip"
+        chmod +x ~/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64
+
+    - name: Cache export templates
+      if: inputs.templates == 'true' && steps.engine.outputs.hit != 'true'
+      id: cache-templates
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/share/godot/export_templates
+        key: godot-templates-${{ env.GODOT_RELEASE }}-mono-double
+
+    - name: Install export templates
+      if: inputs.templates == 'true' && steps.engine.outputs.hit != 'true' && steps.cache-templates.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
+        wget -q -O "$RUNNER_TEMP/templates.tpz" \
+          "https://github.com/DyingStar-game/godotandaddons/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
+        unzip -q "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP/godot-templates"
+        rm "$RUNNER_TEMP/templates.tpz"
+        TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable.mono.double"
+        mkdir -p "$TEMPLATES_DIR"
+        mv "$RUNNER_TEMP"/godot-templates/templates/* "$TEMPLATES_DIR/"
+        rm -rf "$RUNNER_TEMP/godot-templates"
