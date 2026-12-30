@@ -376,3 +376,12 @@ func test_a_wall_goes_on_past_the_border_of_its_chunk() -> void:
 	assert_almost_eq(furthest, -PlanetChunk.WALL_END_M, 0.01)
 	assert_eq(PlanetChunk.canal_wall_ends(PackedInt32Array([5, 6, 9]), PackedVector3Array([n, n, n]), carved, verts, centre, 3).size(), 0,
 			"none away from the border")
+
+
+## A canal that reaches another zone's ground ends on a wall of its own rock, not of the neighbour's sand.
+func test_the_wall_a_canal_ends_on_is_of_the_canals_rock() -> void:
+	var carved := PackedByteArray([0, 0, 1, 1])
+	var edge := PackedFloat32Array([INF, 0.0, -40.0, -0.05])
+	assert_eq(PlanetChunk.end_wall_rock(PackedInt32Array([0, 1, 2]), carved, edge), 2, "one rim corner is the neighbour's ground")
+	assert_eq(PlanetChunk.end_wall_rock(PackedInt32Array([1, 2, 3]), carved, edge), -1, "a canal's own wall")
+	assert_eq(PlanetChunk.end_wall_rock(PackedInt32Array([0, 1, 1]), carved, edge), -1, "ground beside the rim")

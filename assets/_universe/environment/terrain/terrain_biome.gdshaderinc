@@ -103,14 +103,6 @@ const float NOVA_POM_NEAR = 12.0;
 const float NOVA_POM_FAR = 30.0;
 const int NOVA_POM_STEPS = 12;
 const float NOVA_POM_MAX_SLIDE = 3.0;
-// In a transition, each ground's weight is shifted by a noise of its own, in patches of this size (metres):
-// two grounds meet in tongues and islands instead of along the zone's outline. Its two octaves, the least
-// and most it multiplies a weight by, and where it fades out seen from afar (finer than a pixel there).
-const float NOVA_EDGE_PATCH_M = 40.0;
-const float NOVA_EDGE_LOW = 0.2;
-const float NOVA_EDGE_HIGH = 1.8;
-const float NOVA_EDGE_NEAR = 800.0;
-const float NOVA_EDGE_FAR = 2500.0;
 // A triplanar projection weighing less than this is not read (nova_tri_read).
 const float NOVA_PLANE_MIN = 0.01;
 // Nova's code is compiled in terrain_biome_nova.gdshader only (#define NOVA): a body without Nova draws
@@ -648,6 +640,8 @@ vec3 shore_wall_rock(vec3 p, vec3 dx, vec3 dy, vec3 n, vec3 mod, vec4 tint, floa
 	return hue * clamp(lum, 0.4, 1.8);
 }
 
+// Where two grounds meet: frontier_weights().
+#include "res://assets/_universe/environment/terrain/ground_frontiers.gdshaderinc"
 // The corundum plateaus' rock (Nova "ground/corundum*"): corundum_rock().
 #include "res://assets/_universe/environment/terrain/corundum_rock.gdshaderinc"
 #ifdef NOVA
@@ -1469,8 +1463,8 @@ void fragment() {
 		float grain_t[4];
 		float glint_s[4];
 		float glint_d[4];
-		float w_in[4] = float[](nova_w.x, nova_w.y, nova_w.z, nova_w.w);
 		float id_in[4] = float[](nova_palette.x, nova_palette.y, nova_palette.z, nova_palette.w);
+		float w_in[4] = frontier_weights(float[](nova_w.x, nova_w.y, nova_w.z, nova_w.w), id_in, tri_pos, cam_dist);
 		// The slabs' plane is picked by the ground's smooth up (the planet-local position, model frame).
 		vec3 slab_up = normalize(body_pos);
 		float slab_pix_m = max(max(length(tri_dx), length(tri_dy)), 0.002);
@@ -1689,15 +1683,7 @@ void fragment() {
 				grain_t[i] = p7.z;
 				glint_s[i] = p8.a;
 				glint_d[i] = p12.x;
-				float edge_s = 1.0;
-				if (wi < 0.996 && cam_dist < NOVA_EDGE_FAR) {
-					float se = snap_scale(1.0 / NOVA_EDGE_PATCH_M);
-					vec3 oe = vec3(41.0, 13.0, 29.0) * float(id);
-					float ne = nova_noise(tri_pos * se + oe, WRAP * se) * 0.65
-							+ nova_noise(tri_pos * se * 3.0 + oe, WRAP * se * 3.0) * 0.35;
-					edge_s = mix(mix(NOVA_EDGE_LOW, NOVA_EDGE_HIGH, ne), 1.0, smoothstep(NOVA_EDGE_NEAR, NOVA_EDGE_FAR, cam_dist));
-				}
-				wts[i] = pow(max(wi * edge_s, 1e-4), p1.w);
+				wts[i] = pow(max(wi, 1e-4), p1.w);
 				wsum += wts[i];
 				continue;
 			}
@@ -1975,16 +1961,7 @@ void fragment() {
 			glint_s[i] = p8.a;
 			glint_d[i] = p12.x;
 			float h = orh.b;
-			float edge = 1.0;
-			if (wi < 0.996 && cam_dist < NOVA_EDGE_FAR) {
-				float se = snap_scale(1.0 / NOVA_EDGE_PATCH_M);
-				vec3 oe = vec3(41.0, 13.0, 29.0) * float(id);
-				float ne = nova_noise(tri_pos * se + oe, WRAP * se) * 0.65
-						+ nova_noise(tri_pos * se * 3.0 + oe, WRAP * se * 3.0) * 0.35;
-				edge = mix(mix(NOVA_EDGE_LOW, NOVA_EDGE_HIGH, ne), 1.0,
-						smoothstep(NOVA_EDGE_NEAR, NOVA_EDGE_FAR, cam_dist));
-			}
-			wts[i] = pow(max(wi * edge * (0.5 + h), 1e-4), p1.w);
+			wts[i] = pow(max(wi * (0.5 + h), 1e-4), p1.w);
 			wsum += wts[i];
 			night_glow += wts[i] * p25.z;
 		}

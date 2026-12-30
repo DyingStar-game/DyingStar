@@ -5,9 +5,9 @@ using Godot;
 /// <summary>
 /// The share of each Nova variant around a chunk's grid vertices, in C#: the twin of PlanetChunk._nova_shares over the
 /// whole grid (nova_variant_at, _outline_holds, HEALPix.vec2pix_nest), the same operations in the same order, so the
-/// same numbers bit for bit. The rings' sines and cosines come from GDScript: no sine is taken here.
+/// same numbers bit for bit. The rays' sines and cosines come from GDScript: no sine is taken here.
 ///
-/// Why: 24 samples a vertex, 5-9 s of the 12-18 s a far shell of tarsis_3 took to build (2026-12-17).
+/// Why: dozens of samples a vertex, 5-9 s of the 12-18 s a far shell of tarsis_3 took to build (2026-12-17).
 /// The tiles' zones are GDScript's: Run stops at the first sample in a tile it was not given, the caller adds it
 /// (AddTile) and calls again. One instance per chunk, used by one thread.
 /// </summary>
@@ -47,8 +47,8 @@ public partial class NovaSharesNative : RefCounted
     private double[] _reachOfId;
     private double _radius;
     private long _level;
-    private double[] _ringDist, _cos, _sin;
-    private int[] _ringEnd;
+    private double[] _cos, _sin;
+    private int _halvings;
     private double _sliverFrom, _sliverTo;
     private int _cursor;
 
@@ -57,24 +57,20 @@ public partial class NovaSharesNative : RefCounted
     private readonly List<int> _outIds = new();
     private readonly List<double> _outShares = new();
 
-    /// <summary>
-    /// PlanetChunk.NOVA_RINGS: each ring's distance (share of the reach) and where its samples end in cos / sin;
-    /// NOVA_SLIVER_SHARES; CLIP_EDGE_TOL_DEG.
-    /// </summary>
-    public void SetRings(double[] dist, int[] end, double[] cos, double[] sin, double sliverFrom, double sliverTo, double clipTol)
+    /// <summary>PlanetChunk.NOVA_RAYS (cosines, sines), NOVA_RAY_HALVINGS, NOVA_SLIVER_SHARES, CLIP_EDGE_TOL_DEG.</summary>
+    public void SetRays(double[] cos, double[] sin, int halvings, double sliverFrom, double sliverTo, double clipTol)
     {
-        _ringDist = dist;
-        _ringEnd = end;
         _cos = cos;
         _sin = sin;
+        _halvings = halvings;
         _sliverFrom = sliverFrom;
         _sliverTo = sliverTo;
         _clipTol = clipTol;
     }
 
     /// <summary>
-    /// The grid's directions, (res + 1)² row by row, each one's variant id, and each id's reach (m). margin ≥ 0: only
-    /// the vertices within that many rows of the chunk's edge; -1: all.
+    /// The grid's directions, (res + 1)² row by row, each one's variant id (empty: read here), and each id's reach (m).
+    /// margin ≥ 0: only the vertices within that many rows of the chunk's edge; -1: all.
     /// </summary>
     public void Begin(Vector3[] dirs, int[] vid, int res, int margin, double[] reachOfId, double radius, long level)
     {
@@ -136,8 +132,8 @@ public partial class NovaSharesNative : RefCounted
     public long Run()
     {
         int n = _res + 1;
-        Span<int> ids = stackalloc int[_cos.Length + 1];
-        Span<double> shares = stackalloc double[_cos.Length + 1];
+        Span<int> ids = stackalloc int[2 * _cos.Length + 1];
+        Span<double> shares = stackalloc double[2 * _cos.Length + 1];
         for (; _cursor < _dirs.Length; _cursor++)
         {
             int xi = _cursor % n, yi = _cursor / n;
@@ -166,45 +162,106 @@ public partial class NovaSharesNative : RefCounted
     public Godot.Collections.Array Result()
         => new() { _outVertex.ToArray(), _outEnd.ToArray(), _outIds.ToArray(), _outShares.ToArray() };
 
+    /// <summary>
+    /// Per vertex, the share held around it by the variants of its own one's family (family: id to group; empty: each
+    /// variant is its own): 1 where they hold everything.
+    /// </summary>
+    public float[] OwnShares(int[] family)
+    {
+        var own = new float[_dirs.Length];
+        Array.Fill(own, 1f);
+        for (int v = 0, k = 0; v < _outVertex.Count; v++)
+        {
+            int first = _outIds[k];
+            double share = 0.0;
+            for (; k < _outEnd[v]; k++)
+                if (_outIds[k] == first || (family.Length > 0 && family[_outIds[k]] == family[first]))
+                    share += _outShares[k];
+            own[_outVertex[v]] = (float)share;
+        }
+        return own;
+    }
+
     /// <summary>PlanetChunk._nova_shares: count = 0 where it answers {}; returns the tile it needs, or -1.</summary>
     private long Vertex(int idx, Span<int> ids, Span<double> shares, out int count)
     {
         count = 0;
         Vector3 d = _dirs[idx];
-        int own = _vid[idx];
+        int own;
+        if (_vid.Length > 0)
+        {
+            own = _vid[idx];
+        }
+        else
+        {
+            long under = HealpixNative.Vec2PixNest(_level, d.X, d.Y, d.Z);
+            if (!_tiles.TryGetValue(under, out Tile there))
+                return under;
+            own = VariantAt(there, d);
+        }
         double reach = _reachOfId[own];
         Vector3 t1 = d.Cross(Math.Abs(d.Y) < 0.9 ? Vector3.Up : Vector3.Right).Normalized();
         Vector3 t2 = d.Cross(t1);
-        ids[0] = own;
-        shares[0] = 1.0;
-        int met = 1;
-        double total = 1.0;
-        int k = 0;
-        for (int ring = 0; ring < _ringDist.Length; ring++)
+        int rays = _cos.Length;
+        Span<int> ends = stackalloc int[rays];
+        bool whole = true;
+        long missing;
+        for (int k = 0; k < rays; k++)
         {
-            double r = _ringDist[ring] * reach / _radius;
-            for (; k < _ringEnd[ring]; k++)
-            {
-                Vector3 s = (d + (t1 * _cos[k] + t2 * _sin[k]) * r).Normalized();
-                long at = HealpixNative.Vec2PixNest(_level, s.X, s.Y, s.Z);
-                if (!_tiles.TryGetValue(at, out Tile tile))
-                    return at;
-                int id = VariantAt(tile, s);
-                int slot = 0;
-                while (slot < met && ids[slot] != id)
-                    slot++;
-                if (slot == met)
-                {
-                    ids[met] = id;
-                    shares[met] = 0.0;
-                    met++;
-                }
-                shares[slot] += 1.0;
-                total += 1.0;
-            }
-            if (ring == 0 && met == 1)
-                return -1;
+            if (!Along(d, t1 * _cos[k] + t2 * _sin[k], reach / _radius, out ends[k], out missing))
+                return missing;
+            whole = whole && ends[k] == own;
         }
+        if (whole)
+            return -1;
+        ids[0] = own;
+        shares[0] = 0.0;
+        int met = 1;
+        for (int k = 0; k < rays; k++)
+        {
+            Vector3 along = t1 * _cos[k] + t2 * _sin[k];
+            int slot = 0;
+            double from = 0.0;
+            for (int half = 1; half <= 2; half++)
+            {
+                double to = 0.5 * half;
+                int next = ends[k];
+                if (half == 1 && !Along(d, along, to * reach / _radius, out next, out missing))
+                    return missing;
+                double cut = to;
+                int into = slot;
+                if (next != ids[slot])
+                {
+                    double beyond = to;
+                    cut = from;
+                    for (int i = 0; i < _halvings; i++)
+                    {
+                        double mid = 0.5 * (cut + beyond);
+                        if (!Along(d, along, mid * reach / _radius, out int there, out missing))
+                            return missing;
+                        if (there == ids[slot])
+                            cut = mid;
+                        else
+                            beyond = mid;
+                    }
+                    cut = 0.5 * (cut + beyond);
+                    into = 0;
+                    while (into < met && ids[into] != next)
+                        into++;
+                    if (into == met)
+                    {
+                        ids[met] = next;
+                        shares[met] = 0.0;
+                        met++;
+                    }
+                    shares[into] += to * to - cut * cut;
+                }
+                shares[slot] += cut * cut - from * from;
+                slot = into;
+                from = to;
+            }
+        }
+        double total = rays;
         if (met > 1)
         {
             for (int i = 0; i < met; i++)
@@ -222,6 +279,10 @@ public partial class NovaSharesNative : RefCounted
         count = met;
         return -1;
     }
+
+    /// <summary>PlanetChunk._nova_variant_along; false, and the tile it lacks, when it was not given it.</summary>
+    private bool Along(Vector3 d, Vector3 along, double r, out int id, out long missing)
+        => TryVariant((d + along * r).Normalized(), _level, out id, out missing);
 
     /// <summary>CLIP_EDGE_TOL_DEG alone, for who only asks TryVariant.</summary>
     public void SetTolerance(double clipTol) => _clipTol = clipTol;

@@ -37,6 +37,7 @@ public partial class TileFrameNative
     private double[] _vRoadPts = Array.Empty<double>();
     private int[] _vRoadStart = Array.Empty<int>();
     private double[] _vRoadHalf = Array.Empty<double>();
+    private float[] _vReliefFade = Array.Empty<float>();
     private double _vRoadMPerDeg;
 
     private double[] _vStitchEdge = Array.Empty<double>();
@@ -122,6 +123,9 @@ public partial class TileFrameNative
         _vRoadHalf = halfWidth ?? Array.Empty<double>();
         _vRoadMPerDeg = mPerDeg;
     }
+
+    /// <summary>What each vertex keeps of its biome's relief near a frontier (PlanetChunk.relief_fades); empty: all of it.</summary>
+    public void SetVertReliefFade(float[] fade) => _vReliefFade = fade ?? Array.Empty<float>();
 
     /// <summary>The LOD stitch, per vertex: its forced height (NaN none), and blend weight with parent height (NaN none).</summary>
     public void SetVertStitch(double[] edge, double[] weight, double[] height)
@@ -328,6 +332,8 @@ public partial class TileFrameNative
                 lonLat = true;
             }
             double w = RoadWeight(lon, lat);
+            if (_vReliefFade.Length > 0)
+                w *= _vReliefFade[idx];
             if (w > 0.0)
             {
                 height += w * ReliefOffset(dir, relief - 1, _vSpacing);
