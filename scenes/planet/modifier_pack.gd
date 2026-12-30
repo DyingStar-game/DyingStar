@@ -608,6 +608,10 @@ func decode_tile(bytes: PackedByteArray, m_per_deg: float = 0.0,
 				var mz: Array = []
 				for z in _decode_populate(bytes, start, record_count):
 					mz.append(MountainRelief.prepare_zone(z, m_per_deg))
+					if water != null and mz[-1].native != null:
+						mz[-1].native.SetWater(water)
+					if water != null and mz[-1].dm != null:
+						mz[-1].dm.SetMarshes(water)
 				out["mountain_zones"] = mz
 			KIND_RIDGE:
 				var rl: Array = []

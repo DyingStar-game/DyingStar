@@ -29,6 +29,7 @@ const SUNLIT_LAND := 0.16
 const SHAFTS_SEEN_M := 160.0
 ## The rock of the caves behind them.
 const GROTTO := "res://scenes/planet/cave/libraries/cave_rock_river.tres"
+const FOLIAGE := "res://scenes/planet/nova/foliage/foliage_field.gd"
 ## How green the rock is by the land round it; bare elsewhere.
 const CRAG_GREEN := {"forest-tropical_forest": 1.0, "forest-temperate_forest": 0.75, "forest-boreal_forest": 0.6,
 		"meadow_steppe-meadow": 0.5, "meadow_steppe-savanna": 0.3}
@@ -658,6 +659,16 @@ func _show_crag(s: Dictionary, id: int, meshes: Array) -> void:
 		node.set_instance_shader_parameter(&"crag_green", s.green)
 		s.crag = node
 	(s.crag as MeshInstance3D).mesh = meshes[2]
+	if s.green < 1.0 or meshes[3].is_empty() or not is_instance_valid(chunks) or not (load(FOLIAGE) as GDScript).usable():
+		return
+	var field: Node3D = (load(FOLIAGE) as GDScript).at(chunks)
+	s.plants = []
+	for k in CRAG_KINDS.size():
+		var rows: PackedFloat32Array = meshes[3][k]
+		if not rows.is_empty() and ResourceLoader.exists(CRAG_PLANTS % CRAG_KINDS[k]):
+			var block := -(id * CRAG_KINDS.size() + k + 1)
+			field.add_block(block, CRAG_PLANTS % CRAG_KINDS[k], rows, s.center, CRAG_VIEW_M)
+			s.plants.append(block)
 
 
 func _clear_plants(s: Dictionary) -> void:

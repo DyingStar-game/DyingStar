@@ -21,6 +21,34 @@ public partial class MountainZoneNative : RefCounted
     private double _impurity = 1.0;
     /// <summary>MountainRelief.CORE_PITCH_DIV.</summary>
     private const double CorePitchDiv = 8.0;
+    /// <summary>The carved ground that stands for the noise, lift and amplitude included; null for the noise.</summary>
+    private DmPlain _plain;
+
+    /// <summary>Gives the zone, once configured, the ground of a dry plain (DmPlain) in place of its noise. relief: the carved
+    /// valleys of that name, null for those already read. centre: the region's; hill: height (m) of a large kopje. False
+    /// when that relief is not there.</summary>
+    public bool SetPlain(string kind, Image relief, Vector3 centre, double hill)
+    {
+        var tile = DmMassifNative.Relief(kind, relief);
+        _plain = tile == null ? null : new DmPlain(tile, centre.X, centre.Y, centre.Z, _amplitude, hill, _seed);
+        return _plain != null;
+    }
+
+    /// <summary>The body's rivers (an ICalmWater), that a dry plain gives way to; nothing for a zone of noise or a body without.</summary>
+    public void SetWater(GodotObject rivers) => _plain?.Keep(rivers as ICalmWater);
+
+    /// <summary>Where dir stands on a kopje's mound (DmPlain.HillAt): 0 off them and for a zone of noise, over 1 on a top.</summary>
+    public double HillAt(Vector3 dir, double radius)
+    {
+        double h = _plain == null ? 0 : _plain.HillAt(dir.X, dir.Y, dir.Z, radius);
+        if (h <= 0 || _full) return h;
+        MountainNoiseCore.ToLonLat(dir.X, dir.Y, dir.Z, out double lon, out double lat);
+        return h * Envelope(lon, lat, radius * Math.PI / 180.0);
+    }
+
+    /// <summary>Whether such a mound may stand within reach (m) of dir.</summary>
+    public bool HillNear(Vector3 dir, double radius, double reach)
+        => _plain != null && _plain.HillNear(dir.X, dir.Y, dir.Z, radius, reach);
 
     public void Configure(double wavelength, int octaves, double persistence, double ridge,
                           double exponent, double warp, long seed, double liftM, double amplitudeM,
@@ -162,6 +190,7 @@ public partial class MountainZoneNative : RefCounted
             env = Envelope(lon, lat, radius * Math.PI / 180.0);
             if (env <= 0.0) return 0.0;
         }
+        if (_plain != null) return env * _plain.At(dx, dy, dz, radius, effSpacing);
         double h = _lift;
         double s = ShapeD(dx, dy, dz, radius, effSpacing);
         if (s >= 0.0)
