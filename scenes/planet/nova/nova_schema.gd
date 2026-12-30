@@ -62,10 +62,15 @@ const GROUND := [
 	["ground/night_share", T_FLOAT, 0.0, 0.0, 1.0, "Couleur du soir : force",
 		"Une pierre caméléon (corindon au chrome et au vanadium) change de couleur quand la lumière rougit : 0 = la "
 		+ "même du matin au soir, 1 = les teintes ci-dessous quand l'étoile se couche, et toute la nuit."],
+	["ground/night_glow", T_FLOAT, 0.0, 0.0, 1.0, "Lueur de nuit",
+		"La lumière que ce sol rend de lui-même la nuit, dans ses couleurs du soir (le chrome du corindon). 0 = aucune. "
+		+ "Sous la mer de poussière la nuit est noire : 0,1 laisse deviner le sol, 0,3 l'éclaire franchement."],
 	["ground/night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : matière",
 		"Remplace la « Teinte de la matière » le soir et la nuit (voir la force ci-dessus)."],
 	["ground/layer2_night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : seconde matière",
 		"Remplace la teinte de la seconde matière le soir et la nuit."],
+	["ground/layer3_night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : troisième matière",
+		"Remplace la teinte de la troisième matière le soir et la nuit."],
 	["ground/transition_m", T_FLOAT, 150.0, 0.0, 600.0, "Largeur des transitions (m)",
 		"Distance sur laquelle ce sol se mêle à ses voisins, de part et d'autre de la frontière, et sur "
 		+ "laquelle ses rochers débordent chez eux. 0 = au plus net que permet le maillage. "
@@ -81,6 +86,13 @@ const GROUND := [
 		+ "fondues aux bords, en suivant leur hauteur : plus de répétition visible, sans flou. Remplace "
 		+ "l'anti-répétition. Garder un grand motif (15 à 25 m) pour les grandes formes vues de loin et "
 		+ "un motif fin de près (3 m) pour le détail aux pieds."],
+	["ground/ripples", T_FLOAT, 0.0, 0.0, 1.0, "Rides de vent",
+		"Pour un sable : la première matière (son vent souffle vers le bas de l'image) est posée à plat dans le sens du "
+		+ "vent de la latitude, à trois tailles à la fois : le « Motif fin de près », la « Taille d'un motif », et de "
+		+ "loin huit fois cette taille. 0 = la pose ordinaire, 1 = des rides franches."],
+	["ground/overcast_shade", T_FLOAT, 0.0, 0.0, 1.0, "Modelé sous la mer de poussière",
+		"Sous la mer de poussière rien ne fait d'ombre et la lumière vient de partout : les pentes tournées vers "
+		+ "l'étoile sont éclaircies, les autres assombries. 0 = aucun modelé. Sans effet au soleil."],
 	["ground/parallax_cm", T_FLOAT, 0.0, 0.0, 40.0, "Relief simulé de près (cm)",
 		"Profondeur du relief que la texture simule près de la caméra (parallaxe en escalier, jusqu'à 30 m) : "
 		+ "pierres et fissures se masquent quand on bouge. 0 = aucun. Demande l'image occlusion / rugosité / "
