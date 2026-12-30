@@ -1254,7 +1254,9 @@ vec3 nova_tri_normal(float layer, mat3 pm, float s, vec3 w, vec3 n, float k, vec
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+#ifdef GROUND_STAND_IN
 	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+#endif
 	// Recover the surface position for triplanar UV.
 	// For terrain vertices CUSTOM0 is zero so VERTEX + CUSTOM0 == VERTEX.
 	// For skirt vertices VERTEX is at the dropped position and CUSTOM0
@@ -1315,9 +1317,11 @@ void fragment() {
 	float crack_drop = crack_drop_alt.x;
 	float cor_alt = crack_drop_alt.y;
 	float nova_alt = nova_view.w;
+#ifdef GROUND_STAND_IN
 	if (stand_in_underside(VERTEX)) {
 		discard;
 	}
+#endif
 	// ── Base biome colour from vertex color ─────────────────────────
 	vec3 biome_color = mix(base_color.rgb, COLOR.rgb, vertex_color_strength);
 
