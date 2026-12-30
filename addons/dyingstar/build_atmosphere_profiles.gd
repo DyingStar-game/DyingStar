@@ -442,6 +442,7 @@ func _apply_haze(profile: AtmosphereProfile, planet_name: String, display_name: 
 	profile.mie_beta = haze["mie_beta"]
 	profile.mie_g = haze["mie_g"]
 	profile.mie_albedo = haze["mie_albedo"]
+	profile.mie_scale_height = haze.get("mie_scale_height", profile.mie_scale_height)
 	profile.haze_top = haze["haze_top"]
 	profile.haze_bottom = haze["haze_bottom"]
 	profile.haze_falloff = haze["haze_falloff"]

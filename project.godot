@@ -894,6 +894,10 @@ planet_hex_quality={
 "type": "int",
 "value": 2
 }
+wet_ground={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 nova_cam_cell={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

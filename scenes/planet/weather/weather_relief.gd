@@ -308,6 +308,17 @@ static func over_walls(sample: Dictionary, altitude_m: float) -> Dictionary:
 	return out
 
 
+## The mean wind's speed (m/s) in [param sample] (Planet.weather_at's) without the dust devils' own: what blows
+## over the plain around a devil, kilometres wide, where the devil is a hundred metres across.
+static func wind_without_devils(sample: Dictionary) -> float:
+	var speed := float(sample.get("wind_mean_speed_m_s", sample.get("wind_speed_m_s", 0.0)))
+	if not sample.has("devil_dust_tau"):
+		return speed
+	var wind := Vector2(float(sample.get("wind_mean_east_m_s", sample.get("wind_east_m_s", 0.0))),
+			float(sample.get("wind_mean_north_m_s", sample.get("wind_north_m_s", 0.0))))
+	return (wind - Vector2(float(sample["devil_east_m_s"]), float(sample["devil_north_m_s"]))).length()
+
+
 ## The share of the walls' wind and dust a place [param altitude_m] over the reference sphere still gets, their
 ## top at [param top_m]: all of it under the top, none WALL_TOP_FADE_M over it.
 static func under_walls(top_m: float, altitude_m: float) -> float:
@@ -718,11 +729,16 @@ static func apply(sample: Dictionary, profile: ClimateProfile, terrain: Dictiona
 	var wall_added := Vector2.ZERO
 	var wall_dust := 0.0
 	var wall_top := -INF
+	var devil_added := Vector2.ZERO
+	var devil_dust := 0.0
 	for group: Array in [[devils, devil_effect, NAME_DEVIL], [walls, wall_effect, NAME_WALL]]:
 		for one: Dictionary in group[0]:
 			var effect: Array = (group[1] as Callable).call(one, at, profile.radius_m)
 			added += effect[0]
 			dust += effect[1]
+			if group[2] == NAME_DEVIL:
+				devil_added += effect[0]
+				devil_dust += effect[1]
 			if effect.size() > 2:
 				kept *= float(effect[2])
 				if float(effect[2]) < 1.0 or float(effect[1]) > 0.0:
@@ -739,7 +755,12 @@ static func apply(sample: Dictionary, profile: ClimateProfile, terrain: Dictiona
 		out["wall_kept"] = kept
 		out["wall_dust_tau"] = wall_dust
 		out["wall_top_m"] = wall_top
-	var speed := minf(wind.length(), profile.wind_scale_max_ms)
+	if devil_added != Vector2.ZERO or devil_dust > 0.0:
+		# What the devils did here, a hundred metres across: not the wind of the plain around (wind_without_devils).
+		out["devil_east_m_s"] = devil_added.x
+		out["devil_north_m_s"] = devil_added.y
+		out["devil_dust_tau"] = devil_dust
+	var speed := minf(wind.length(), float(sample.get("wind_most_m_s", profile.wind_scale_max_ms)))  # a great cyclone has its own ceiling
 	if wind.length() > speed:
 		wind = wind.normalized() * speed
 	out["wind_east_m_s"] = wind.x

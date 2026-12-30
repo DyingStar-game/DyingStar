@@ -18,6 +18,7 @@ render_mode blend_mix, depth_test_disabled, depth_draw_never, cull_disabled, uns
 #include "res://scenes/_universe/environment/dust_sea.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
+#include "res://scenes/planet/clouds/cloud_shade.gdshaderinc"
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
@@ -165,6 +166,10 @@ void fragment() {
 			vec3 dir_q = sea_frame * world_dir;
 			vec3 up_there = normalize(sea_cam + sea_up * sea_radius + dir_q * distance_to_surface);
 			ground = orbit_ground(ground, up_there, dir_q, sea_frame * to_star, sea_sun * sea_ms_gain, pixel_m, from_orbit);
+		}
+		if (clouds_on) {  // a planet with clouds: their shadow, and the haze lit by what they let through
+			ground *= cloud_shade(world_dir * distance_to_surface);
+			air *= cloud_air;
 		}
 		vec3 behind = (ground * transmittance + air * open_sky) * sea_t + sea * open_sky;
 		ALBEDO = behind * dust_t + dust * open_sky;

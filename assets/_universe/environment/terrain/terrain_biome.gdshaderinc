@@ -233,6 +233,7 @@ varying vec3 nova_fine_pos;
 
 // Rocky terrain blocks below the mesh pitch (CUSTOM1) — rock_blocks().
 #include "res://scenes/planet/rock_blocks.gdshaderinc"
+#include "res://scenes/planet/clouds/wet_ground.gdshaderinc"
 // Canyon strata by altitude (COLOR.a < 1 only on canyon ground): canyon_strata_albedo().
 #include "res://assets/_universe/environment/terrain/canyon_strata.gdshaderinc"
 #include "res://assets/_universe/environment/terrain/ground_slabs.gdshaderinc"
@@ -2135,6 +2136,11 @@ void fragment() {
 	SPECULAR  = mix(0.5 + 0.5 * glint_on, cor_spec, cor_w);
 	ROUGHNESS = mix(ROUGHNESS, cy_rough, cy_w);
 	SPECULAR  = mix(SPECULAR, mix(0.45, 0.6, cy_cor), cy_w);
+	// The rain (WaterWeather): soaked ground, puddles on the flats.
+	bool rained = wet_ground.x > 0.002 && cam_dist < 20000.0;
+	if (rained) {
+		lay_rain(ALBEDO, ROUGHNESS, SPECULAR, shaded_normal, planet_up, tri_pos, w2m * planet_up, m2w, slope, cam_dist);
+	}
 
 	// Far terrain: shade on the TRUE smooth planet radial (world space) so distant coarse chunks light on
 	// a clean sphere normal (crisp great-circle terminator) instead of their wandering vertex normals (the

@@ -25,7 +25,7 @@ func test_the_sample_carries_the_whole_contract() -> void:
 
 ## Its numbers are game design, tuned in uniform_weather.tres: only checked to be a usable wind.
 func test_the_default_is_a_uniform_wind() -> void:
-	var weather: UniformWeather = Planet.DEFAULT_WEATHER as UniformWeather
+	var weather: UniformWeather = Planet.default_weather() as UniformWeather
 	assert_not_null(weather, "the planets' default weather is a UniformWeather")
 	assert_between(weather.wind_speed_m_s, 0.0, 60.0, "a wind, not a hurricane")
 	assert_between(weather.wind_from_deg, 0.0, 360.0, "a bearing")

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ci5ieipwljsed"
+path="res://.godot/imported/cloud_rays.glsl-f7c19e637f036e30663511fbffd05db2.res"
+
+[deps]
+
+source_file="res://scenes/planet/clouds/cloud_rays.glsl"
+dest_files=["res://.godot/imported/cloud_rays.glsl-f7c19e637f036e30663511fbffd05db2.res"]
+
+[params]
+
