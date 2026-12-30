@@ -279,13 +279,6 @@ treizième flou de la texture, et un mélange large des projections y laissait d
 - « Aller voir » de la vue jeu pose le joueur au-dessus du sol affiché, relief de biome compris
   (`nova_world.nova_goto`) ; sans cela une arrivée basse se faisait sous une bosse.
 
-### Avant / après
-
-Dans la vue jeu, **B** montre le jeu tel qu'il est sans Nova, puis de nouveau avec : le monde est reconstruit
-au même endroit, même regard, en 8 à 12 secondes (`nova_world.toggle_nova`, `NovaBody.disabled`). L'état est
-écrit en haut à gauche (« AVANT — le jeu actuel, sans Nova » / « APRÈS — avec Nova »). En « avant », le panneau
-de l'éditeur ne pilote plus la vue (le lien Nova n'existe qu'avec Nova).
-
 ### Tuilage hexagonal
 
 - « Tuilage hexagonal » (`ground/hex_tiling`, par type de zone) : chaque projection des trois matières du

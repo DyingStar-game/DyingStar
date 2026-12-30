@@ -519,3 +519,8 @@ func test_rocks_laid_in_plain_view_come_up_slowly() -> void:
 	assert_eq(NovaScatter.grown_at(NovaScatter.GROW_MS * 3.0), 1.0, "whole, and it stays")
 	for path: String in ["res://scenes/planet/nova/nova_rock.gdshader", "res://scenes/planet/nova/corundum_crystal.gdshader"]:
 		assert_true((load(path) as Shader).code.contains("VERTEX *= grown"), path)
+
+
+## The game view is a tool's scene that no other test opens: a name it uses and the game no longer has stops it from opening.
+func test_the_game_view_compiles() -> void:
+	assert_true((load("res://addons/nova/nova_world.gd") as GDScript).can_instantiate(), "nova_world.gd")
