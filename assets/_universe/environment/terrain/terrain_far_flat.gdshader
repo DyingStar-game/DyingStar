@@ -17,15 +17,19 @@ varying float far_cam_dist;
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+#ifdef GROUND_STAND_IN
 	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+#endif
 	far_radial = far_light_radial(MODEL_MATRIX, VERTEX + CUSTOM0.xyz);
 	far_cam_dist = far_light_cam_dist(MODELVIEW_MATRIX, VERTEX + CUSTOM0.xyz);
 }
 
 void fragment() {
+#ifdef GROUND_STAND_IN
 	if (stand_in_underside(VERTEX)) {
 		discard;
 	}
+#endif
 	ALBEDO = far_albedo;
 	ROUGHNESS = 1.0;
 	EMISSION += far_light_emission(ALBEDO, far_radial, far_cam_dist, VIEW_MATRIX, VERTEX);
