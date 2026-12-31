@@ -1246,6 +1246,10 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# lit on the side they face).
 		# v108 → v109: the floor of the canals keeps where the fallen rock lies at the foot of their walls, in the mesh and in the
 		# collision (CanalTalus).
+		# v108 → v110: a biome's relief fades out at its frontiers, on the ground drawn and in the collision
+		# (PlanetChunk.relief_fades), a plateau's blocks come down towards its edge (PlanetChunk.block_heights) and the wall a
+		# canal ends on is of the canal's rock (PlanetChunk.end_wall_rock).
+		# v109, v110 → v111: the two together, and Tarsis 4's sea, rivers and marshes, which came without a new number.
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1254,7 +1258,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v109%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v111%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]

@@ -27,7 +27,7 @@ const SUN_STEPS := 96
 const HELP := "Clic : prendre la souris · Échap : la rendre · %s : se déplacer · %s / %s : monter / descendre\n" \
 		+ "Molette : vitesse · %s : plus vite · %s : à pied / en vol · %s : se poser · %s / %s : heure\n" \
 		+ "%s : carte météo · P : aller devant un mur de poussière · T : aller voir un tourbillon\n" \
-		+ "V : voir le personnage · B : avant / après · L : fondu des LOD"
+		+ "V : voir le personnage · L : fondu des LOD"
 ## The dust sea's mean top (m above the reference level) and how far its billows rise and sink round it, as
 ## the sea is drawn (DustSea.SEA_TOP_M, BILLOW_M): the place line says whether the player is in the sea, in
 ## its billowed top or above it. The sea's dust reaches the ground in the basins: there is no "under".
@@ -36,9 +36,7 @@ const SEA_BILLOW_M := 250.0
 ## How often the place line (position, heights, heading) is written again (s).
 const WHERE_EVERY_S := 0.25
 const DIRECTIONS := ["N", "NE", "E", "SE", "S", "SO", "O", "NO"]
-const AFTER := "APRÈS — avec Nova"
-const BEFORE := "AVANT — le jeu actuel, sans Nova"
-## After a before / after switch, how long the dock's "go to" is ignored (s): the rebuilt game says hello
+## After the world was built again (_rebuild), how long the dock's "go to" is ignored (s): the rebuilt game says hello
 ## again and the dock answers with the editor's place, which would move the player.
 const KEEP_PLACE_S := 4.0
 ## After the player is put somewhere, the ground under them is read again every SETTLE_EVERY_S for
@@ -157,14 +155,7 @@ func _build() -> void:
 	_weather_hud.planet = world.body
 	_weather_hud.player = world.player
 	_place(_start[0], _start[1])
-	_state.text = (BEFORE if NovaBody.disabled else AFTER) \
-			+ ("" if PlanetTerrain.lod_morph_enabled else " · sans fondu des niveaux de détail")
-
-
-## Before / after: builds the world again without Nova (the game as it is), or with it, at the same place,
-## looking the same way.
-func toggle_nova() -> void:
-	await _rebuild(func() -> void: NovaBody.disabled = not NovaBody.disabled)
+	_state.text = "" if PlanetTerrain.lod_morph_enabled else "Sans fondu des niveaux de détail"
 
 
 ## With / without the LOD morph (a finer chunk appearing on its parent's shape and easing into its own),
@@ -368,8 +359,6 @@ func _view_key(event: InputEvent) -> void:
 	match key.physical_keycode:
 		KEY_V:
 			_set_third_person(not world.player.puppet.visible)
-		KEY_B:
-			toggle_nova()
 		KEY_L:
 			toggle_lod_morph()
 		_:

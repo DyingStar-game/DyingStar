@@ -5,6 +5,8 @@
 [resource]
 script = ExtResource("1_profile")
 values = {
+"ground/transition_m": 400.0,
+"ground/blend_sharpness": 1.6,
 "ground/corundum": true,
 "ground/shore_slab_m": 5.0,
 "ground/shore_slab_joint_m": 0.07,

@@ -53,7 +53,7 @@ Le corps est actif dans l'outil dès que `bodies/<corps>/_default.tres` existe.
   changent qu'avec un ré-export des zones.
 - Le chunk écrit une **palette de 4 variantes** (une pour le chunk, passée au shader par instance) et le
   **poids** de chacune par sommet (`CUSTOM3` ; `CUSTOM2` porte le fondu des niveaux de détail).
-  Près d'une frontière, un sommet échantillonne les zones sur trois anneaux (jusqu'à 1,6 maille) : ses
+  Près d'une frontière, un sommet lit les zones autour de lui (« Frontières douces » plus bas) : ses
   poids sont la part de chaque variante autour de lui, et sa teinte de roche est mélangée de même
   (`PlanetChunk.nova_soft_weights`, `nova_blend_colors`). Interpolés sur les triangles, ils placent le
   fondu sur le vrai contour de la zone, pas sur l'escalier de la grille ; le shader le resserre avec la
@@ -281,13 +281,6 @@ treizième flou de la texture, et un mélange large des projections y laissait d
 - « Aller voir » de la vue jeu pose le joueur au-dessus du sol affiché, relief de biome compris
   (`nova_world.nova_goto`) ; sans cela une arrivée basse se faisait sous une bosse.
 
-### Avant / après
-
-Dans la vue jeu, **B** montre le jeu tel qu'il est sans Nova, puis de nouveau avec : le monde est reconstruit
-au même endroit, même regard, en 8 à 12 secondes (`nova_world.toggle_nova`, `NovaBody.disabled`). L'état est
-écrit en haut à gauche (« AVANT — le jeu actuel, sans Nova » / « APRÈS — avec Nova »). En « avant », le panneau
-de l'éditeur ne pilote plus la vue (le lien Nova n'existe qu'avec Nova).
-
 ### Tuilage hexagonal
 
 - « Tuilage hexagonal » (`ground/hex_tiling`, par type de zone) : chaque projection des trois matières du
@@ -490,14 +483,22 @@ le long du tracé exact de la zone, et le scatter s'arrêtait net sur la ligne. 
 `frontiere_apres.png`.
 
 - **Largeur en mètres** : réglage « Largeur des transitions (m) » (`ground/transition_m`, 150 par défaut,
-  0 à 600), par variante. Chaque sommet échantillonne les zones sur trois anneaux jusqu'à cette distance
+  0 à 4000), par variante. Chaque sommet lit les zones le long de douze rayons jusqu'à cette distance
   (`PlanetChunk.nova_soft_weights`) : la bande est la même à tous les niveaux de détail, jamais plus étroite
-  que 1,6 maille. Cuit dans le maillage : la valeur entre dans la clé du cache, un changement se voit après
-  avoir relancé la vue.
-- **Ligne cassée** : dans la bande, le poids de chaque sol est multiplié par un bruit qui lui est propre
-  (plaques de 40 m, `NOVA_EDGE_*` dans `terrain_biome.gdshader`), puis le mélange par la hauteur des textures
-  s'applique comme avant (« Netteté des transitions »). Les deux sols se rejoignent en langues et en îlots.
-  Le bruit s'efface entre 800 m et 2,5 km de la caméra.
+  que 2,5 mailles. Cuit dans le maillage : la valeur entre dans la clé du cache, un changement se voit après
+  avoir relancé la vue. Les sols de Tarsis 3 se mêlent sur 1 500 m de chaque côté ; le plateau de corindon
+  sur 400 m, et ses grands blocs descendent vers son bord sur 600 m (`PlanetChunk.block_heights`).
+- **Ligne cassée** : dans la bande, le poids de chaque sol est multiplié par un bruit qui lui est propre, en
+  taches de 1 km à 34 m (`frontier_weights`, `ground_frontiers.gdshaderinc`), puis le mélange par la hauteur
+  des textures s'applique comme avant (« Netteté des transitions »). Les deux sols se rejoignent en langues et
+  en îlots. Les petites taches s'effacent au loin, les grandes restent jusqu'à 70 km de la caméra. Un sol trop
+  faible pour se voir n'est pas dessiné : ses textures ne sont pas lues.
+- **Sol sans marche** : le relief propre à un biome (`ground/relief_*`) s'annule sur la frontière et retrouve
+  toute sa hauteur en 400 m (`PlanetChunk.relief_fades`), sur le sol dessiné et dans la collision du joueur et
+  du serveur.
+- **Couleur de la roche** : la teinte d'un sommet de frontière est celle des roches qui s'y rencontrent, chacune
+  pour sa part, sans les sols qui ont leur propre couleur (`ground/own_color`) et ne la montrent jamais
+  (`PlanetChunk.nova_blend_colors`, `NovaBody.rock_share`).
 - **Scatter qui déborde** : un objet demande sa variante en un point tiré dans un disque de la même largeur
   autour de lui (`NovaScatter._spilled`, tiré du hachage de sa cellule). La part d'objets gardés est la part
   de leur variante autour d'eux : chaque couche s'éclaircit de l'autre côté de la frontière au lieu de s'y
@@ -507,8 +508,7 @@ le long du tracé exact de la zone, et le scatter s'arrêtait net sur la ligne. 
   même variante (`_nova_alone`).
 - Coût : le chunk de frontière de la sonde se construit en 1,3 s au lieu de 0,6 s (une fois, puis cache).
   En vol, cache prêt : 108 images par seconde, 2 images de plus de 33 ms.
-- Pas fait : le relief ne suit pas la transition (il faudrait la même lecture côté serveur pour la
-  collision) ; la variante voisine non réglée garde son sol par défaut, ce qui accentue le contraste.
+- Pas fait : la variante voisine non réglée garde son sol par défaut, ce qui accentue le contraste.
 
 ### Carte QGIS du 18/11/2026 (locale, temporaire)
 
@@ -798,4 +798,3 @@ Mesure : `NOVA_PROBE=<script.gd>` lance un script de mesure dans l'éditeur (voi
 - Les chunks lointains (`far_ground`) gardent l'ancien rendu.
 - Le filtre de pente du scatter dépend de la maille : sur une pente au seuil, un rocher peut apparaître selon le LOD.
 - Coût : +15 à 60 ms par chunk fin près d'une frontière (échantillonnage en GDScript, à porter en C#).
-- Le relief d'un biome (`relief_*`) ne suit pas la transition : il s'arrête à la ligne de la zone.

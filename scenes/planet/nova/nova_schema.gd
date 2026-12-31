@@ -233,7 +233,7 @@ const GROUND := [
 		"Un morceau de terrain ne porte que quatre sols : vu d'orbite, où il est immense, un cinquième n'a plus que la "
 		+ "couleur de son milieu. Celle-ci la remplace, pour qu'il se fonde dans ses voisins. Noir = celle du milieu. "
 		+ "Demande un relief (min < max). Cuit dans le terrain : visible après avoir relancé la vue."],
-	["ground/transition_m", T_FLOAT, 150.0, 0.0, 600.0, "Largeur des transitions (m)",
+	["ground/transition_m", T_FLOAT, 150.0, 0.0, 4000.0, "Largeur des transitions (m)",
 		"Distance sur laquelle ce sol se mêle à ses voisins, de part et d'autre de la frontière, et sur "
 		+ "laquelle ses rochers débordent chez eux. 0 = au plus net que permet le maillage. "
 		+ "Cuit dans le terrain : visible après avoir relancé la vue."],
