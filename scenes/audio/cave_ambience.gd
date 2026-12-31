@@ -37,6 +37,14 @@ static func depth_from(openings: PackedVector3Array, point: Vector3) -> float:
 	return nearest
 
 
+## How deep (m) [param local] (planet frame) stands in the cave [param site]: depth_from its openings.
+static func depth_in(site: CavePlacement, local: Vector3) -> float:
+	var mouths := PackedVector3Array()
+	for opening: Dictionary in site.openings():
+		mouths.append((opening.frame as Transform3D).origin)
+	return depth_from(mouths, local)
+
+
 ## The share of the full level heard [param depth_m] inside (negative: outside): none at the mouth, all of
 ## it from FULL_DEPTH_M, eased between. Pure.
 static func level_at(depth_m: float) -> float:

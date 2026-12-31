@@ -113,6 +113,7 @@ func _update_loop() -> void:
 	if _loop == null:
 		_loop = AudioStreamPlayer3D.new()
 		add_child(_loop)
+		WorldSounds.stay(_loop)
 		Sfx3D.configure(_loop, Sfx3D.as_looping(thrust_loop), thrust_db, thrust_falloff, thrust_distance,
 				Sfx3D.Attenuation.REALISTIC)
 	if not _loop.playing:

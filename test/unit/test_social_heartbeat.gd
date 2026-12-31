@@ -96,3 +96,19 @@ func test_a_player_handed_over_leaves_no_playtime_base() -> void:
 	heartbeat.on_player_handed_over("p")
 	assert_false(heartbeat._playtime_base.has("p"))
 	heartbeat.on_player_handed_over("never-here")  # nothing to do, no error
+
+
+func test_horizon_is_told_who_may_not_speak() -> void:
+	var entries: Array = [{"playerId": "a", "status": "online"}, {"playerId": "b", "status": "online"}]
+	assert_eq_deep(SOCIAL_HEARTBEAT.silenced_report(entries, {"data": {"refreshed": 2, "unknown": [], "silenced": ["b"]}}),
+			{"players": ["a", "b"], "silenced": ["b"]})
+	assert_eq_deep(SOCIAL_HEARTBEAT.silenced_report(entries, {"data": {"silenced": []}}), {"players": ["a", "b"], "silenced": []})
+	for answer: Variant in [{"data": {"refreshed": 2, "unknown": []}}, {"data": null}, null, {}]:
+		assert_eq(SOCIAL_HEARTBEAT.silenced_report(entries, answer), {}, "an older service: nothing changes")
+
+
+func test_horizon_is_told_who_may_not_play() -> void:
+	var entry: Dictionary = {"playerId": "b", "type": "ban", "reason": "x", "expiresAt": null}
+	assert_eq_deep(SOCIAL_HEARTBEAT.barred_of({"data": {"barred": [entry]}}), [entry])
+	for answer: Variant in [{"data": {"refreshed": 2}}, {"data": null}, null, {}]:
+		assert_eq(SOCIAL_HEARTBEAT.barred_of(answer), [], "an older service: nobody is put out")

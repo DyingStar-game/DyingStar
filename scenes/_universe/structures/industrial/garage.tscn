@@ -37,6 +37,9 @@ size = Vector3(0.48697699902641034, 4.9431019497687885, 1.1836110813092091)
 [sub_resource type="BoxShape3D" id="BoxShape3D_5iueg"]
 size = Vector3(0.48697699902641034, 8.09641436817742, 15.867739222869204)
 
+[sub_resource type="BoxShape3D" id="BoxShape3D_roof1"]
+size = Vector3(16, 0.4, 41)
+
 [sub_resource type="BoxShape3D" id="BoxShape3D_it5te"]
 size = Vector3(15.41651200285014, 5.878037875947257, 1)
 
@@ -96,6 +99,10 @@ shape = SubResource("BoxShape3D_5iueg")
 [node name="CollisionShapeContainer01" type="CollisionShape3D" parent="garage" unique_id=207793138]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.687612457248758, 2.439019, -4.889310899024975)
 shape = SubResource("BoxShape3D_it5te")
+
+[node name="CollisionShapeRoof" type="CollisionShape3D" parent="garage"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.6, 10.7, -20.4)
+shape = SubResource("BoxShape3D_roof1")
 
 [node name="PropSync" type="Node" parent="." unique_id=67144920]
 script = ExtResource("2_dtmlv")

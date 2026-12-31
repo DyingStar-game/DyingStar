@@ -3,6 +3,9 @@ extends Node
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 const LIVEKIT_SCRIPT = preload("res://scenes/audio/livekit.gd")
 
+## Horizon's error for a player suspended or banned: it comes with `reason` and `until` (ISO 8601, "" for ever).
+const BARRED_CODE: int = 1342
+
 ## How long we wait for Horizon to answer (QUIC handshake, then its HelloAck) before showing the
 ## connection error. Longer than the WebSocket's 2 s: a WebTransport session is TLS + HTTP/3 first.
 const HORIZON_CONNECT_TIMEOUT_SECS: float = 5.0
@@ -1669,6 +1672,11 @@ static func spawn_too_slow_message(waited_s: int, events_waiting: int) -> String
 ## What the connection-error screen says for Horizon's `error` [param event]: our own wording for the
 ## codes of ERROR_MESSAGE_KEYS (both mean "relaunch from the launcher"), Horizon's message otherwise.
 static func error_message_for(event: Dictionary) -> String:
+	if int(event.get("code", 0)) == BARRED_CODE:
+		var until: String = str(event.get("until", "")).left(16).replace("T", " ")
+		if until == "":
+			return TranslationServer.translate("%%ERR_BARRED") % str(event.get("reason", ""))
+		return TranslationServer.translate("%%ERR_BARRED_UNTIL") % [until + " UTC", str(event.get("reason", ""))]
 	var key: String = str(ERROR_MESSAGE_KEYS.get(int(event.get("code", 0)), ""))
 	if key != "":
 		return TranslationServer.translate(key)
@@ -1945,8 +1953,13 @@ func player_update(message: Dictionary) -> void:
 
 
 func vocal_manage(event: Dictionary) -> void:
-	if get_node_or_null("LiveKitAudio") != null:
-		print("[livekit] Already connected, ignoring duplicate token")
+	var may_speak: bool = bool(event.get("can_publish", true))
+	var joined: Node = get_node_or_null("LiveKitAudio")
+	if joined != null:
+		if joined.use_token(event["token"], may_speak):
+			# Social's sanctions say why and until when (the DataPad's reputation page).
+			ChatNetwork.notification_received.emit({"type": "voice",
+					"body": tr("%%VOICE_GIVEN_BACK" if may_speak else "%%VOICE_TAKEN_AWAY")})
 		return
 	var missing: Array[String] = LIVEKIT_SCRIPT.missing_system_libraries()
 	if not missing.is_empty():
@@ -1963,28 +1976,19 @@ func vocal_manage(event: Dictionary) -> void:
 	livekit_node.name = "LiveKitAudio"
 	livekit_node.livekit_url = event["livekit_url"]
 	livekit_node.livekit_token = event["token"]
+	livekit_node.may_speak = may_speak
 	add_child(livekit_node)
 
+## Horizon lets us hear a player it had forbidden (livekit.gd hears everybody near us otherwise).
 func vocal_subscribe_manage(event: Dictionary) -> void:
 	var lk: Node = get_node_or_null("LiveKitAudio")
-	if lk == null:
-		return
-	var uuid: String = event.get("participant_uuid", event.get("player_id", ""))
-	if uuid == "":
-		push_warning("[client] livekit_subscribe: missing participant_uuid")
-		return
-	lk.map_participant_to_player(event["participant_uuid"], event["player_id"])
-	lk.subscribe_participant(uuid)
+	if lk != null and event.has("participant_uuid"):
+		lk.allow_participant(event["participant_uuid"])
 
 func vocal_unsubscribe_manage(event: Dictionary) -> void:
 	var lk: Node = get_node_or_null("LiveKitAudio")
-	if lk == null:
-		return
-	var uuid: String = event.get("participant_uuid", event.get("player_id", ""))
-	if uuid == "":
-		push_warning("[client] livekit_unsubscribe: missing participant_uuid")
-		return
-	lk.unsubscribe_participant(uuid)
+	if lk != null and event.has("participant_uuid"):
+		lk.forbid_participant(event["participant_uuid"])
 
 func _standardize_object(event: Dictionary) -> Dictionary:
 	var channel = 0

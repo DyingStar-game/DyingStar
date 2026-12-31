@@ -8,12 +8,18 @@ const ICON_MICROPHONE_OFF = preload("res://ui/player_interface/microphone-slash-
 
 const TINT_ON : Color = Color(1, 1, 1, 1)
 const TINT_MUTED : Color = Color(1, 0, 0, 1)
+## The microphone while our voice leaves the machine, and how long (s) it stays so between two words.
+const TINT_TALKING : Color = Color(0.35, 1, 0.45, 1)
+const TALKING_HOLD_S : float = 0.3
 
 # Speaker button state. It mutes MASTER on purpose: this is the game-wide "mute everything"
 # button, not a voice-chat one (per-bus levels live in Settings > Audio). Session-only, so a muted
 # game never carries over to the next launch.
 var speaker_status := true
 var bus_master_index := 0
+var _talking_s := 0.0
+var _shown_radio: int = VoiceRadio.NONE
+var _voice_reach: VoiceReachIndicator = null
 
 # Reticle manager: draws the permanent small dot (base) AND the on-demand
 # aim/overlay crosshairs. Single place responsible for all crosshair drawing.
@@ -39,6 +45,18 @@ func _ready() -> void:
 	# between sessions. The HUD only displays it and asks for the change.
 	SettingsManager.microphone_muted_changed.connect(_refresh_microphone_button)
 	_refresh_microphone_button(SettingsManager.is_microphone_muted())
+	show_voice_reach(VoiceReach.SPEAK)
+
+## The microphone button is green while the others hear us: the one sign that the key was taken, or that an
+## open microphone is picking up the room.
+func _process(delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
+	_show_radio(VoiceRadio.current().held)
+	var was: bool = _talking_s > 0.0
+	_talking_s = TALKING_HOLD_S if VoiceMeter.own_level > 0.02 else _talking_s - delta
+	if was != (_talking_s > 0.0):
+		_refresh_microphone_button(SettingsManager.is_microphone_muted())
 
 # ── Aim crosshairs: delegated to CrosshairManager (reusable helper) ──────────
 # The manager is placed in the same centered container as the small dot
@@ -73,6 +91,28 @@ func toggle_microphone() -> void:
 	SettingsManager.set_microphone_muted(not SettingsManager.is_microphone_muted())
 
 
+## Beside the microphone: how far our voice carries, as [param reach] (VoiceReach) and in metres where we stand.
+func show_voice_reach(reach: int, range_m: float = VoiceReach.TABLE[VoiceReach.SPEAK].range_m) -> void:
+	var first: bool = _voice_reach == null
+	if first:
+		_voice_reach = VoiceReachIndicator.new()
+		_voice_reach.position = Vector2(96.0, 2.0)
+		button_microphone.get_parent().get_parent().add_child(_voice_reach)
+	_voice_reach.show_reach(reach, range_m, not first and reach != _voice_reach.reach)
+
+
+## While the key of a radio channel is held, that channel is named above the voice's reach.
+func _show_radio(channel: int) -> void:
+	if channel == _shown_radio or _voice_reach == null:
+		return
+	_shown_radio = channel
+	if channel == VoiceRadio.NONE:
+		_voice_reach.show_radio("")
+	else:
+		var on_it: bool = VoiceRadio.current().has(channel)
+		_voice_reach.show_radio(VoiceRadio.CHANNELS[channel].label if on_it else VoiceRadio.CHANNELS[channel].none)
+
+
 func _on_button_speaker_pressed() -> void:
 	toggle_speaker()
 
@@ -92,6 +132,8 @@ func _apply_audio_button_state(
 
 func _refresh_microphone_button(muted: bool) -> void:
 	_apply_audio_button_state(button_microphone, muted, ICON_MICROPHONE_ON, ICON_MICROPHONE_OFF)
+	if _talking_s > 0.0 and not muted:
+		button_microphone.add_theme_color_override("icon_normal_color", TINT_TALKING)
 
 
 func _refresh_speaker_button(muted: bool) -> void:

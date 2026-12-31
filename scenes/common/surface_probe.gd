@@ -70,6 +70,16 @@ static func family_under(body: Node3D, down: Vector3, reach: float, mask: int) -
 	return explain_under(body, down, reach, mask)["family"]
 
 
+## The family of what a ray already cast met: [param collider] at [param point]. For whoever asks the same
+## collider often, the answer is worth keeping: a modelled building looks through all its meshes.
+static func family_of_hit(collider: Object, point: Vector3) -> StringName:
+	var node := collider as Node
+	if node == null:
+		return &""
+	var terrain: PlanetTerrain = _terrain_of(node)
+	return _terrain_family(terrain, point) if terrain != null else family_of_material(_material_of(node, point))
+
+
 ## Same probe, with its reasoning: {family, source, detail}. The debug readout calls THIS, so what it
 ## shows is what the game actually used — an instrument with a code path of its own would drift from
 ## the thing it measures, and be trusted anyway.

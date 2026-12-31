@@ -512,6 +512,8 @@ func setup() -> void:
 	_watch_debug_notification()
 	_watch_debug_shadow_atlas()
 	ChatNetwork.notification_received.connect(_on_notification)
+	VoiceCall.current().changed.connect(_on_call_changed)
+	VoiceCall.current().over.connect(_on_call_over)
 	PlayerServices.mission_accepted.connect(_on_mission_accepted)
 	PlayerServices.locate_requested.connect(_on_locate_requested)
 	_me = _me_mark("notifications", _me)
@@ -1627,6 +1629,32 @@ func _look_from(event: InputEvent) -> void:
 		player.mouse_motion = -event.relative * 0.001
 
 
+## Our voice carries further, or back to a whisper: said to the others, and shown beside the microphone.
+func _next_voice_reach() -> void:
+	player.voice_reach = VoiceReach.next(player.voice_reach)
+	player.client_send_action_to_server({"action": "update_property", "voice_reach": player.voice_reach})
+	player.get_node("UserInterface").show_voice_reach(player.voice_reach, VoiceReach.range_of(player))
+
+
+## Silence whoever we look at, for us alone, or hear them again. No name is said: we may not know them.
+func _mute_aimed_voice() -> void:
+	var agent: Node = NetworkOrchestrator.network_agent
+	var camera: Camera3D = player.get_viewport().get_camera_3d()
+	if camera == null or agent == null or not ("players_list" in agent):
+		return
+	var others: Dictionary = agent.players_list.duplicate()
+	others.erase(Player.own_horizon_id())
+	for id: String in others.keys():
+		if others[id] == player:
+			others.erase(id)
+	var aimed: String = VoiceMutes.aimed(others, camera.global_position, -camera.global_basis.z,
+			player.global_basis.y.normalized())
+	if aimed == "":
+		_push_notice(tr("%%VOICE_MUTE_NOBODY"))
+	else:
+		_push_notice(tr("%%VOICE_MUTED" if VoiceMutes.toggle(aimed) else "%%VOICE_UNMUTED"))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if player.remote_player: return
 	# Pause menu (Esc) is a hard modal: ignore EVERY player input — seated controls, radial wheels,
@@ -1654,6 +1682,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.get_node("UserInterface").toggle_speaker()
 	if InputCombo.pressed(event, "toggle_microphone"):
 		player.get_node("UserInterface").toggle_microphone()
+	if InputCombo.pressed(event, "voice_reach"):
+		_next_voice_reach()
+	if InputCombo.pressed(event, "voice_mute_player"):
+		_mute_aimed_voice()
 	if InputCombo.pressed(event, "star_map") and _star_map != null and _services != null:
 		if _star_map_open():
 			_services.close()  # the tablet goes, its NAVIGATION tab with it, the chart with the tab
@@ -3259,6 +3291,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 		if live and stance != player.stance:
 			_play_clothes_sfx(true)  # crouching, lying down, standing back up
 		player.stance = stance  # server-owned: owner reads the echo AND remotes get the pose
+	if data.has("voice_reach") and (player.remote_player or not _sfx_live):  # ours: as we left it, then our key's
+		player.voice_reach = VoiceReach.valid(data["voice_reach"])
+		if not player.remote_player:
+			player.get_node("UserInterface").show_voice_reach(player.voice_reach, VoiceReach.range_of(player))
 	if data.has("floating"):
 		player.floating = bool(data["floating"])  # weightless: no footsteps (see _update_footsteps)
 	if data.has("thrusting"):
@@ -3469,7 +3505,7 @@ func _play_footstep() -> void:
 	_step_last_sample = sample
 	Sfx3D.play_pitched(player, sample, player.sfx_footstep_db, player.sfx_footstep_falloff,
 			player.sfx_footstep_distance, player.sfx_footstep_attenuation,
-			player.sfx_footsteps.random_pitch())
+			player.sfx_footsteps.random_pitch(), Vector3.ZERO, true)
 	# The foot scuffs harder at a run: from a light puff at a walk to a full one at sprint speed.
 	var pace: float = float(player.locomotion_sample.get("planar_speed", 0.0)) / maxf(player.sprint_speed, 0.1)
 	_kick_dust(lerpf(0.35, 1.0, clampf(pace, 0.0, 1.0)), STEP_DUST_GRAINS)
@@ -3519,10 +3555,10 @@ func _remote_surface_wanted() -> bool:
 func _play_torch_sfx(on: bool) -> void:
 	if on:
 		Sfx3D.play(player, player.sfx_torch_on, player.sfx_torch_on_db, player.sfx_torch_on_falloff,
-				player.sfx_torch_on_distance, player.sfx_torch_on_attenuation)
+				player.sfx_torch_on_distance, player.sfx_torch_on_attenuation, true)
 	else:
 		Sfx3D.play(player, player.sfx_torch_off, player.sfx_torch_off_db, player.sfx_torch_off_falloff,
-				player.sfx_torch_off_distance, player.sfx_torch_off_attenuation)
+				player.sfx_torch_off_distance, player.sfx_torch_off_attenuation, true)
 
 ## The body starts an action: its clothes rustle, a [param whole_body] move (into or out of a seat, a
 ## stance change) with a long take, a quick one (a crate, a tool, a door) with a short take.
@@ -3535,7 +3571,8 @@ func _play_clothes_sfx(whole_body: bool) -> void:
 	var jitter: float = player.sfx_clothes_pitch_jitter
 	var db: float = player.sfx_clothes_long_db if whole_body else player.sfx_clothes_short_db
 	Sfx3D.play_pitched(player, take, db, player.sfx_clothes_falloff,
-			player.sfx_clothes_distance, player.sfx_clothes_attenuation, 1.0 + randf_range(-jitter, jitter))
+			player.sfx_clothes_distance, player.sfx_clothes_attenuation, 1.0 + randf_range(-jitter, jitter),
+			Vector3.ZERO, true)
 
 ## The EVA thrusters' hiss follows [param on] (built on first use, never without a stream).
 func _update_thruster(on: bool, delta: float) -> void:
@@ -3551,7 +3588,7 @@ func _update_thruster(on: bool, delta: float) -> void:
 ## The jump effort (not the landing).
 func _play_jump_sfx() -> void:
 	Sfx3D.play(player, player.sfx_jump, player.sfx_jump_db, player.sfx_jump_falloff,
-			player.sfx_jump_distance, player.sfx_jump_attenuation)
+			player.sfx_jump_distance, player.sfx_jump_attenuation, true)
 
 ## The vault effort, one sound per type (SafetyVault / ClimbUp_1m / ClimbUp_2m). `key` comes from
 ## the replicated "vault:<key>:<height>:<n>" event, so every body plays it.
@@ -3559,13 +3596,13 @@ func _play_vault_sfx(key: String) -> void:
 	match key:
 		"climb_1m":
 			Sfx3D.play(player, player.sfx_climb_1m, player.sfx_climb_1m_db, player.sfx_climb_1m_falloff,
-					player.sfx_climb_1m_distance, player.sfx_climb_1m_attenuation)
+					player.sfx_climb_1m_distance, player.sfx_climb_1m_attenuation, true)
 		"climb_2m":
 			Sfx3D.play(player, player.sfx_climb_2m, player.sfx_climb_2m_db, player.sfx_climb_2m_falloff,
-					player.sfx_climb_2m_distance, player.sfx_climb_2m_attenuation)
+					player.sfx_climb_2m_distance, player.sfx_climb_2m_attenuation, true)
 		_:
 			Sfx3D.play(player, player.sfx_vault, player.sfx_vault_db, player.sfx_vault_falloff,
-					player.sfx_vault_distance, player.sfx_vault_attenuation)
+					player.sfx_vault_distance, player.sfx_vault_attenuation, true)
 
 
 ## The wind's sound at the owner (WeatherListener), made on first use.
@@ -3609,6 +3646,26 @@ func _on_notification(envelope: Dictionary) -> void:
 	if str(envelope.get("type", "")).begins_with("group_"):
 		PlayerServices.changed.emit("groups")
 
+
+
+## Somebody calls: the DataPad beeps until looked at, as for any news, and has the buttons to answer.
+func _on_call_changed() -> void:
+	var call: VoiceCall = VoiceCall.current()
+	if call.state != VoiceCall.State.RINGING:
+		return
+	var who: String = await ChatNetwork.lookup_name(call.peer)
+	if call.state == VoiceCall.State.RINGING and is_instance_valid(_notifications):
+		_notifications.push(tr("%%CALL_INCOMING") % _caller_name(who), func() -> void: _wrist.open(true))
+
+
+func _on_call_over(peer_id: String, reason: String) -> void:
+	var who: String = await ChatNetwork.lookup_name(peer_id)
+	if is_instance_valid(_notifications):
+		_push_notice(tr(reason) % _caller_name(who))
+
+
+func _caller_name(found: String) -> String:
+	return found if found != "" else tr(ChatNetwork.NOTIFICATION_UNKNOWN_NAME)
 
 
 ## Show [param text] as a notification; [param gain]: money earned or a paid job done, which chimes once

@@ -29,21 +29,16 @@ static func muted() -> bool:
 	return Engine.is_editor_hint() or OS.has_feature("dedicated_server")
 
 
+## [param in_world]: heard through the walls and the place it is made in (WorldSounds).
 static func play(host: Node3D, stream: AudioStream, db: float, falloff: float, distance: float,
-		attenuation: Attenuation) -> void:
-	if stream == null or host == null or not host.is_inside_tree():
-		return
-	var player := AudioStreamPlayer3D.new()
-	configure(player, stream, db, falloff, distance, attenuation)
-	player.finished.connect(player.queue_free)
-	host.add_child(player)
-	player.play()
+		attenuation: Attenuation, in_world: bool = false) -> void:
+	play_pitched(host, stream, db, falloff, distance, attenuation, 1.0, Vector3.ZERO, in_world)
 
 ## Same as play(), with a playback speed: 1.0 = as recorded, 1.1 = slightly higher/faster. Used to
 ## give repeated samples (footsteps) a bit of natural variation. [param offset] places the sound in
 ## the host's own frame (a vehicle's wheel), so it rides with the host from there.
 static func play_pitched(host: Node3D, stream: AudioStream, db: float, falloff: float, distance: float,
-		attenuation: Attenuation, pitch: float, offset: Vector3 = Vector3.ZERO) -> void:
+		attenuation: Attenuation, pitch: float, offset: Vector3 = Vector3.ZERO, in_world: bool = false) -> void:
 	if stream == null or host == null or not host.is_inside_tree():
 		return
 	var player := AudioStreamPlayer3D.new()
@@ -53,6 +48,8 @@ static func play_pitched(host: Node3D, stream: AudioStream, db: float, falloff: 
 	player.finished.connect(player.queue_free)
 	host.add_child(player)
 	player.play()
+	if in_world:
+		WorldSounds.follow(player)
 
 ## Apply a sound's four knobs to a 3D player. unit_size is Godot's reference distance (the sound is at
 ## its nominal volume there, and fades past it); max_distance is the hard cut-off.

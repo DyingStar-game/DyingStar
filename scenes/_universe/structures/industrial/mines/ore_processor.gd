@@ -356,6 +356,7 @@ func _loop_player(stream: AudioStream, db: float) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	Sfx3D.configure(player, Sfx3D.as_looping(stream), db, sfx_falloff, sfx_distance, Sfx3D.Attenuation.REALISTIC)
 	add_child(player)
+	WorldSounds.stay(player)
 	return player
 
 
