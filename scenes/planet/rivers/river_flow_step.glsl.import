@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bb3d45hhc2b7b"
+path="res://.godot/imported/river_flow_step.glsl-64ac26b6fdd220ea61f060c57c953ad0.res"
+
+[deps]
+
+source_file="res://scenes/planet/rivers/river_flow_step.glsl"
+dest_files=["res://.godot/imported/river_flow_step.glsl-64ac26b6fdd220ea61f060c57c953ad0.res"]
+
+[params]
+

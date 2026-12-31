@@ -12,7 +12,7 @@ func test_a_client_writes_only_its_own_look_and_tool() -> void:
 
 func test_every_key_the_clients_send_is_writable() -> void:
 	# What MiningTool, PlayerClient and VrHandsSender send through update_property.
-	for key: String in ["tools", "perforating", "head", "head_yaw", "eye", "vr_hands"]:
+	for key: String in ["tools", "perforating", "head", "head_yaw", "eye", "vr_hands", "voice_reach"]:
 		assert_true(PlayerServer.client_writable({key: 1}).has(key), key)
 
 

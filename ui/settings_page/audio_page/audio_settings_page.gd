@@ -21,7 +21,8 @@ var menu_music : HSlider
 
 func _ready() -> void:
 	menu_music = _menu_music_row()
-	_voice_mode_row()  # before the microphone row's signals are connected: duplicate() copies them
+	_voice_mode_row()
+	_silenced_row()  # before the microphone row's signals are connected: duplicate() copies them
 	general.value = SettingsManager.get_audio_volume("general")
 	music.value = SettingsManager.get_audio_volume("music")
 	menu_music.value = SettingsManager.get_audio_volume("menu_music")
@@ -77,6 +78,30 @@ func _voice_mode_row() -> void:
 			modes.select(modes.item_count - 1)
 	modes.item_selected.connect(func(i: int) -> void: SettingsManager.set_voice_mode(str(modes.get_item_metadata(i))))
 	mic_row.add_sibling(row)
+
+
+## Under the voice mode: hear again the players silenced with the key (VoiceMutes), who may be far by now.
+func _silenced_row() -> void:
+	var mode_row: Node = microphone_device.get_parent().get_parent().get_node("VoiceMode")
+	var row: Node = mode_row.duplicate()
+	row.name = "SilencedVoices"
+	(row.get_node("Label") as Label).text = "%%SET_VOICE_SILENCED"
+	var before: Control = row.get_node("OptionButton")
+	var button := Button.new()
+	button.custom_minimum_size = before.custom_minimum_size
+	button.size_flags_horizontal = before.size_flags_horizontal
+	var refresh := func() -> void:
+		var count: int = VoiceMutes.silenced().size()
+		button.text = tr("%%SET_VOICE_HEAR_AGAIN") % count
+		button.disabled = count == 0
+	button.pressed.connect(func() -> void:
+		VoiceMutes.clear()
+		refresh.call())
+	button.visibility_changed.connect(refresh)
+	refresh.call()
+	before.replace_by(button)
+	before.free()
+	mode_row.add_sibling(row)
 
 
 ## Section headings over the lines, as on the other pages: each before the row it names.

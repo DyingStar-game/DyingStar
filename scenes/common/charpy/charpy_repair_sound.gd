@@ -51,4 +51,4 @@ static func play_if_struck(host: Node3D, before: Dictionary, damage: VehicleDama
 	var at: Variant = stroke_at(before, damage)
 	if at is Vector3:
 		Sfx3D.play_pitched(host, STREAM, VOLUME_DB, FALLOFF_M, DISTANCE_M, Sfx3D.Attenuation.REALISTIC,
-				randf_range(1.0 - PITCH_SPREAD, 1.0 + PITCH_SPREAD), at)
+				randf_range(1.0 - PITCH_SPREAD, 1.0 + PITCH_SPREAD), at, true)

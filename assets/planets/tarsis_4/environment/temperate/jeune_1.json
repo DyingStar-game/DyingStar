@@ -1,0 +1,21 @@
+{
+ "nom": "jeune_1",
+ "etage": "sous_etage",
+ "tronc": true,
+ "hauteur": 4.49,
+ "rayon_h": 1.56,
+ "triangles": [
+  1048,
+  576,
+  152,
+  58
+ ],
+ "pres": true,
+ "niveaux": [
+  9.0,
+  24.0,
+  70.0,
+  420.0
+ ],
+ "ombre": 45.0
+}

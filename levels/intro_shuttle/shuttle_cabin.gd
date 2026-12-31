@@ -68,7 +68,7 @@ const BACK_REAR_LEAN := 0.162
 ## front rail, one looks out of the last right window.
 const STANDING: Array = [
 	[Vector3(-2.2, 0.0, -24.25), 0.0, &"Idle_Rail", [0, 2], [Vector3(-2.25, 0.0, -23.0)]],
-	[Vector3(3.3, 0.0, -11.9), -90.0, &"Idle_FoldArms", [7, 3],
+	[Vector3(3.3, 0.0, -11.9), -90.0, &"ds_idle_5", [7, 3],
 			[Vector3(1.5, 0.0, -12.4), Vector3(1.5, 0.0, -14.35), Vector3(2.25, 0.0, -14.35)]],
 ]
 ## On a standing passenger: their seat ([row, seat]) and the way to it (PackedVector3Array).

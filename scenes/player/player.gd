@@ -360,6 +360,8 @@ var seated_role: String = ""
 ## Movement stance, replicated so remotes show it: 0 = standing, 1 = crouched, 2 = prone. Server-owned —
 ## it caps the speed, resizes the collider, and drives the crouch/crawl animation.
 var stance: int = 0
+## Replicated STATE, the owner's to choose: how far their voice carries, whispered, spoken or shouted (VoiceReach).
+var voice_reach: int = VoiceReach.SPEAK
 ## Replicated STATE, owned by the server: true while nothing holds the body — no gravity area, or the dev
 ## EVA flight. Every client reads it for every avatar (its own and the others'): a body that floats
 ## takes no steps. The server is the only one that knows: a client neither tracks another avatar's
@@ -369,6 +371,8 @@ var floating: bool = false
 ## vertical axis, the brake while there is motion left to cancel). Every client hears it on every avatar
 ## (EvaThrusterSound); the owner also predicts it from its own keys, so the hiss starts with the press.
 var thrusting: bool = false
+## Replicated STATE, owned by the server: in deep water, 1 afloat and still, 2 swimming; 0 out of it, or on their feet in it (Swimmer).
+var swimming: int = 0
 ## Shared belt attachment point (a BoneAttachment3D on the puppet's hip bone, created by CharacterAnimator):
 ## any tool holsters onto it with its own offset, so a stowed tool follows the animated body. Null on the
 ## dedicated server (no puppet).
@@ -449,6 +453,8 @@ var client_last_global_rotation = Vector3.ZERO
 # NPC (server-authoritative). Set on spawn by server.gd; PlayerServer reads these to drive movement.
 ## True when this Player is a server-controlled NPC instead of a networked client.
 var is_npc: bool = false
+## SERVER: how many lines this body has said, for whoever must know that it still talks (CrowdBorrowServer).
+var lines_said: int = 0
 ## Server: this player asked for the clocks of its moves (client.ini debug_move_clocks, through Horizon's
 ## spawn of it): its positions carry servergodot_ms.
 var move_clocks: bool = false
@@ -482,6 +488,9 @@ var god_mode: bool = false
 @export var offline_local_authority: bool = false
 
 var hands_item: Node3D = null
+## CLIENT: a crate taken off the ground, or laid there, with the whole body (crate_gesture.gd), while this one is drawn: made by
+## CharacterAnimator. Null: a crate is in the arms, or down, at once.
+var crate_gesture: RefCounted = null
 
 # Admin cleanup tool (key 2). Built at runtime for the local player only (see _ready).
 var admin_cleanup_tool: AdminCleanupTool = null
@@ -1053,14 +1062,19 @@ func set_screen_in_use(screen: Node3D) -> void:
 ## BODY's world position but silently changes what those stored goal coordinates mean — walking out of
 ## the spawn building reparents building→planet, and the unconverted goal sent the NPC to a wrong world
 ## point. Call this immediately BEFORE any reparent of an NPC: it re-expresses the goal in the incoming
-## parent's frame so the WORLD destination the AI asked for stays the same.
+## parent's frame so the WORLD destination the AI asked for stays the same. So is what it turns to
+## (npc_face_position): an NPC spoken to turned its back on the player.
 func npc_goal_keep_world(new_parent: Node) -> void:
-	if not is_npc or npc_go_to_position == null:
+	var old_parent := get_parent() as Node3D
+	if not is_npc or old_parent == null or not new_parent is Node3D:
 		return
-	var old_parent = get_parent()
-	if old_parent is Node3D and new_parent is Node3D:
-		var goal_world: Vector3 = (old_parent as Node3D).global_transform * npc_go_to_position
-		npc_go_to_position = (new_parent as Node3D).global_transform.affine_inverse() * goal_world
+	npc_go_to_position = same_place(npc_go_to_position, old_parent, new_parent as Node3D)
+	npc_face_position = same_place(npc_face_position, old_parent, new_parent as Node3D)
+
+
+## The point [param at] (null: none) of [param from]'s frame, in [param to]'s.
+static func same_place(at: Variant, from: Node3D, to: Node3D) -> Variant:
+	return null if at == null else to.global_transform.affine_inverse() * (from.global_transform * (at as Vector3))
 
 ## The speed (m/s) the gait asks for: sprint or the wheel-chosen walk speed, capped by the stance,
 ## slowed while aiming or carrying, nothing while perforating. ONE rule for the server, which moves
@@ -1140,6 +1154,11 @@ func apply_torch_mode() -> void:
 	if uv_beam != null:
 		uv_beam.light_energy = torch_uv_beam_energy
 		uv_beam.visible = torch_uv
+
+
+## CLIENT: what this body says and whom it speaks to, null on the server.
+func speech() -> PlayerSpeech:
+	return (_role as PlayerClient).speech if _role is PlayerClient else null
 
 
 func server_send_properties_to_client(data: Dictionary):
@@ -1323,11 +1342,20 @@ func server_toggle_lying(bed: Node3D) -> void:
 	if _role != null and _role.has_method("server_toggle_lying"):
 		_role.server_toggle_lying(bed)
 
+## What Horizon still holds of a body's last session and is over in this one: the last line it said (whoever left before it
+## was wiped came back saying it, and an NPC answered it), the citizen it stood for (CrowdBorrowServer).
+const OVER_AT_SPAWN := { "conversation": null, "shout": null, "lent": null }
+
 ## Server: tell Horizon and every client the posture this server holds for the body (see
-## PlayerServer.spawn_state). Called once the player is registered and its updates are wired.
-func server_publish_spawn_state() -> void:
+## PlayerServer.spawn_state). Called once the player is registered and its updates are wired. [param is_handed_over]: it comes
+## from another server in the middle of what it does, whom it stands for is not over (CrowdBorrowServer.adopt says so if it is).
+func server_publish_spawn_state(is_handed_over := false) -> void:
 	if _role != null and _role.has_method("spawn_state"):
-		server_send_properties_to_client(_role.spawn_state())
+		var state: Dictionary = _role.spawn_state()
+		state.merge(OVER_AT_SPAWN)
+		if is_handed_over:
+			state.erase("lent")
+		server_send_properties_to_client(state)
 
 func server_action_received(data: Dictionary) -> void:
 	# Server authority: delegate to the PlayerServer role (only the dedicated server receives this).
@@ -1346,7 +1374,6 @@ func server_unseat_in_place(ends_ride: bool = true) -> Dictionary:
 ## it cannot be had again.
 func server_reseat(kept: Dictionary) -> bool:
 	return _role != null and _role.has_method("reseat") and _role.reseat(kept)
-
 
 ## SERVER: walk this body back [param distance] m along the world direction [param dir], facing the way it looks
 ## (a mine layer it broke falls in front of it). The client role has no such method.

@@ -1,0 +1,22 @@
+{
+ "nom": "dry_branch_2",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 0.22,
+ "rayon_h": 1.0,
+ "triangles": [
+  4000,
+  1000,
+  260,
+  114
+ ],
+ "pres": true,
+ "niveaux": [
+  7,
+  16,
+  34,
+  400
+ ],
+ "fondu": 0.08,
+ "epars": true
+}

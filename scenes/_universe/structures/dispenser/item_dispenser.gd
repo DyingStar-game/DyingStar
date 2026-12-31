@@ -310,6 +310,7 @@ func screen_event(event: Dictionary) -> void:
 	Sfx3D.configure(_fan, sfx_delivery, sfx_delivery_db, sfx_delivery_falloff, sfx_delivery_distance,
 			sfx_delivery_attenuation)
 	_fan.play(total - left)
+	WorldSounds.follow(_fan)
 	get_tree().create_timer(left).timeout.connect(_fan.stop)
 
 

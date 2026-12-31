@@ -1,0 +1,14 @@
+{
+ "nom": "heliconia_1",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 1.92,
+ "rayon_h": 2.77,
+ "triangles": [
+  31650,
+  2502,
+  766,
+  524
+ ],
+ "pres": true
+}

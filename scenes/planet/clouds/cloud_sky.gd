@@ -17,6 +17,7 @@ const CloudGpuScript := preload("res://scenes/planet/clouds/cloud_gpu.gd")
 const CloudCoverScript := preload("res://scenes/planet/clouds/cloud_cover.gd")
 const RainFallScript := preload("res://scenes/planet/clouds/rain_fall.gd")
 const StormFlashesScript := preload("res://scenes/planet/clouds/storm_flashes.gd")
+const FoliageField := preload("res://scenes/planet/nova/foliage/foliage_field.gd")
 ## Under this height (m) one is under the clouds, over that one the rain has not begun to fall.
 const RAIN_UNDER_M := Vector2(900.0, 1700.0)
 ## How often the wind and the wet of the ground are read (s), and how fast they glide to it (per second).
@@ -224,7 +225,7 @@ func _fall_and_flash(eye: Vector3, frame: Basis, height: float) -> void:
 		player.camera.add_child(_rain)
 	if _body.planet_data.sea_surface and height < _body.planet_data.sea_level():
 		open = 0.0  # under the sea
-	var falls := over.z * open * (1.0 - smoothstep(RAIN_UNDER_M.x, RAIN_UNDER_M.y, height))
+	var falls := over.z * open * (1.0 - smoothstep(RAIN_UNDER_M.x, RAIN_UNDER_M.y, height)) * (1.0 - 0.75 * FoliageField.roofed)
 	var light := Vector3(soft_light.r, soft_light.g, soft_light.b)
 	if gpu.probe.size() >= 12:
 		light += Vector3(gpu.probe[0], gpu.probe[1], gpu.probe[2]) * gpu.probe[7]
@@ -239,7 +240,9 @@ func _fall_and_flash(eye: Vector3, frame: Basis, height: float) -> void:
 	_rain.strength = 0.0 if flash > _flash * 1.1 + 0.02 + FLASH_SHOWS * light.y else minf(_rain.strength + _delta * 25.0, 1.0)
 	_flash = flash
 	light += Vector3(0.78, 0.86, 1.0) * flash
-	_rain.advance(_body, eye, frame, player.camera.global_basis.orthonormalized(), falls, wind, light, _delta)
+	# the crowns stop the wind as they stop the rain
+	var blown := wind * (1.0 - 0.88 * FoliageField.roofed)
+	_rain.advance(_body, eye, frame, player.camera.global_basis.orthonormalized(), falls, blown, light, _delta)
 
 
 ## The water a gale tears up round the eye: one sees no farther than some hundred metres. [param light] comes from all round, it rains

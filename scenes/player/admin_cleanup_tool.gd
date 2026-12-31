@@ -57,7 +57,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_active(not _active)
 		return
 	# Left click deletes the current target while the tool is active.
-	if _active and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	if _active and event.is_action_pressed(&"perforate"):
 		_delete_target()
 
 ## Activate/deactivate the tool. Activating stows the player's other tool (exclusivity).

@@ -1,0 +1,21 @@
+{
+ "nom": "erable_1",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 22.6,
+ "rayon_h": 10.02,
+ "triangles": [
+  39336,
+  12318,
+  3086,
+  1066
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 12.194,
+  "rayon_h": 10.219,
+  "centre": 11.223
+ }
+}

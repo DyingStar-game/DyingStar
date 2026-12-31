@@ -66,7 +66,7 @@ func before_each() -> void:
 	_body.add_child(_puppet)
 	var anim: AnimationPlayer = _puppet.get_node("AnimationPlayer")
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	anim.play("Idle")
+	anim.play("ds_idle")
 	anim.advance(0.5)
 	_skeleton = _puppet.find_children("*", "Skeleton3D", true, false)[0]
 	_camera = Camera3D.new()
@@ -98,6 +98,16 @@ func test_a_far_body_does_nothing() -> void:
 	assert_false(_rigs.at_work(DT))
 	for rig: SkeletonModifier3D in [_rigs._feet, _rigs._gaze, _rigs._hands]:
 		assert_false(rig.active, "%s sleeps" % rig.name)
+
+
+func test_feet_that_are_right_as_the_clip_has_them_are_left_there() -> void:
+	_live(0.5)
+	assert_eq(_rigs._feet.grounded, 0.0)
+	_rigs.exact_feet = true
+	_live(BodyRigs.FEET_IN_S * 0.5)
+	assert_between(_rigs._feet.grounded, 0.2, 0.8, "little by little, as the clip comes in")
+	_live(BodyRigs.FEET_IN_S)
+	assert_eq(_rigs._feet.grounded, 1.0)
 
 
 func test_a_near_body_has_its_feet_on_the_ground() -> void:
@@ -132,6 +142,23 @@ func test_a_crate_carried_is_held_by_both_hands() -> void:
 	_body.carries = false
 	_live(0.6)
 	assert_false(_hands().holds(0) or _hands().holds(1), "put down: free again")
+
+
+func test_a_crate_square_to_the_body_is_held_by_its_edges() -> void:
+	_carry()
+	_live(0.6)
+	assert_eq(_hands()._holds[0].grip, BodyHands.Grip.EDGE, "the fingers under it")
+	var crate: RigidBody3D = _rigs._load
+	crate.basis = Basis(Vector3.UP, PI / 2.0)
+	_live(0.6)
+	assert_eq(_hands()._holds[0].grip, BodyHands.Grip.EDGE, "turned to another of its sides as well")
+	crate.basis = Basis(Vector3.UP, 0.6)
+	_live(0.6)
+	assert_eq(_hands()._holds[0].grip, BodyHands.Grip.ROUND, "turned askew, its edges are not where its box has them")
+	assert_true(_hands().holds(0) and _hands().holds(1), "it is held all the same")
+	crate.basis = Basis.IDENTITY
+	(crate.get_child(0) as CollisionShape3D).shape = SphereShape3D.new()
+	assert_false(BodyRigs.has_edges(crate, crate.basis), "a boulder has none")
 
 
 # Was (2026-12-25): off the screen the three rigs went on with the skeleton, and back on it the feet and the hands were seen on their
@@ -298,7 +325,7 @@ func test_the_fingertips_touch_what_is_worked() -> void:
 		for side in 2:
 			var held: Array = BodyRigs.touching(point, side)
 			assert_eq(held[0], point)
-			assert_true(held[4], "touched with the tip of the index")
+			assert_eq(held[4], BodyHands.Grip.POINTS, "touched with the tip of the index")
 			assert_lt((held[2] as Vector3).z, -0.5, "pointing ahead")
 			assert_lt((held[1] as Vector3).y, 0.0, "the palm down")
 			assert_lt((held[1] as Vector3).x * (1.0 if side == 1 else -1.0), 0.0, "and turned in")

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/own_color": 0.0,
+"ground/tint": Color(0.273, 0.273, 0.273, 1),
+"ground/layer2_tint": Color(0.316, 0.313, 0.304, 1),
+"ground/layer3_tint": Color(0.37, 0.363, 0.344, 1),
+"ground/sparkle_strength": 0.0,
+"ground/relief_min_m": -1.5,
+"ground/relief_max_m": 2.5,
+"ground/relief_wavelength_m": 400.0
+}
+note = "Plaine poussiereuse de Tarsis 4 : loess beige. (carte du 22/12/2026)"

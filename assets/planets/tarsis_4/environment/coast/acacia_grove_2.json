@@ -1,0 +1,24 @@
+{
+ "nom": "acacia_grove_2",
+ "etage": "canopee",
+ "tronc": false,
+ "hauteur": 13.27,
+ "rayon_h": 124.34,
+ "triangles": [
+  434,
+  248
+ ],
+ "pres": false,
+ "niveaux": [
+  4500,
+  9000
+ ],
+ "fondu": 0.15,
+ "arrivee": 0.3,
+ "depuis": [
+  1500,
+  2900
+ ],
+ "ombre": 0,
+ "epars": true
+}

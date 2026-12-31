@@ -1,0 +1,21 @@
+{
+ "nom": "hetre_2",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 28.67,
+ "rayon_h": 12.35,
+ "triangles": [
+  43802,
+  13760,
+  3446,
+  1156
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 15.435,
+  "rayon_h": 12.602,
+  "centre": 14.312
+ }
+}

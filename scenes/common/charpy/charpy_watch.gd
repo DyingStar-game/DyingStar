@@ -25,7 +25,13 @@ extends Node
 ## (false = the formula), "patch" (how wide the contact was: {"major": m, "minor": m, "axis": global unit
 ## vector of the major extent}, from the spread of the contact points across the normal: a pole touches
 ## along a line, a wall over the whole face) and "slide" (global, m/s: the other body's velocity relative
-## to this one along the surface, before the blow: a scrape rather than a head-on hit).
+## to this one along the surface, before the blow: a scrape rather than a head-on hit) and "local" (the
+## point in this body's own frame when it was hit: a body that crumples goes on moving through the blow).
+##
+## A body that crumples (CharpyCrash) is told at the FIRST tick of the blow, by its charpy_struck(blow) method:
+## "other", "velocity" and "drift" (its own and the other's before it, m/s), "point", "normal", "points". It says
+## with charpy_velocity() what it will leave with, since it may still be going through the blow when the window
+## closes, and with charpy_is_crashing() that a contact met on the way is the same blow.
 ##
 ## A slow SQUEEZE (a lift coming down on a truck) loses no speed and opens no impact: CharpyCrush measures it
 ## (the work of the body's crush force) and it is delivered the same way, "kind" "static", "crush" true.
@@ -156,7 +162,10 @@ func _take_row(index: int, contact: int, closing: float) -> void:
 	var other_id := other.get_instance_id() if other != null else 0
 	var key := _pair_key(body.get_instance_id(), other_id)
 	var impact: Dictionary = _open.get(key, {})
-	if impact.is_empty():
+	var first := impact.is_empty()
+	if first:
+		if body.has_method(&"charpy_is_crashing") and body.call(&"charpy_is_crashing"):
+			return  # still in the blow that opened before
 		impact = _open_impact(body, other)
 		_open[key] = impact
 	# Each side's own shape where it closed fastest: the receiver's zone, whichever side saw the peak.
@@ -173,6 +182,28 @@ func _take_row(index: int, contact: int, closing: float) -> void:
 	impact.point = state.get_contact_local_position(contact)
 	impact.normal = state.get_contact_local_normal(contact)
 	impact.seen_by = body
+	for b: Object in impact.bodies:
+		if b is Node3D:
+			impact.locals[b.get_instance_id()] = (b as Node3D).to_local(impact.point as Vector3)
+	if first:
+		_tell_struck(impact, state)
+
+
+## The first tick of [param impact], read from [param state] (its body's): told to those of the pair that crumple.
+func _tell_struck(impact: Dictionary, state: PhysicsDirectBodyState3D) -> void:
+	var bodies: Array = impact.bodies
+	var before: Array = impact.before
+	var points := PackedVector3Array()
+	for i in state.get_contact_count():
+		if bodies.size() == 1 or state.get_contact_collider_object(i) == bodies[1]:
+			points.append(state.get_contact_local_position(i))  # global, despite the name
+	for i in bodies.size():
+		var struck: Object = bodies[i]
+		if struck is RigidBody3D and struck.has_method(&"charpy_struck") and is_watching(struck):
+			var normal: Vector3 = impact.normal
+			struck.call(&"charpy_struck", {"other": bodies[1 - i] if bodies.size() > 1 else null, "velocity": before[i],
+					"drift": before[1 - i] if bodies.size() > 1 else Vector3.ZERO, "point": impact.point,
+					"normal": normal if i == 0 else -normal, "points": points})
 
 
 ## A new impact between [param body] and [param other]: who they are, and their velocities before it.
@@ -190,7 +221,7 @@ func _open_impact(body: RigidBody3D, other: Object) -> Dictionary:
 			measured = false  # no velocity from before the blow: the formula will say
 	return {"t": _clock, "until": _clock + WINDOW_S, "bodies": bodies, "before": before, "measured": measured,
 			"other": other, "kind": _kind_of(other), "closing_ms": 0.0, "point": Vector3.ZERO, "normal": Vector3.ZERO,
-			"seen_by": body, "shapes": {}, "points": PackedVector3Array()}
+			"seen_by": body, "shapes": {}, "points": PackedVector3Array(), "locals": {}}
 
 
 ## Finish the impacts whose window is over: energy, receiver, report.
@@ -239,7 +270,8 @@ func _deliver(impact: Dictionary, body: Node3D, energy: float, share: float, aud
 			"shape": int((impact.shapes.get(body.get_instance_id(), [0.0, -1]) as Array)[1]),
 			"body": body, "other": other, "kind": _kind_of(other), "bodies": bodies, "measured": impact.measured, "t": impact.t,
 			"patch": patch_of(impact.points, normal), "slide": _slide(impact, body, normal),
-			"crush": impact.get("crush", false)}
+			"crush": impact.get("crush", false),
+			"local": (impact.get("locals", {}) as Dictionary).get(body.get_instance_id(), body.to_local(impact.point as Vector3))}
 	if OS.is_debug_build():
 		print("[Charpy] %s <- %s (%s%s): %.1f km/h, %.0f J, its share %.0f J%s, shape %d%s" % [body.name,
 				str(other.name) if other is Node else "?", out.kind, ", crushed" if out.crush else "", out.closing_ms * 3.6,
@@ -326,7 +358,7 @@ func _energy(impact: Dictionary) -> float:
 			var b: Object = bodies[i]
 			if not _moves(b):
 				continue
-			var after := (b as RigidBody3D).linear_velocity
+			var after: Vector3 = b.call(&"charpy_velocity") if b.has_method(&"charpy_velocity") else (b as RigidBody3D).linear_velocity
 			lost += 0.5 * (b as RigidBody3D).mass * ((impact.before[i] as Vector3).length_squared()
 					- after.length_squared())
 		return maxf(lost, 0.0)

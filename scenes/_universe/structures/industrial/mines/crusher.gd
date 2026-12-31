@@ -9,8 +9,7 @@ extends OreProcessor
 ## Absolute spread of the output purity around the stock's purity.
 const OUTPUT_PURITY_SPREAD := 0.05
 
-## Matter waiting to be packed, per mineral id: {"ore_m3", "gangue_m3", "gangue_kg"}. Server only.
-var _stock: Dictionary = {}
+# _stock: matter waiting to be packed, per mineral id: {"ore_m3", "gangue_m3", "gangue_kg"}.
 
 
 ## A piece the miner has cut down to carrying size (the perforator's job), with ore in it. Whole rocks

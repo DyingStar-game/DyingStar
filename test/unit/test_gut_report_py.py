@@ -21,6 +21,7 @@ _REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(_REPO, "tools", "ci"))
 
 import gut_report  # noqa: E402
+import run_gut_parallel  # noqa: E402
 
 PASSING = """<?xml version="1.0" encoding="UTF-8"?>
 <testsuites name="GutTests" failures="0" tests="2">
@@ -106,6 +107,62 @@ class TestVerdict(unittest.TestCase):
     def test_the_slowest_scripts_are_listed(self) -> None:
         _code, _out, summary = self._run(FAILING)
         self.assertIn("| 3.0 | `test/unit/test_b.gd` |", summary)
+
+
+class TestSeveralProcesses(unittest.TestCase):
+    """The suite split by run_gut_parallel.py: one report per process, one verdict."""
+
+    def setUp(self) -> None:
+        self._dir = tempfile.TemporaryDirectory()
+        self.dir = Path(self._dir.name)
+
+    def tearDown(self) -> None:
+        self._dir.cleanup()
+
+    def _run_all(self, xmls: list, expect: list) -> tuple[int, str]:
+        argv = ["--summary", str(self.dir / "all.md"), "--expect", *expect]
+        for i, xml in enumerate(xmls):
+            path = self.dir / f"{i}.xml"
+            if xml is not None:
+                path.write_text(xml, encoding="utf-8")
+            (self.dir / f"{i}.log").write_text("", encoding="utf-8")
+            argv += ["--xml", str(path), "--log", str(self.dir / f"{i}.log")]
+        with redirect_stdout(io.StringIO()):
+            code = gut_report.main(argv)
+        return code, (self.dir / "all.md").read_text(encoding="utf-8")
+
+    def test_the_reports_are_added_up(self) -> None:
+        code, summary = self._run_all([PASSING, PASSING], ["test/unit/test_a.gd"])
+        self.assertEqual(code, 0)
+        self.assertIn("4 tests, **0 failing**, 2 pending", summary)
+
+    def test_one_failing_process_fails_the_run(self) -> None:
+        code, summary = self._run_all([PASSING, FAILING], ["test/unit/test_a.gd", "test/unit/test_b.gd"])
+        self.assertEqual(code, 1)
+        self.assertIn("`test_broken`", summary)
+
+    def test_one_missing_report_fails_the_run(self) -> None:
+        self.assertEqual(self._run_all([PASSING, None], ["test/unit/test_a.gd"])[0], 1)
+
+    def test_a_script_in_no_report_fails_the_run(self) -> None:
+        code, summary = self._run_all([PASSING], ["test/unit/test_a.gd", "test/unit/test_lost.gd"])
+        self.assertEqual(code, 1)
+        self.assertIn("test/unit/test_lost.gd", summary)
+
+    def test_every_script_is_given_out_once(self) -> None:
+        scripts = [f"test/unit/test_{i}.gd" for i in range(50)]
+        shares = run_gut_parallel.share_out(scripts, 8, {scripts[3]: 90.0, scripts[7]: 60.0, "gone.gd": 5.0})
+        self.assertEqual(sorted(s for share in shares for s in share), sorted(scripts))
+        self.assertIn([scripts[3]], shares, "the longest is alone")
+        self.assertEqual(len(run_gut_parallel.share_out(scripts[:3], 8, {})), 3, "no process without a script")
+
+    def test_scripts_named_on_the_command_line(self) -> None:
+        self.assertEqual(run_gut_parallel.named_scripts("res://test/unit/test_b.gd, test/unit/test_a.gd,"),
+                         ["test/unit/test_a.gd", "test/unit/test_b.gd"], "as the reports name them")
+        self.assertEqual(run_gut_parallel.named_scripts(""), [], "an empty list is no list: the run fails")
+
+    def test_the_longest_scripts_file_reads(self) -> None:
+        self.assertTrue(run_gut_parallel.read_weights(run_gut_parallel.SLOWEST))
 
 
 if __name__ == "__main__":

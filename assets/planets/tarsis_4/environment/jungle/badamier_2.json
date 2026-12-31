@@ -1,0 +1,21 @@
+{
+ "nom": "badamier_2",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 31.53,
+ "rayon_h": 12.18,
+ "triangles": [
+  51906,
+  11372,
+  2540,
+  986
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 16.024,
+  "rayon_h": 12.419,
+  "centre": 15.718
+ }
+}

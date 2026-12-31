@@ -3,7 +3,7 @@ extends GutTest
 ## crouched (in EVA, at the wheel), the next session's client and Horizon still held it, the server
 ## stood, and the stand-up asked was no change to it — no answer, stuck crouched.
 
-const STANDING := {"stance": 0, "floating": false, "thrusting": false, "seat": ""}
+const STANDING := {"stance": 0, "floating": false, "thrusting": false, "swimming": 0, "seat": ""}
 
 
 class FakeSeat extends Node3D:
@@ -33,7 +33,7 @@ func test_the_published_posture_is_the_one_the_server_holds() -> void:
 	var role := _role_of(player)
 	role._stance = 2
 	player.floating = true
-	assert_eq(role.spawn_state(), {"stance": 2, "floating": true, "thrusting": false, "seat": ""},
+	assert_eq(role.spawn_state(), {"stance": 2, "floating": true, "thrusting": false, "swimming": 0, "seat": ""},
 			"a body handed over keeps its posture")
 	role.free()
 	player.free()
@@ -58,6 +58,19 @@ func test_the_posture_goes_out_on_the_player_update() -> void:
 	player.client_uuid = "p1"
 	watch_signals(player)
 	player.server_publish_spawn_state()
-	assert_signal_emitted_with_parameters(player, "hs_server_player_update", ["p1", STANDING])
+	assert_signal_emitted_with_parameters(player, "hs_server_player_update",
+			["p1", STANDING.merged({ "conversation": null, "shout": null, "lent": null })])
+	role.free()
+	player.free()
+
+
+func test_whom_a_body_stands_for_outlives_a_change_of_server() -> void:
+	var player := Player.new()
+	var role := _role_of(player)
+	player.client_uuid = "p1"
+	watch_signals(player)
+	player.server_publish_spawn_state(true)
+	assert_signal_emitted_with_parameters(player, "hs_server_player_update",
+			["p1", STANDING.merged({ "conversation": null, "shout": null })])
 	role.free()
 	player.free()

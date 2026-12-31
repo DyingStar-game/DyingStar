@@ -130,6 +130,8 @@ var _readers: Dictionary = {}  # DustGround or &"eye" -> [CaveGround (null: the 
 var _far_scroll: Vector3 = Vector3.ZERO
 ## client.ini debug_no_dust_layer: the layer off (its cost and its look).
 var _no_dust_layer: bool = ClientConfig.get_bool("debug_no_dust_layer", false)
+## The forest round the eye holds its ground (its share of the dust not lifted): no dust blows from under trees.
+const FoliageField := preload("res://scenes/planet/nova/foliage/foliage_field.gd")
 ## client.ini `debug_storm_tau=<optical depth>`: a storm's dust at the eye whatever the weather (-1: the
 ## weather's), to look at the world in a storm on a stack whose weather is calm. This client only: the server's
 ## weather, the alarms and the forces are untouched.
@@ -169,7 +171,7 @@ func update(renderer: AtmosphereRenderer, planet: Planet, observer_world_pos: Ve
 	# horizon every ~20 s while the wind hovered at the lift threshold (2026-11-25). The gusts show in
 	# the streaks that stream past (the noise), not in the layer's density.
 	var wind_mean: float = float(sample.get("wind_mean_speed_m_s", sample.get("wind_speed_m_s", 0.0)))
-	var bare: float = 0.0 if _no_dust_layer else 1.0
+	var bare: float = 0.0 if _no_dust_layer else 1.0 - FoliageField.forest
 	var storm: float = 0.0 if _no_dust_layer else renderer.dust_sea.storm_tau(sample)
 	_dust_target = _density_of(wind_mean, sample, bare, storm)
 	_far_target = _dust_target

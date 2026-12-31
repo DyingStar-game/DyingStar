@@ -192,3 +192,17 @@ func test_a_crate_counts_the_metal_it_holds_in_whole_kilograms() -> void:
 func test_the_refinery_shows_the_metal_it_holds_in_kilograms() -> void:
 	assert_eq(Refinery.held_text(37.6, 50.4), "38 / 50 kg")
 	assert_eq(Refinery.held_text(0.0, 50.0), "0 / 50 kg")
+
+
+## The matter taken in comes back with the machine's state: a server that restarts lost it (audit, 2026-12-27).
+func test_the_ore_taken_in_comes_back_with_the_machine() -> void:
+	var was: Variant = GameOrchestrator.current_network_role
+	GameOrchestrator.current_network_role = GameOrchestrator.NetworkRole.SERVER
+	for machine: OreProcessor in [Crusher.new(), Refinery.new()]:
+		var kept: Dictionary = JSON.parse_string(JSON.stringify({"stock": _stock_at("gold", 0.2, 0.6)}))
+		machine.apply_prop_data({"data": kept})
+		assert_eq(machine._stock, kept.stock)
+		machine.apply_prop_data({"data": {"stock": {}}})
+		assert_eq(machine._stock, kept.stock, "what is counted here is not replaced")
+		machine.free()
+	GameOrchestrator.current_network_role = was

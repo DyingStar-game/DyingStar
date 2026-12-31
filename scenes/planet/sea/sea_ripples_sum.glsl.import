@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://x0wwbpcuy5fn"
+path="res://.godot/imported/sea_ripples_sum.glsl-e807a4ce83afccd50c6edd4b2cf1d954.res"
+
+[deps]
+
+source_file="res://scenes/planet/sea/sea_ripples_sum.glsl"
+dest_files=["res://.godot/imported/sea_ripples_sum.glsl-e807a4ce83afccd50c6edd4b2cf1d954.res"]
+
+[params]
+

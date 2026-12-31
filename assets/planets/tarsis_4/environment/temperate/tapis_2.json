@@ -1,0 +1,14 @@
+{
+ "nom": "tapis_2",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 0.23,
+ "rayon_h": 3.15,
+ "triangles": [
+  10124,
+  510,
+  112,
+  26
+ ],
+ "pres": true
+}

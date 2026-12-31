@@ -1,0 +1,21 @@
+{
+ "nom": "araucaria_1",
+ "etage": "emergent",
+ "tronc": true,
+ "hauteur": 45.56,
+ "rayon_h": 11.32,
+ "triangles": [
+  62020,
+  19548,
+  6638,
+  1904
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 23.358,
+  "rayon_h": 11.546,
+  "centre": 22.781
+ }
+}

@@ -6,8 +6,13 @@ extends RefCounted
 ##
 ## Pure helpers, so a test can pin the limits without standing up a body.
 
-## Longest line a speaker may say (characters). A longer one is REJECTED, not cut: the speaker is told
-## and rewrites it, instead of seeing half a sentence go out.
+## How far (m) a voice carries. Horizon sends speech no further, a step aside (`player_def.json`, zone 3).
+const RANGE_M := 8.0
+## How far (m) what is written in the chat carries: shouted, to nobody in particular (`player_def.json`, zone 4).
+const SHOUT_RANGE_M := 25.0
+
+## Longest line a PLAYER may say (characters). A longer one is REJECTED, not cut: the speaker is told
+## and rewrites it, instead of seeing half a sentence go out. An NPC's is said in several lines ([method split]).
 const MAX_LENGTH: int = 120
 ## Shortest gap (s) between two lines of the same player; anything sooner is rejected (anti-spam).
 ## Not applied to an NPC: its lines are already paced by the dialog queue, and the AI pushes a whole
@@ -43,13 +48,35 @@ static func check(raw: String, since_last: float, queued: int, is_npc: bool = fa
 	var text := sanitize(raw)
 	if text.is_empty():
 		return ERR_EMPTY
-	if text.length() > MAX_LENGTH:
+	if text.length() > MAX_LENGTH and not is_npc:
 		return ERR_TOO_LONG
 	if not is_npc and since_last < MIN_INTERVAL:
 		return ERR_TOO_FAST
 	if queued >= (MAX_QUEUED_NPC if is_npc else MAX_QUEUED):
 		return ERR_QUEUE_FULL
 	return ""
+
+
+## [param text] in lines of at most [param longest] characters, cut after a sentence when one ends in the second
+## half of the line, else between two words. Pure.
+static func split(text: String, longest: int = MAX_LENGTH) -> PackedStringArray:
+	var lines := PackedStringArray()
+	var rest := text.strip_edges()
+	while rest.length() > longest:
+		var cut := 0
+		for i in range(longest - 1, longest >> 1, -1):
+			if rest[i] in ".!?…" and rest[i + 1] == " ":
+				cut = i + 1
+				break
+		if cut == 0:
+			cut = rest.rfind(" ", longest)
+		if cut <= 0:
+			cut = longest  # one endless word
+		lines.append(rest.substr(0, cut).strip_edges())
+		rest = rest.substr(cut).strip_edges()
+	if not rest.is_empty():
+		lines.append(rest)
+	return lines
 
 
 ## Each rejection reason's message, spelled out: test_localisation_keys finds the keys the code uses
@@ -60,6 +87,22 @@ const _MESSAGE_KEYS: Dictionary = {
 	ERR_TOO_FAST: "%%CHAT_SAY_REJECTED_TOO_FAST",
 	ERR_QUEUE_FULL: "%%CHAT_SAY_REJECTED_QUEUE_FULL",
 }
+
+
+## The language of a line: the primary subtag of a locale the speaker sent ("fr_FR" -> "fr", "en-US" -> "en"),
+## lower case, two or three letters; "" when absent or not a locale. It is a hint for whoever reads the line
+## (an NPC answers in it), never trusted for anything else. Pure.
+static func language_of(sent: Variant) -> String:
+	if typeof(sent) != TYPE_STRING:
+		return ""
+	var primary: String = str(sent).strip_edges().to_lower().split("_")[0].split("-")[0]
+	if primary.length() < 2 or primary.length() > 3:
+		return ""
+	for i in primary.length():
+		var code := primary.unicode_at(i)
+		if code < 97 or code > 122:
+			return ""
+	return primary
 
 
 ## Localisation key of the message shown to the speaker for a rejection reason.

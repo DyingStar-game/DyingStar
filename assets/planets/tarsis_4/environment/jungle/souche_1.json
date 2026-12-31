@@ -1,0 +1,14 @@
+{
+ "nom": "souche_1",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 0.89,
+ "rayon_h": 5.09,
+ "triangles": [
+  24350,
+  1092,
+  412,
+  144
+ ],
+ "pres": true
+}

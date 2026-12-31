@@ -33,7 +33,7 @@ const TIMEOUT_S: float = 10.0
 ## Environment override for the social base url (the chart/kube way). Wins over server.ini.
 const ENV_URL: String = "SOCIAL_API_URL"
 ## Base url when neither the environment nor server.ini says otherwise: the in-cluster gateway.
-const DEFAULT_URL: String = "http://service.dyingstar.local/social"
+const DEFAULT_URL: String = "http://services.dyingstar.local/social"
 ## server.ini section and key holding the base url. `url=""` there disables the heartbeat even
 ## when auth is configured.
 const INI_SECTION: String = "social"
@@ -193,6 +193,12 @@ func _beat() -> void:
 				"presence batch")
 		if sent:
 			_note_presence_ok(entries.size(), _unknown_ids_of(_last_response))
+			var report: Dictionary = silenced_report(entries, _last_response)
+			if not report.is_empty():
+				ServerNetwork.send_message({"namespace": "players", "event": "silenced", "data": report}, "silenced")
+			var barred: Array = barred_of(_last_response)
+			if not barred.is_empty():
+				ServerNetwork.send_message({"namespace": "players", "event": "barred", "data": barred}, "barred")
 
 	# Playtime: one delta per player, computed and re-checked here — a player who quit while the
 	# batch above was in flight has already had their leaving flush from on_player_left().
@@ -284,6 +290,27 @@ func _note_presence_ok(count: int, unknown: String) -> void:
 	if unknown != "":
 		push_warning("[SocialHeartbeat] presence batch accepted but these ids are UNKNOWN to "
 				+ "social (they stay offline until their profile is known): %s" % unknown)
+
+
+## What Horizon is told after a batch: all the players of [param entries], and those of them [param response]
+## says may not speak (a mute, a suspension, a ban), whose voice it takes away. Empty with an older service
+## that says nothing of it: then nothing changes.
+static func silenced_report(entries: Array, response: Variant) -> Dictionary:
+	var data: Variant = (response as Dictionary).get("data") if response is Dictionary else null
+	var silenced: Variant = (data as Dictionary).get("silenced") if data is Dictionary else null
+	if not (silenced is Array):
+		return {}
+	return {
+		"players": entries.map(func(entry: Dictionary) -> String: return str(entry["playerId"])),
+		"silenced": silenced,
+	}
+
+
+## The players [param response] says are suspended or banned, as Horizon is told of them to put them out.
+static func barred_of(response: Variant) -> Array:
+	var data: Variant = (response as Dictionary).get("data") if response is Dictionary else null
+	var barred: Variant = (data as Dictionary).get("barred") if data is Dictionary else null
+	return barred if barred is Array else []
 
 
 ## The "unknown" ids of a presence-batch answer, sorted and joined — or "" when the response

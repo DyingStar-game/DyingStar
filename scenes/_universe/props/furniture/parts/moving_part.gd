@@ -87,13 +87,14 @@ func refusal(player: Node) -> String:
 
 ## SERVER: as asked for its occupant; anyone else may only shut it (anyone_may_shut), whatever they ask.
 func server_use(player: Node, data: Dictionary) -> void:
-	if anyone_may_shut and super.refusal(player) != "":
+	if anyone_may_shut and super.refusal(player) != "" and not bool(data.get("intrusion", false)):
 		data = {"on": false}
 	super(player, data)
 
 
 func _play(stream: AudioStream) -> void:
-	Sfx3D.play_pitched(_leaf, stream, sfx_db, 2.0, 15.0, Sfx3D.Attenuation.VERY_SHORT, randf_range(0.95, 1.05))
+	Sfx3D.play_pitched(_leaf, stream, sfx_db, 2.0, 15.0, Sfx3D.Attenuation.VERY_SHORT, randf_range(0.95, 1.05),
+			Vector3.ZERO, true)
 
 
 ## The leaf's pose [param t] of the way open (0 shut, 1 open), from its shut pose [param rest].

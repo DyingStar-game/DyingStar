@@ -398,6 +398,10 @@ func _refresh() -> void:
         _measure_limits()
     if server and not lift_spawned:
         _spawn_lift()
+    if not server and get_node_or_null("Crowd") == null:
+        var crowd := MineCrowd.new()
+        crowd.name = "Crowd"
+        add_child(crowd)
 
 
 ## A stable seed from the mine's uuid (never 0).

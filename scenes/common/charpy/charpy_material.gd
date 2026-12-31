@@ -18,6 +18,8 @@ extends RefCounted
 ## (The block is read here already; the material schema and the Blender exporter will carry it once the
 ## library's pending pull requests are merged.)
 ##
+## The crash solver (CharpyCrash) reads them: what a body is made of (beside_steel) and what it hits (crush_pa, hollow_pa).
+##
 ## Sources, from the Charpy R&D report (2026-12-07): densities, strengths and hardnesses of steel A36,
 ## aluminium 6061-T6, annealed glass, concrete, polycarbonate and rubber from Wikipedia (Ultimate tensile
 ## strength, Polycarbonate, Mohs scale), Young's moduli from Engineering Toolbox. Every toughness is an order
@@ -60,20 +62,30 @@ const PRESETS := {
 			"brittle": false, "mohs": 3.0, "source": "reference"},
 	"soft_organic": {"density_kg_m3": 1000.0, "strength_mpa": 0.5, "young_gpa": 0.01, "fracture_mj_m3": -1.0,
 			"brittle": true, "mohs": 1.0, "source": "reference"},
+	"soil": {"density_kg_m3": 1600.0, "strength_mpa": 0.4, "young_gpa": 0.05, "fracture_mj_m3": 0.02,
+			"brittle": false, "mohs": 7.0, "source": "reference"},  # firm loose ground: its strength is what it bears
 }
 
 ## The preset of each family of the library. "energy" (lamp lenses, level-design gizmos) are polycarbonate
 ## like a headlight lens; "fabric" is the aluminium mesh; "composite" the blockout placeholders; "ground",
 ## "gravel", "rock" what a vehicle hits on a planet (terrain is never damaged, but its hardness and
-## stiffness share the blow); "lava" its crust, the heat being the environment step's business.
+## stiffness share the blow); "sand" and "mud", loose; "lava" its crust, the heat being the environment step's business.
 const FAMILY_PRESET := {
 	"metal": "steel", "glass": "glass", "concrete": "concrete", "plastic": "polycarbonate", "rubber": "rubber",
 	"energy": "polycarbonate", "fabric": "aluminium", "composite": "fiberglass", "rock": "granite",
 	"ground": "granite", "gravel": "granite", "lava": "basalt", "stone": "marble", "mineral": "corundum",
-	"vegetation": "pine", "organic": "soft_organic",
+	"vegetation": "pine", "organic": "soft_organic", "sand": "soil", "mud": "soil",
 }
 ## The preset of a material whose family is unknown (warned once).
 const FALLBACK_PRESET := "steel"
+## A brittle material breaks when pulled far sooner than when pressed: about ten times (concrete, rock, glass).
+const PRESSED_OVER_PULLED := 10.0
+## A hollow body gives way under this share of its material's strength, times how full it is to the power 3/2 (a crushed foam's law,
+## Gibson and Ashby). It finds the truck's own crush force: 1.4 t of steel over 20 m3 and a 4 m2 face, 256 kN.
+const HOLLOW_SHARE := 0.3
+## What the crash solver takes at most of how far a material springs back, and at least of how far it stretches (steel is 1).
+const MOST_SPRING := 4.0
+const LEAST_STRETCH := 0.07
 
 var id: String = ""
 ## The preset the values started from, and whether the material.json changed any of them.
@@ -96,6 +108,17 @@ static func family_of(material_id: String) -> String:
 	if parts.size() < 3 or parts[0] != "mat":
 		return ""
 	return parts[1]
+
+
+## The values of what [param material] shows: a library material's, plain steel's when it is not one.
+static func of(material: Material) -> CharpyMaterial:
+	var material_id := SurfaceProbe.id_of_material(material)
+	return for_id(material_id) if FAMILY_PRESET.has(family_of(material_id)) else of_family(&"metal")
+
+
+## The values of a plain material of [param family]; steel's when nothing says the family.
+static func of_family(family: StringName) -> CharpyMaterial:
+	return for_id("mat_%s_plain" % (family if FAMILY_PRESET.has(String(family)) else &"metal"))
 
 
 ## The values of library material [param material_id]: its family's preset, refined by the "physical" block
@@ -181,6 +204,34 @@ func elastic_mj_m3() -> float:
 func toughness_ratio() -> float:
 	var elastic := elastic_mj_m3()
 	return 0.0 if elastic <= 0.0 else fracture_mj_m3 / elastic
+
+
+## How far it bends and still springs back, and how far it is pulled before it tears (shares of its length).
+func spring() -> float:
+	return strength_mpa / (young_gpa * 1000.0)
+
+
+func stretch() -> float:
+	return fracture_mj_m3 / strength_mpa
+
+
+## What the crash solver needs of a sheet made of it (CharpyFrameSim.Stuff), beside the same one of steel (1): density, strength,
+## how far it springs back, how far it stretches; then 1 when it breaks clean.
+func beside_steel() -> PackedFloat32Array:
+	var steel := of_family(&"metal")
+	return PackedFloat32Array([density_kg_m3 / steel.density_kg_m3, strength_mpa / steel.strength_mpa,
+			minf(spring() / steel.spring(), MOST_SPRING), maxf(stretch() / steel.stretch(), LEAST_STRETCH), float(brittle)])
+
+
+## The pressure (Pa) under which a full block of it gives way.
+func crush_pa() -> float:
+	return strength_mpa * 1.0e6 * (PRESSED_OVER_PULLED if brittle else 1.0)
+
+
+## The same for a hollow body of it, [param mass] kg in a box of [param volume] m3.
+func hollow_pa(mass: float, volume: float) -> float:
+	var full := clampf(mass / maxf(volume * density_kg_m3, 1e-6), 0.0, 1.0)
+	return crush_pa() * HOLLOW_SHARE * pow(full, 1.5)
 
 
 ## Whether this material scratches [param other] (the harder scratches the softer).

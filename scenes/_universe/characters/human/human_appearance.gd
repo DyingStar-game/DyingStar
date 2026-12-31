@@ -120,6 +120,15 @@ func _ready() -> void:
 		set_appearance(CharacterAppearance.preset(preset_name))
 
 
+## The dye of the garments whose tint is GarmentTint.WORN_BY_EACH; set it before the look.
+var dye := GarmentTint.PLAIN
+## Something covers their head: the hair is not shown.
+var hatted := false:
+	set(value):
+		hatted = value
+		_cover_hair()
+
+
 ## Wear [param look] (null is ignored), within the creator's limits (CreatorLimits.limit: a face pushed past what
 ## looks human is shown less pushed; [param look] itself is left as it is). The body follows when baked, the colours
 ## at once if the shape is already shown.
@@ -180,6 +189,11 @@ func set_detail(near: bool) -> void:
 		return
 	_near = near
 	_apply_look()
+
+
+## True once the body of the look asked for is shown (not the imported one, nor the previous look's).
+func shows_wanted() -> bool:
+	return _shown_shape != -1 and _shown_shape == _wanted_shape
 
 
 ## True once a baked body is shown (not the imported one).
@@ -526,12 +540,12 @@ func _show_hair() -> void:
 	var seen: bool = not _portrait_for_double
 	var under: bool = _portrait != null and seen and _portrait_in >= 1.0
 	if _portrait != null:
-		_portrait.visible = seen
 		_paint(_portrait)
 	if _hair != null and under != _hair_under:
-		_hair.visible = not under or _head.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_hair.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if under else _head.cast_shadow
-	_hair_under = under
+	if under != _hair_under or _portrait != null:
+		_hair_under = under
+		_cover_hair()
 	for s: int in hair_shells():
 		_mesh.set_surface_override_material(s, hair_shell(s, _portrait != null and seen and _portrait_in >= TURN_OVER))
 	if _beard != null:
@@ -544,6 +558,14 @@ func _show_hair() -> void:
 	var motion: HairMotion = HairMotion.of(self)  # (none on a server)
 	if motion != null:
 		motion.steer_at_once()  # what moves may be other meshes now
+
+
+## Show the hair, drawn hair by hair or as the shared mesh, unless something covers the head ([member hatted]).
+func _cover_hair() -> void:
+	if _portrait != null:
+		_portrait.visible = not hatted and not _portrait_for_double
+	if _hair != null:
+		_hair.visible = not hatted and (not _hair_under or _head.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 
 ## The local player's mirror double copies meshes, materials and colours: copy them again.
@@ -786,6 +808,7 @@ func _swap_meshes(baked: HumanBuilder.Baked) -> void:
 		_hair.transform = baked.hair_transform
 		_hair.layers = _layers
 		_hair.cast_shadow = _cast_shadow
+		_cover_hair()
 		attachment.add_child(_hair)
 
 
@@ -808,6 +831,7 @@ func _apply_look() -> void:
 	if not _take_complexion():
 		set_process(true)
 	_dress(_mesh, _baked.surface_assets)
+	_mesh.set_instance_shader_parameter(&"garment_dye", dye)
 	if _live != null:
 		_dress(_head, _live.head_surface_assets, true)
 	else:
@@ -824,7 +848,9 @@ func _apply_look() -> void:
 ## The look's materials and per-avatar colours on one of the baked meshes, which holds the beard or not ([param beard]).
 func _dress(instance: MeshInstance3D, assets: Array, beard: bool = false) -> void:
 	for s in instance.mesh.get_surface_count():
-		instance.set_surface_override_material(s, CharacterMaterials.human_material(assets[s], appearance, _near))
+		var worn: Material = CharacterMaterials.human_material(assets[s], appearance, _near)
+		if instance.get_surface_override_material(s) != worn:
+			instance.set_surface_override_material(s, worn)
 	_paint(instance, beard)
 
 

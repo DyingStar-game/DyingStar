@@ -41,7 +41,7 @@ float value_noise1(float x) {
 
 void vertex() {
 	VERTEX += NORMAL * 0.0008; // just above the glass
-	v_frame = (mesh_to_frame * vec4(VERTEX, 1.0)).xyz;
+	v_frame = CUSTOM1.w > 0.5 ? CUSTOM1.xyz : (mesh_to_frame * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {

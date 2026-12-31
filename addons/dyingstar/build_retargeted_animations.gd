@@ -27,8 +27,13 @@ extends EditorScript
 ## all and the library stays the size of the original.
 ##
 ## Run it from the script editor (File > Run, or Ctrl+Shift+X) after either glTF changes. The output is
-## derived: never edit it by hand, regenerate it.
+## derived: never edit it by hand, regenerate it. Our own animations are then put in it, and the ones they
+## replace left out (tools/ds_animations.gd).
+##
+## The library in the project was built before the import knew the lowest bone of the source's back ("Spine"): built again,
+## its clips bend the back a little lower. Look at them before keeping it.
 
+const DsAnimations := preload("res://tools/ds_animations.gd")
 const SOURCE_SCENE := "res://assets/_universe/characters/humanoids/UALDyingStar.glb"
 const TARGET_SCENE := "res://assets/_universe/characters/humanoids/man_ddurieux.glb"
 const OUTPUT_PATH := "res://assets/_universe/characters/humanoids/man_ddurieux_animations.res"
@@ -208,6 +213,7 @@ func _run() -> void:
 		library.add_animation(clip_name, result.clip)
 		skipped_tracks += result.skipped_tracks
 		converted += 1
+	DsAnimations.put_in(library, dst_skeleton, dst_prefix)
 
 	var status: int = ResourceSaver.save(library, OUTPUT_PATH)
 	if status != OK:

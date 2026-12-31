@@ -66,7 +66,7 @@ static func native_script() -> Script:
 	_mutex.lock()
 	if not _tried:
 		_tried = true
-		_script = NativeScript.load_usable(NATIVE, ["Layout", "Mesh", "Limit", "RayPoint", "Pack", "Unpack", "RaisedBy", "Faces"])
+		_script = NativeScript.load_usable(NATIVE, ["Layout", "Mesh", "Limit", "RayPoint", "Pack", "Unpack", "RaisedBy", "StandsBy", "Faces"])
 	_mutex.unlock()
 	return _script
 
@@ -111,6 +111,7 @@ static func collision_faces(data: PlanetData, nside: int, ipix: int, grid: Array
 	var fxy := HEALPix.pix2face_xy(nside, ipix)
 	var n: RefCounted = _script.new()
 	n.RaisedBy(raised(massifs, flat))
+	n.StandsBy(PlanetChunk.block_heights(data, dirs, res, nside, ipix))
 	var found := _layout(n, data, [origin, local, free, PackedColorArray(), res, int(fxy.face), int(fxy.ix), int(fxy.iy), nside], 128)
 	var kept := _kept(n, found, NovaClearance.for_chunk(data, nside, ipix), origin, 128)
 	var of := PackedInt32Array()
@@ -156,15 +157,18 @@ static func raised(massifs: Array[RefCounted], dirs: PackedVector3Array) -> Pack
 
 
 ## The chunk's builder (a worker) finds its blocks and keeps them with [param mesh], which goes to the disk with them.
-## [param over]: how far a massif's foot stands over the ground ([method raised]).
+## [param stands]: how the blocks stand at each vertex, [how far a massif's foot is over the ground there ([method raised]),
+## the share of its height a block has (PlanetChunk.block_heights)].
 static func keep(mesh: ArrayMesh, data: PlanetData, nside: int, ipix: int, centre: Vector3, grid: PackedVector3Array,
-		free: PackedByteArray, colours: PackedColorArray, res: int, over := PackedFloat32Array()) -> void:
+		free: PackedByteArray, colours: PackedColorArray, res: int,
+		stands: Array = [PackedFloat32Array(), PackedFloat32Array()]) -> void:
 	var step := _step_of(data, nside)
 	if step < 0 or native_script() == null or data.crack_noise().native == null:
 		return
 	var fxy := HEALPix.pix2face_xy(nside, ipix)
 	var n: RefCounted = _script.new()
-	n.RaisedBy(over)
+	n.RaisedBy(stands[0])
+	n.StandsBy(stands[1])
 	_layout(n, data, [centre, grid, free, colours, res, int(fxy.face), int(fxy.ix), int(fxy.iy), nside], FAR[step][1])
 	mesh.set_meta(PACK_META, n.Pack())
 

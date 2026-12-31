@@ -5,6 +5,8 @@
 [resource]
 script = ExtResource("1_profile")
 values = {
+"ground/transition_m": 1500.0,
+"ground/blend_sharpness": 1.6,
 "scatter/s1/enabled": true,
 "scatter/s1/meshes": ["res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_01.glb", "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_02.glb", "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_03.glb", "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_01.glb"],
 "scatter/s1/cell_m": 22.0,

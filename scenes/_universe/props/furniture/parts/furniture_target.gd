@@ -68,6 +68,12 @@ func is_home_of(player_uuid: String) -> bool:
 	return player_uuid != "" and home != null and home.occupant_of(home.apartment_of(self)) == player_uuid
 
 
+## True when somebody lives in the apartment this target stands in.
+func is_lived_in() -> bool:
+	var home := SpawnBuilding.containing(self)
+	return home != null and home.occupant_of(home.apartment_of(self)) != ""
+
+
 ## The point the server checks the player's reach and sight against: the middle of the target's box.
 func aim_point() -> Vector3:
 	var shape := get_node_or_null("CollisionShape3D") as Node3D

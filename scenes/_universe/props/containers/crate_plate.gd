@@ -217,9 +217,12 @@ static func _add_bezel(on: MeshInstance3D) -> void:
 
 ## Show [param content] (CrateContent format). Empty content = no plate.
 func show_content(content: Dictionary) -> void:
-	if OS.has_feature("dedicated_server") or content == _shown:
+	if OS.has_feature("dedicated_server"):
 		return
-	_shown = content.duplicate()
+	var told := CrateContent.shown(content)
+	if told == _shown:
+		return
+	_shown = told
 	_drawn = false  # its old picture kept meanwhile
 	visible = not content.is_empty()
 	if _top != null:

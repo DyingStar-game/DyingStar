@@ -23,11 +23,29 @@ var alarm_since: float = 0.0
 ## the daylight they read (Planet.daylight_through_weather_at), the same on every client.
 var dust_light: float = 1.0
 
+## The village's background crowd as the server replicates it (CrowdSnapshot.to_wire): the seed its citizens are
+## drawn from and how many there are, numbered 0..crowd_size-1. The same two values on every machine that holds
+## the village, so the server's collision bodies and the clients' drawings are the same citizens. Written only
+## when the size changes (the simulator moves it on a fixed grid, so rarely) and once after the node is made.
+var crowd_seed: String = ""
+var crowd_size: int = 0
+## How many of them a client draws at most (0 = its own default): the simulator's budget for this village.
+var crowd_cap: int = 0
+## The citizens lent to a talking NPC right now ("3,17"): not drawn, their place is the NPC's (CrowdBorrows).
+var crowd_held: String = ""
+## What the simulator decides of the crowd's life (CrowdRules.to_wire).
+var crowd_rules: String = ""
+
 ## The group the villages are in: the admin tools find the one a player stands in (PlayerServer).
 const GROUP := &"poi_villages"
 ## How often the server forecasts the weather of its village for the alarm (s): a wall takes minutes to cross
 ## its 10 min lookahead, a beat of 10 s is heard as on time.
 const ALARM_TICK_S := 10.0
+## How often the server moves the crowd's collision bodies (s): a citizen walks about 1.4 m/s, so a beat of 0.2 s keeps
+## it within 30 cm of where the clients draw it.
+const CROWD_BODIES_TICK_S := 0.2
+## How often the village looks whether its parked background trucks can be placed, or have to be again (s).
+const PARKING_TICK_S := 2.0
 ## How far past radius_m a player still counts as in the village for the admin tools (m): its edge is drawn
 ## loosely, and a small village's radius is a few hundred metres.
 const ADMIN_REACH_M := 300.0
@@ -69,13 +87,29 @@ var _alarm := VillageAlarm.new()
 var _alarm_told: bool = false
 ## SERVER: whether dust_light was told since this node was made (the same reason as _alarm_told).
 var _dust_light_told: bool = false
+## SERVER: whether the crowd was told since this node was made (the same reason as _alarm_told).
+var _crowd_told: bool = false
+## CLIENT: whether a retry of the crowd's drawing is set (the village has no network identity yet).
+var _crowd_retry_pending: bool = false
+## SERVER: the collision bodies of the crowd's citizens near players (CrowdBodies), and when they were last moved.
+var _crowd_bodies: CrowdBodies = null
+var _crowd_bodies_at: float = 0.0
 ## CLIENT: the loudspeaker, made the first time the alarm sounds.
 var _siren: VillageSiren = null
 
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	if TrafficSwitch.parked():
+		var parking := Timer.new()
+		parking.name = "ParkingTimer"
+		parking.wait_time = PARKING_TICK_S
+		parking.autostart = true
+		parking.timeout.connect(_park_trucks)
+		add_child(parking)
 	if not GameOrchestrator.is_server():
+		# The crowd's properties may have arrived with the village, before it was in the tree: draw it now.
+		_show_crowd.call_deferred()
 		return
 	var timer := Timer.new()
 	timer.name = "AlarmTimer"
@@ -83,7 +117,15 @@ func _ready() -> void:
 	timer.autostart = true
 	timer.timeout.connect(server_alarm_tick)
 	add_child(timer)
+	var bodies := Timer.new()
+	bodies.name = "CrowdBodiesTimer"
+	bodies.wait_time = CROWD_BODIES_TICK_S
+	bodies.autostart = true
+	bodies.timeout.connect(server_crowd_bodies_tick)
+	add_child(bodies)
+	MissionHeartbeat.request_crowd_sync()
 	server_alarm_tick.call_deferred()
+	server_crowd_tick.call_deferred()
 
 
 func apply_prop_data(data: Dictionary) -> void:
@@ -104,9 +146,26 @@ func apply_prop_data(data: Dictionary) -> void:
 	if data.has("alarm") or data.has("alarm_since"):
 		alarm = str(data.get("alarm", alarm))
 		alarm_since = float(data.get("alarm_since", alarm_since))  # float(): Horizon's JSON may hand an int back
+		_note_alarm()
 		_show_alarm()
 	if data.has("dust_light"):
 		dust_light = float(data["dust_light"])  # 1 and 0 come back from Horizon's JSON as ints
+	if data.has(CrowdSnapshot.PROP_SEED):
+		crowd_seed = str(data[CrowdSnapshot.PROP_SEED])
+	if data.has(CrowdSnapshot.PROP_SIZE):
+		crowd_size = int(data[CrowdSnapshot.PROP_SIZE])  # an int, whatever Horizon's JSON hands back
+	if data.has(CrowdSnapshot.PROP_CAP):
+		crowd_cap = int(data[CrowdSnapshot.PROP_CAP])
+	if data.has(CrowdSnapshot.PROP_RULES):
+		crowd_rules = str(data[CrowdSnapshot.PROP_RULES])
+	if data.has(CrowdSnapshot.PROP_HELD):
+		crowd_held = str(data[CrowdSnapshot.PROP_HELD])
+		var view := get_node_or_null("VillageCrowd") as VillageCrowd
+		if view != null:
+			view.set_held(CrowdBorrows.held_from_wire(crowd_held))
+	if data.has(CrowdSnapshot.PROP_SEED) or data.has(CrowdSnapshot.PROP_SIZE) or data.has(CrowdSnapshot.PROP_CAP) \
+			or data.has(CrowdSnapshot.PROP_RULES):
+		_show_crowd.call_deferred()
 
 	# A client registers the villages it receives. The server already knows them all from their data
 	# (server.gd), but one awake has a body around: registered from the node too, as the client does, its
@@ -266,6 +325,7 @@ func _spawn_done() -> bool:
 
 
 func _exit_tree() -> void:
+	_release_crowd_bodies()
 	if _spawn_steps.is_empty():
 		return
 	# Gone before its spawn ended (a released server): the items out so far stay registered, by the uuids
@@ -445,6 +505,43 @@ func _show_alarm() -> void:
 	_siren.show_alarm(StringName(alarm), alarm_since)
 
 
+## CLIENT: draw the crowd the server replicated (VillageCrowd, child of this village), from the places of its
+## layout. Nothing on the server (no drawing there: its bodies are another matter) nor before the village is a real
+## networked frame. Deferred: the first update runs before the uuid.
+func _show_crowd() -> void:
+	if GameOrchestrator.is_server() or crowd_seed == "" or spawn_scene == "" or not is_inside_tree():
+		return  # called again from _ready, and by the next update
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "":
+		# The village is not yet a networked frame (its uuid comes after it enters the tree): the properties may
+		# never be sent again, so ask again shortly rather than wait for an update that may not come.
+		if not _crowd_retry_pending:
+			_crowd_retry_pending = true
+			get_tree().create_timer(0.5).timeout.connect(func() -> void:
+				_crowd_retry_pending = false
+				_show_crowd())
+		return
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	if view == null:
+		view = VillageCrowd.new()
+		view.name = "VillageCrowd"
+		view.alert_now = _crowd_alert
+		view.cars_now = _cars_near_crowd
+		view.time_now = crowd_time
+		add_child(view)
+		var gust := VillageGust.new()
+		gust.name = "VillageGust"
+		gust.wind_now = func() -> Array: return _gust() + [_storm_side()] if alarm != String(VillageAlarm.OFF) else [0.0, 0.0, Vector3.ZERO]
+		gust.ground_at = _dust_ground_at
+		add_child(gust)
+	view.set_held(CrowdBorrows.held_from_wire(crowd_held))
+	var snapshot := CrowdSnapshot.from_wire(s.uuid, _crowd_wire())
+	snapshot.day_s = crowd_day_length_s()
+	snapshot.ground = _ground_of_crowd()
+	view.show_crowd(snapshot, CrowdPlaces.of_scene(spawn_scene),
+			CrowdPlaces.routes_of_scene(spawn_scene), "%s (%s)" % [name, spawn_scene], float(radius_m))
+
+
 ## SERVER: forecast the weather at the village's centre (VillageAlarm.danger_at over LOOKAHEAD_S) and step its
 ## alarm; the state is replicated only when it changes, and once after the node is made. The dust there now
 ## gives the village's dust_light on the same tick (a wall's front crosses a village in 4-12 s; the lamps
@@ -452,6 +549,7 @@ func _show_alarm() -> void:
 func server_alarm_tick() -> void:
 	if not is_inside_tree():
 		return
+	server_crowd_tick()
 	var planet := _planet()
 	var weather := planet.current_weather_source() as ClimateWeather if planet != null else null
 	if weather == null or weather.profile == null or not weather.profile.has_atmosphere:
@@ -472,6 +570,7 @@ func server_alarm_tick() -> void:
 	_alarm_told = true
 	alarm = String(_alarm.state)
 	alarm_since = _alarm.since
+	_note_alarm()
 	s.server_prop_update({"alarm": alarm, "alarm_since": alarm_since})
 	print("[PoiVillages] %s: storm alarm %s (arrival %s)" % [name, alarm, "none in sight" if eta < 0.0 else "in %d s" % int(eta)])
 
@@ -487,6 +586,293 @@ func _server_dust_light(light: float) -> void:
 	_dust_light_told = true
 	dust_light = light
 	s.server_prop_update({"dust_light": dust_light})
+
+
+## SERVER: replicate the crowd the simulator states for this village (VillageCrowds, read by the heartbeat) when it
+## differs from what is told, and once after the node is made. Called when a new snapshot is taken and at each alarm
+## tick (so a node woken after the last snapshot tells its own once, as the alarm does). Nothing when no snapshot is
+## held yet: a village that has none draws no crowd.
+func server_crowd_tick() -> void:
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "":
+		return  # told at the next tick, once networked
+	var snapshot: CrowdSnapshot = VillageCrowds.snapshot_for(s.uuid, str(name))
+	if snapshot == null:
+		return
+	var wire := snapshot.to_wire()
+	if _crowd_told and not snapshot.differs_from_wire(_crowd_wire()):
+		return
+	_crowd_told = true
+	crowd_seed = str(wire[CrowdSnapshot.PROP_SEED])
+	crowd_size = int(wire[CrowdSnapshot.PROP_SIZE])
+	crowd_cap = int(wire[CrowdSnapshot.PROP_CAP])
+	crowd_rules = str(wire[CrowdSnapshot.PROP_RULES])
+	s.server_prop_update(wire)
+	print("[PoiVillages] %s: crowd of %d (revision %d)" % [name, crowd_size, snapshot.revision])
+
+
+## The crowd as replicated (CrowdSnapshot.to_wire).
+func _crowd_wire() -> Dictionary:
+	return { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap,
+			CrowdSnapshot.PROP_RULES: crowd_rules }
+
+
+## CLIENT: the number of who holds the place [param citizen] of the crowd now (CrowdRules.PLACES).
+func crowd_holder_of(citizen: int) -> int:
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	return view.holder_of(citizen) if view != null else citizen
+
+
+## CLIENT: the citizen of this village a ray (the player's look) meets, or -1.
+func crowd_citizen_at(world_from: Vector3, world_dir: Vector3, max_m: float) -> int:
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	return view.pick(world_from, world_dir, max_m) if view != null else -1
+
+
+## CLIENT: ask the server to let [param player] talk to [param citizen] of this village (CrowdBorrowServer answers with the
+## player's `crowd_talk` property: `{ ok, npc }` or `{ ok: false, why }`).
+func client_talk_to(player: Node, citizen: int) -> void:
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "" or citizen < 0:
+		return
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	player.client_send_action_to_server({ "action": "crowd_talk", "village": s.uuid, "citizen": citizen,
+			"yaw": view.yaw_of(citizen) if view != null else 0.0 })
+
+
+## SERVER: tell the clients which citizens are lent to a talking NPC ([param wire]: CrowdBorrows.held_wire), when it changed.
+## [param again]: even if it did not, the server that had the village before may have spoken since.
+func server_set_crowd_held(wire: String, again: bool = false) -> void:
+	if wire == crowd_held and not again:
+		return
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "":
+		return
+	crowd_held = wire
+	if _crowd_bodies != null:
+		_crowd_bodies.drop(CrowdBorrows.held_from_wire(wire))
+	s.server_prop_update({ CrowdSnapshot.PROP_HELD: wire })
+
+
+## SERVER: give the crowd's citizens near a player their collision bodies (CrowdBodies), where [CrowdPlan] puts them now
+## (the clients draw them there from the same plan); none, and the pool given back, when nobody is near the village.
+func server_crowd_bodies_tick() -> void:
+	var s := PropSync.of(self)
+	var snapshot: CrowdSnapshot = VillageCrowds.snapshot_for(s.uuid, str(name)) if s != null and s.uuid != "" else null
+	var near := _players_near_crowd()
+	if snapshot == null or spawn_scene == "" or near.is_empty() or not is_inside_tree():
+		_release_crowd_bodies()
+		return
+	if _crowd_bodies != null and _crowd_bodies.is_busy():
+		return  # a big crowd on a busy machine: at the next beat
+	var plan := _crowd_inputs(snapshot)
+	if not snapshot.is_prepared(plan["places"], plan["routes"]):
+		return  # a second at most, when the village wakes up
+	if _crowd_bodies == null:
+		_crowd_bodies = CrowdBodies.new()
+	var now := Time.get_ticks_msec() / 1000.0
+	var dt := now - _crowd_bodies_at if _crowd_bodies_at > 0.0 else CROWD_BODIES_TICK_S
+	_crowd_bodies_at = now
+	_crowd_bodies.step_ahead(get_world_3d().space, snapshot, plan["places"], plan["routes"], global_transform, plan["hour"], near, dt,
+			plan["held"], _cars_near_crowd())
+
+
+## SERVER: where the crowd of this village is now (CrowdScene.positions, as the clients draw it), {} without a layout. For
+## what asks once (a player who wants to talk to a citizen: CrowdBorrowServer), not each beat as the bodies do.
+func crowd_scene_now(snapshot: CrowdSnapshot) -> Dictionary:
+	if spawn_scene == "":
+		return {}
+	var plan := _crowd_inputs(snapshot)
+	var inverse := global_transform.affine_inverse()
+	var locals: Array = _players_near_crowd().map(func(p: Vector3) -> Vector3: return inverse * p)
+	return CrowdScene.positions(snapshot, plan["places"], plan["routes"], plan["hour"], locals, PackedVector3Array(),
+			plan["held"], [], CrowdScene.APART_M, _cars_near_crowd())
+
+
+## SERVER: what the crowd's plan reads now (its places, streets, hour on its planet's day, the citizens held): one place
+## for the server's readers of the crowd.
+func _crowd_inputs(snapshot: CrowdSnapshot) -> Dictionary:
+	snapshot.day_s = crowd_day_length_s()
+	snapshot.ground = _ground_of_crowd()
+	snapshot.alert = _crowd_alert()
+	snapshot.set_time(crowd_time(), Globals.reference_time())
+	return { "places": CrowdPlaces.of_scene(spawn_scene), "routes": CrowdPlaces.routes_of_scene(spawn_scene),
+			"hour": CrowdPlan.hour_at(snapshot.reference, snapshot.day_s), "held": CrowdBorrows.held_from_wire(crowd_held) }
+
+
+var _crowd_ground: CrowdGround = null
+
+
+## The planet's ground under this village's crowd (null when it is not on a planet).
+func _ground_of_crowd() -> CrowdGround:
+	var terrain := _planet_terrain()
+	if terrain == null or terrain.planet_data == null:
+		return null
+	var to_planet := terrain.global_transform.affine_inverse() * global_transform
+	if _crowd_ground == null or not _crowd_ground.is_at(to_planet):
+		_crowd_ground = CrowdGround.of(terrain.planet_data, to_planet, LayoutRoads.of(spawn_scene))
+	return _crowd_ground
+
+
+## The village's parked background trucks (TrafficSwitch): their bodies on the server, their drawing on a client, from the same
+## plan. Once the village is a networked frame on its planet, its layout read for its ground (_register_zone); asked again,
+## it does nothing unless the village moved.
+func _park_trucks() -> void:
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "" or not TrafficLayout.is_read(spawn_scene):
+		return
+	var ground := _ground_of_crowd()
+	if ground == null:
+		return
+	var kind: GDScript = ParkedBodies if GameOrchestrator.is_server() else VillageParking
+	var parking := get_node_or_null("Parking")
+	if parking == null:
+		parking = kind.new()
+		parking.name = "Parking"
+		add_child(parking)
+	var village_seed := CrowdPlan.seed_of(s.uuid)
+	if parking is ParkedBodies:
+		(parking as ParkedBodies).hold(village_seed, spawn_scene, ground, CrowdPlaces.of_scene(spawn_scene),
+				CrowdPlaces.routes_of_scene(spawn_scene))
+	else:
+		(parking as VillageParking).show_trucks(village_seed, spawn_scene, ground, CrowdPlaces.of_scene(spawn_scene),
+				CrowdPlaces.routes_of_scene(spawn_scene))
+
+
+## Length (s) of this village's day, for the crowd: its planet's rotation, which the sky turns by and the NPC clock counts,
+## so the crowd and the NPCs are at the same hour. A planet that does not
+## spin (or no planet) gives the crowd's own short day. To watch a whole day while testing, shorten the planet's
+## `rotation_period_hours`.
+func crowd_day_length_s() -> float:
+	var planet := _planet()
+	var hours: float = float(planet.get("rotation_period_hours")) if planet != null else 0.0
+	return hours * 3600.0 if hours > 0.0 else CrowdPlan.DAY_LENGTH_S
+
+
+## The time (s) the crowd's day is read at: the shared time, moved on to the sun of the village, so that people are up when
+## it is; or at the hour the simulator's setting `crowd_hour_shift` asks for. The same on every machine.
+func crowd_time() -> float:
+	var now := Globals.reference_time()
+	var planet := _planet()
+	var ahead: float = planet.call("solar_shift_s", planet.to_local(global_position), now) if planet != null else 0.0
+	return now + ahead + CrowdRules.hour_shift_of(crowd_rules) * CrowdPlan.hour_s(crowd_day_length_s())
+
+
+## The world positions of the human players within reach of this village's crowd.
+func _players_near_crowd() -> Array:
+	var out: Array = []
+	var reach := float(radius_m) + CrowdBodies.REACH_M
+	for node: Node in get_tree().get_nodes_in_group("player"):
+		var body := node as Node3D
+		if body != null and not bool(node.get("is_npc")) and body.global_position.distance_to(global_position) <= reach:
+			out.append(body.global_position)
+	return out
+
+
+## The vehicles in this village, as the crowd steps out of their way (CrowdAvoid.car).
+func _cars_near_crowd() -> Array:
+	var out: Array = []
+	var inverse := global_transform.affine_inverse()
+	for node: Node in get_tree().get_nodes_in_group("vehicle"):
+		var vehicle := node as Vehicle
+		if vehicle == null or vehicle.global_position.distance_to(global_position) > float(radius_m):
+			continue
+		var box := vehicle._nav_footprint_get()
+		if box.has_volume():
+			out.append(CrowdAvoid.car(inverse * vehicle.global_transform, box, inverse.basis * vehicle.linear_velocity))
+	return out
+
+
+## When the alarm now on was first raised (reference time, -1: none, or not seen): its siren starts anew when the storm is there.
+var _alarm_raised := -1.0
+
+
+func _note_alarm() -> void:
+	if alarm == String(VillageAlarm.OFF):
+		_alarm_raised = -1.0
+	elif _alarm_raised < 0.0:
+		_alarm_raised = alarm_since
+
+
+## What the alarm makes of the crowd's day now (CrowdSnapshot.alert).
+func _crowd_alert() -> CrowdSnapshot.Alert:
+	var now := Globals.reference_time()
+	var ahead := crowd_time() - now  # the crowd's day is told in the sun's time, the alarm in the shared one
+	var raised := _alarm_raised + ahead if _alarm_raised >= 0.0 else _alarm_raised
+	var alert := CrowdSnapshot.Alert.of(alarm, alarm_since + ahead, raised, now + ahead)
+	if alert != null and not alert.out:
+		alert.storm = _storm_side()
+		alert.gust = _gust()[0]
+	return alert
+
+
+const VillageGust := preload("res://scenes/_universe/structures/urban/village_gust.gd")
+## The wind rises this long before a dust wall is there (s), and is at its strongest GUST_FULL_S before.
+const GUST_FROM_S := 28.0
+const GUST_FULL_S := 4.0
+
+
+## CLIENT: [how hard the wind blows ahead of the storm (0..1), how much of its dust and noise is not yet the wall's own (0..1)].
+func _gust() -> Array:
+	_storm_side()
+	if _storm_in == INF:
+		return [0.0, 0.0]
+	var left := _storm_in - (Time.get_ticks_msec() / 1000.0 - _storm_from_at)
+	return [1.0 - smoothstep(GUST_FULL_S, GUST_FROM_S, left), smoothstep(-8.0, 0.0, left)]
+
+
+## The height of the ground at [param at] (this village's frame), INF where no dust rises: a wall, a building.
+func _dust_ground_at(at: Vector3) -> float:
+	var routes := CrowdPlaces.routes_of_scene(spawn_scene)
+	if routes != null and routes.shelters != null and routes.shelters.is_built() and not routes.shelters.is_free(at):
+		return INF
+	var ground := _crowd_ground
+	return ground.stand(PackedVector3Array([at]), PackedByteArray([0]))[0].y if ground != null else 0.0
+
+
+## In how long the front of that wall is at the village (s) when last read; INF: it does not come.
+var _storm_in := INF
+var _storm_from := Vector3.ZERO
+var _storm_from_at := -INF
+
+
+## Where the nearest dust wall comes from, in this village's frame (flat, unit); zero when none is known. Read again every 2 s at
+## most: only how the crowd looks depends on it.
+func _storm_side() -> Vector3:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _storm_from_at < 2.0:
+		return _storm_from
+	_storm_from_at = now
+	var planet := _planet()
+	var weather := planet.current_weather_source() as ClimateWeather if planet != null else null
+	if weather == null or weather.profile == null or planet.planet_data == null:
+		return _storm_from
+	var here := HEALPix.vec2lonlat(planet.local_dir_of(global_position))
+	var radius := weather.profile.radius_m
+	var nearest := INF
+	_storm_in = INF
+	for wall: Dictionary in weather.walls_at(planet, here, ClimateWeather.now(), false):
+		var far := WeatherRelief.offset_m(here, Vector2(wall["lon"], wall["lat"]), radius).length()
+		if far < nearest:
+			nearest = far
+			var gap := WeatherRelief.offset_m(Vector2(wall["lon"], wall["lat"]), here, radius)
+			var run := Vector2(wall["east"], wall["north"])
+			var aside := gap.dot(Vector2(-run.y, run.x))
+			var half := float(wall["length_m"]) * 0.5
+			_storm_in = (gap.dot(run) - WeatherRelief.front_lead_m(aside, half, wall["depth_m"])) / maxf(wall["speed_m_s"], 1.0) \
+					if absf(aside) < half else INF
+			var there := WeatherRelief.moved(here, -Vector2(wall["east"], wall["north"]) * 1000.0, radius)
+			var way := (HEALPix.lonlat2vec(there.x, there.y) - HEALPix.lonlat2vec(here.x, here.y))
+			var local := global_basis.inverse() * (planet.global_basis * way)
+			_storm_from = Vector3(local.x, 0.0, local.z).normalized()
+	return _storm_from
+
+
+func _release_crowd_bodies() -> void:
+	if _crowd_bodies != null:
+		_crowd_bodies.release()
+		_crowd_bodies = null
+		_crowd_bodies_at = 0.0
 
 
 ## SERVER, admin: a drill of the alarm through the normal replication: VillageAlarm.DRILL_WARNING_S of warning,

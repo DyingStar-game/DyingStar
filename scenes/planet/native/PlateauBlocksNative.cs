@@ -27,6 +27,9 @@ public partial class PlateauBlocksNative : RefCounted
     /// <summary>How far (m) over the ground a block lies before it rises.</summary>
     private const float LyingM = 0.4f;
 
+    /// <summary>Under this share of its height (StandsBy) a block is left out: 3 m or less.</summary>
+    private const float LeastStand = 0.08f;
+
     /// <summary>A piece a canal leaves of a cell is a block of its own when it is at least twice this wide (m).</summary>
     private const double LeastPiece = 1.5;
 
@@ -64,6 +67,7 @@ public partial class PlateauBlocksNative : RefCounted
     private byte[] _free;
     private Color[] _colours;
     private float[] _over;  // how far (m) a mountain's own ground stands over each of the grid's vertices; null: none near
+    private float[] _stand; // the share of its height a block stands at over each of the grid's vertices; null: all of it
     private readonly List<int> _rimVertices = new();  // the ground's points on a canal's rim, which its walls hang from
     private int _res, _face;
     // The last place of the canals' network read by Inside, and how far (m) from a rim: what lies near needs no reading.
@@ -104,6 +108,10 @@ public partial class PlateauBlocksNative : RefCounted
     /// <summary>The ground of the next Layout stands that far (m) over its grid's vertices: the foot of a massif (DmCrystalNative.Over),
     /// which the blocks climb.</summary>
     public void RaisedBy(float[] over) => _over = over.Length == 0 ? null : over;
+
+    /// <summary>The blocks of the next Layout stand at that share of their height, by the vertex under their middle
+    /// (PlanetChunk.block_heights): they come down towards the plateau's edge.</summary>
+    public void StandsBy(float[] share) => _stand = share.Length == 0 ? null : share;
 
     /// <summary>
     /// Finds the chunk's blocks. grid: the drawn grid's vertices from centre, (res + 1)² of them, free: 1 where a block may
@@ -409,7 +417,8 @@ public partial class PlateauBlocksNative : RefCounted
             p = best;
             Frame(p, out up, out e1, out e2);
         }
-        if (at < (settled ? LeastPiece : 2.5) || _free[Vertex(p, true)] == 0)
+        float stand = _stand != null ? _stand[Vertex(p, true)] : 1.0f;
+        if (at < (settled ? LeastPiece : 2.5) || _free[Vertex(p, true)] == 0 || stand < LeastStand)
             return null;
         var b = new Block { P = p, Up = up, E1 = e1, E2 = e2, Tone = number,
             R = new float[rays], Open = new float[rays], Rim = new float[rays] };
@@ -483,6 +492,13 @@ public partial class PlateauBlocksNative : RefCounted
         }
         b.Shoulder = Math.Min(3.5f + 4.0f * h3, 0.22f * mean);
         b.Tight = Math.Min(1.7f + 1.5f * h3, 0.22f * mean);
+        if (stand < 1.0f)
+        {
+            b.Height *= stand;
+            b.Dome *= stand;
+            b.Shoulder = Math.Min(b.Shoulder, 0.5f * b.Height);
+            b.Tight = Math.Min(b.Tight, 0.5f * b.Height);
+        }
         return b;
     }
 

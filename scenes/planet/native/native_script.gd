@@ -14,9 +14,11 @@ extends RefCounted
 
 ## The scripts the chunks' tasks use. Listed: an exported build cannot scan the folder.
 const CHUNK_SCRIPTS: PackedStringArray = [
+	"res://scenes/common/charpy/CharpyReelNative.cs",
 	"res://scenes/planet/cave/CaveNetworkMesher.cs",
 	"res://scenes/planet/lava/LavaStepNative.cs",
 	"res://scenes/planet/lava/LavaSummaryNative.cs",
+	"res://scenes/planet/native/CanalTalusNative.cs",
 	"res://scenes/planet/native/CanalWallNative.cs",
 	"res://scenes/planet/native/CanyonBlocksNative.cs",
 	"res://scenes/planet/native/CanyonPackSetNative.cs",
@@ -29,6 +31,7 @@ const CHUNK_SCRIPTS: PackedStringArray = [
 	"res://scenes/planet/native/DuneFieldNative.cs",
 	"res://scenes/planet/native/DuneFineHeightNative.cs",
 	"res://scenes/planet/native/DuneMeshNative.cs",
+	"res://scenes/planet/native/EarthSiteNative.cs",
 	"res://scenes/planet/native/GradeCarveNative.cs",
 	"res://scenes/planet/native/MountainRidgeNative.cs",
 	"res://scenes/planet/native/MountainSetNative.cs",
@@ -40,10 +43,15 @@ const CHUNK_SCRIPTS: PackedStringArray = [
 	"res://scenes/planet/native/PadBedNative.cs",
 	"res://scenes/planet/native/PlateauBlocksNative.cs",
 	"res://scenes/planet/native/PortableMathNative.cs",
+	"res://scenes/planet/native/RiverNetNative.cs",
 	"res://scenes/planet/native/RockFieldNative.cs",
 	"res://scenes/planet/native/RockImpurityNative.cs",
 	"res://scenes/planet/native/ShoreCliffNative.cs",
 	"res://scenes/planet/native/TileFrameNative.cs",
+	"res://scenes/planet/sea/SeaFftNative.cs",
+	"res://scenes/planet/water/FloatNative.cs",
+	"res://scenes/planet/water/FloatReelNative.cs",
+	"res://scenes/planet/water/SeaSwellNative.cs",
 ]
 
 ## CHUNK_SCRIPTS once loaded: kept, so that no task loads one again.

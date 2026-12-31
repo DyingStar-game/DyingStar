@@ -267,7 +267,8 @@ func assemble_plan(plan: Dictionary) -> Node3D:
     entrance.name = "Entrance"
     entrance.transform = placement.surface_transform()
     group.add_child(entrance)
-    if not _terrain.is_server:
+    var library := placement.profile.asset_library
+    if not _terrain.is_server and not (library != null and library.dressed_by_cliff):
         CaveGroundCover.apply(entrance, _terrain.planet_data, placement.surface_direction())
     if not _terrain.is_server and Globals.is_stargrot_explorer():
         # Authoring lights are excluded from normal gameplay: production caves use the game's lighting.
@@ -318,12 +319,19 @@ static func inside_rock(data: PlanetData, planet_point: Vector3) -> bool:
     return site_at(data, planet_point) != null
 
 
+## Farther than this (m) from a cave's network there is none of its galleries: porch, skylight, light well.
+const GALLERY_REACH_M := 200.0
+
+
 ## The resident cave whose rock [param planet_point] is inside (see [method inside_rock]), or null: which cave
 ## a player has entered, for its discovery (server/discoveries.gd, PlaceWatcher).
 static func site_at(data: PlanetData, planet_point: Vector3) -> CavePlacement:
     for plan: Dictionary in data.stargrot_plans:
         var placement: CavePlacement = plan.placement
-        if CaveGenerator.contains(plan.cave, placement.cave_transform().affine_inverse() * planet_point):
+        var local := placement.cave_transform().affine_inverse() * planet_point
+        if not (plan.cave.bounds as AABB).grow(GALLERY_REACH_M).has_point(local):
+            continue  # nowhere near: in_gallery reads the relief, 0.13 ms for each cave of the region
+        if CaveGenerator.contains(plan.cave, local):
             return placement
         if CaveEntrance.in_gallery(data, placement, planet_point):
             return placement

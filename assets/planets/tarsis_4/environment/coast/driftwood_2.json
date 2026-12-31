@@ -1,0 +1,23 @@
+{
+ "nom": "driftwood_2",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 0.71,
+ "rayon_h": 1.31,
+ "triangles": [
+  22000,
+  5200,
+  1299,
+  299
+ ],
+ "pres": true,
+ "niveaux": [
+  16,
+  40,
+  95,
+  900
+ ],
+ "fondu": 0.08,
+ "epars": true,
+ "ombre": 70
+}

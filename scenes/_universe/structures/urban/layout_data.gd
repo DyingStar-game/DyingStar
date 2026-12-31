@@ -42,6 +42,8 @@ static func of_scene(packed: PackedScene, path: String) -> Dictionary:
 	out = {"footprint": LayoutFootprint.of_layout(layout), "roads": LayoutRoads.of_layout(layout),
 			"pads": LayoutPads.of_layout(layout), "fences": LayoutFences.of_layout(layout),
 			"signs": _signs_of(layout)}
+	if TrafficSwitch.parked():
+		TrafficLayout.keep(path, layout, out["roads"])
 	layout.free()
 	return out
 

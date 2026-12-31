@@ -73,6 +73,9 @@ var _transition_max := 0.0
 var _spill_max := 0.0
 var _own_meadow: Dictionary = {}  # ids of the meadows with a ground of their own (own_meadow)
 var _own_forest: Dictionary = {}  # ids of the temperate forests with a ground of their own (own_forest)
+## Variant id -> how much of the vertices' colour, the rock's, its ground is drawn with, 0 to 1 (0: its own tints are its
+## colour). Read-only, from any thread, once [method fingerprint] ran.
+var rock_share: Dictionary = {}
 ## Variant id → the biome's definition with that relief, made on first use by a chunk builder (any thread).
 var _relief_biomes: Dictionary = {}
 var _relief_mutex := Mutex.new()
@@ -382,8 +385,8 @@ func rock_of(id: int, default_rock := "") -> String:
 
 
 ## What the chunk cache folds into its key: the variant ids, how they are baked, and the settings a chunk
-## bakes into its mesh (relief, transition width). Main thread, before any chunk is built: it reads the
-## settings the builders will ask for from their threads.
+## bakes into its mesh (relief, transition width, whose colour a frontier's vertices take). Main thread, before any chunk
+## is built: it reads the settings the builders will ask for from their threads.
 func fingerprint() -> String:
 	var keys := PackedStringArray()
 	for v in variants:
@@ -392,7 +395,7 @@ func fingerprint() -> String:
 	for id: int in _relief:
 		keys.append("relief %d %s" % [id, _relief[id]])
 	for id: int in _transition:
-		keys.append("transition %d %s" % [id, _transition[id]])
+		keys.append("transition %d %s, rock %s" % [id, _transition[id], rock_share[id]])
 	for id: int in _own_meadow:
 		keys.append("meadow %d" % id)
 	for id: int in _own_forest:
@@ -410,6 +413,7 @@ func _read_baked() -> void:
 	_own_forest.clear()
 	_transition_max = 0.0
 	_spill_max = 0.0
+	rock_share.clear()
 	for v in variants:
 		var low := float(resolve(v.id, "ground/relief_min_m"))
 		var high := float(resolve(v.id, "ground/relief_max_m"))
@@ -427,6 +431,7 @@ func _read_baked() -> void:
 			_own_meadow[v.id] = true
 		if str(v.key).begins_with(ForestTemperateForestTerrain.BIOME_TYPE) and str(resolve(v.id, "ground/albedo_texture")) != "":
 			_own_forest[v.id] = true
+		rock_share[v.id] = 1.0 if bool(resolve(v.id, "ground/corundum")) else 1.0 - float(resolve(v.id, "ground/own_color"))
 	_relief_read = true
 
 

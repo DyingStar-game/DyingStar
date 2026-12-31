@@ -40,6 +40,8 @@ uniform float edge_flakes : hint_range(0.0, 1.0) = 0.3;
 const float WARP = 0.22;
 
 varying vec3 v_frame;
+// A frame bent by a blow (CharpyMetalNative): how strained the metal is, how sharp its crease, how far it was pulled.
+varying vec3 v_marks;
 
 float hash3(vec3 p) {
 	p = fract(p * 0.3183099 + 0.1);
@@ -59,7 +61,8 @@ float value_noise(vec3 x) {
 
 void vertex() {
 	VERTEX += NORMAL * 0.0008; // just above the surface: no fight with the base pass
-	v_frame = (mesh_to_frame * vec4(VERTEX, 1.0)).xyz;
+	v_frame = CUSTOM1.w > 0.5 ? CUSTOM1.xyz : (mesh_to_frame * vec4(VERTEX, 1.0)).xyz;
+	v_marks = CUSTOM0.xyz;
 }
 
 void fragment() {
@@ -103,6 +106,13 @@ void fragment() {
 		// The scuff: dense in the middle, gone a little past the dent's edge, broken up by a coarse noise.
 		float rub = 0.55 + 0.45 * value_noise(v_frame * 4.0 + 17.0);
 		scuff = max(scuff, (1.0 - smoothstep(0.35, 1.15, s)) * rub * sqrt(severity));
+	}
+	// Crushed metal: the paint cracks along the creases, flakes where the sheet was pulled, and is grimy all over.
+	if (v_marks.x > 0.02) {
+		float crack = smoothstep(0.35, 0.9, v_marks.y) * smoothstep(0.06, 0.5, v_marks.x) * 0.9;
+		float pulled = smoothstep(0.35, 0.85, v_marks.z);
+		scrape = max(scrape, max(crack, pulled) * (0.25 + 0.95 * value_noise(v_frame * 21.0)));
+		scuff = max(scuff, smoothstep(0.04, 0.5, v_marks.x) * (0.45 + 0.55 * value_noise(v_frame * 5.0 + 9.0)));
 	}
 	if (scrape <= 0.0 && scuff <= 0.0) {
 		discard;

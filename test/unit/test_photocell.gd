@@ -261,3 +261,23 @@ func test_a_lamp_arriving_among_paused_ones_drives() -> void:
 	var here := Photocell.new()
 	add_child_autofree(here)
 	assert_true(here.is_processing(), "the first lamp that runs drives")
+
+
+func test_a_storm_lights_the_lamps_in_full_day() -> void:
+	var cell := Photocell.new()
+	add_child_autofree(cell)
+	cell.update(0.6)
+	assert_false(cell.is_lit(), "day")
+	cell.update(0.33, false, 0.55)
+	cell.advance(1000.0)
+	assert_false(cell.is_lit(), "some dust is not a storm")
+	cell.update(0.15, false, 0.25)
+	assert_false(cell.is_lit(), "each waits its own delay")
+	cell.advance(Photocell.DEFAULT_TUNING.storm_max_delay_s)
+	assert_true(cell.is_lit())
+	cell.update(0.34, false, 0.57)
+	cell.advance(1000.0)
+	assert_true(cell.is_lit(), "no blinking at the threshold")
+	cell.update(0.6, false, 1.0)
+	cell.advance(1000.0)
+	assert_false(cell.is_lit(), "over")
