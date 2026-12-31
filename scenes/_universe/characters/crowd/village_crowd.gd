@@ -242,8 +242,8 @@ func _process(delta: float) -> void:
 		_since_log += delta
 		if _since_log >= log_every_s:
 			_since_log = 0.0
-			print("[VillageCrowd] %s: %d drawn of %d, planned in %d us off the main thread, "
-					+ "moved in %d us (%d/%d looks made), %d puppets (%d shown)" % [
+			print(("[VillageCrowd] %s: %d drawn of %d, planned in %d us off the main thread, "
+					+ "moved in %d us (%d/%d looks made), %d puppets (%d shown)") % [
 					get_parent().name, drawn(), _snapshot.size, _scene_cost_us, _last_cost_us, _far.ready_count(),
 					CrowdLooks.VARIANTS, _near.active_count(), _near.shown_count()])
 

@@ -19,7 +19,7 @@ const DEFAULT_TIMEOUT_S: float = 20.0
 
 ## The services the player's client calls, for the `service` label of the latency metric: a fixed list, never the URL.
 const KNOWN_SERVICES: Array[String] = ["social", "mission", "economie", "market", "inventory", "resourcesdynamic", "universesimulator",
-		"persistence", "npc"]
+		"persistence", "npc", "law"]
 
 var _http: HTTPRequest
 var _busy: bool = false

@@ -281,3 +281,77 @@ func test_floor_paint_lies_flat_its_top_where_asked() -> void:
 	assert_almost_eq(basis.z, Vector3.UP, Vector3.ONE * 0.001, "facing up")
 	assert_almost_eq(basis.y, Vector3(-1, 0, 0), Vector3.ONE * 0.001, "its text's top toward -X")
 	assert_almost_eq(FloorPaint.flat(PI).y, Vector3(0, 0, 1), Vector3.ONE * 0.001, "into an aisle")
+
+
+func _stolen(from: String, victim: String = "") -> Dictionary:
+	var c := CrateContent.crushed("gold", 0.02, 0.04, 108.0, "kira", "kira")
+	c["stolen"] = {"from": from, "by": "orin", "victim": victim, "at": 1.0}
+	if victim == "":
+		c["carrier_id"] = "orin"
+	return c
+
+
+func test_what_shelving_a_crate_comes_to() -> void:
+	var mined := CrateContent.crushed("gold", 0.02, 0.04, 108.0, "kira", "kira")
+	assert_eq(WarehouseDelivery.outcome_of(mined, "kira", "d1", true, false), WarehouseDelivery.OWN)
+	assert_eq(WarehouseDelivery.outcome_of(mined, "orin", "d1", false, false), "", "no law on handling: not counted")
+	assert_eq(WarehouseDelivery.outcome_of(mined, "orin", "d1", false, true), WarehouseDelivery.HANDLED)
+	mined["found"] = "orin"
+	assert_eq(WarehouseDelivery.outcome_of(mined, "orin", "d1", false, true), WarehouseDelivery.FOUND)
+	assert_eq(WarehouseDelivery.outcome_of(mined, "vex", "d1", false, false), "", "found by somebody else")
+
+
+func test_a_stolen_crate_goes_back_or_is_handled() -> void:
+	var stolen := _stolen("d1")
+	assert_eq(WarehouseDelivery.outcome_of(stolen, "orin", "d1", true, true), WarehouseDelivery.RETURNED, "by its thief")
+	assert_eq(WarehouseDelivery.outcome_of(stolen, "vex", "d1", false, false), WarehouseDelivery.RETURNED, "by anybody")
+	assert_eq(WarehouseDelivery.outcome_of(stolen, "orin", "d2", true, false), "", "in the thief's hands is not theirs")
+	assert_eq(WarehouseDelivery.outcome_of(stolen, "orin", "d2", true, true), WarehouseDelivery.HANDLED)
+	assert_eq(WarehouseDelivery.outcome_of(_stolen("truck", "kira"), "kira", "d2", true, true), WarehouseDelivery.OWN,
+		"back with the one it was stolen from")
+
+
+func test_a_crate_left_long_enough_is_abandoned() -> void:
+	var left := CrateContent.crushed("gold", 0.02, 0.04, 108.0, "kira", "kira").merged({"left_by": "kira", "left_at": 1000.0})
+	var late := 1000.0 + WarehouseDelivery.ABANDONED_S
+	assert_eq(WarehouseDelivery.taken(left, "orin", false, late).get("found"), "orin")
+	assert_false(WarehouseDelivery.taken(left, "orin", false, late - 1.0).has("found"), "just put down")
+	assert_false(WarehouseDelivery.taken(left, "orin", true, late).has("found"), "in a truck")
+	assert_false(WarehouseDelivery.taken(left, "kira", false, late).has("found"), "their own")
+	assert_false(WarehouseDelivery.taken(left, "orin", false, late).has("left_at"), "no more lying there")
+
+
+func test_who_was_robbed_takes_their_crate_back() -> void:
+	assert_false(WarehouseDelivery.taken(_stolen("truck", "kira"), "kira", true, 2.0).has("stolen"))
+	assert_true(WarehouseDelivery.taken(_stolen("truck", "kira"), "vex", true, 2.0).has("stolen"))
+	assert_true(WarehouseDelivery.taken(_stolen("d1"), "orin", true, 2.0).has("stolen"), "holding it washes nothing")
+
+
+func test_theft_is_seen_before_the_grab() -> void:
+	var crate := _crate("kira")
+	assert_eq(WarehouseDelivery.theft_of(crate, _player("orin")), "", "on the ground")
+	crate.content["delivered_to"] = "d1"
+	assert_eq(WarehouseDelivery.theft_of(crate, _player("orin")), "warehouse")
+	assert_eq(WarehouseDelivery.theft_of(crate, _player("npc", true)), "")
+
+
+func test_the_plate_and_the_refinery_with_a_stolen_crate() -> void:
+	var stolen := _stolen("d1").merged({"left_at": 5.0, "left_by": "orin"})
+	assert_true(CrateContent.is_stolen(stolen))
+	assert_false(CrateContent.is_stolen(_stolen("d1").merged({"stolen": null}, true)))
+	assert_false(CrateContent.is_stolen(null), "a prop without goods")
+	var clean := CrateContent.shown(stolen)
+	for mark: String in ["stolen", "left_at", "left_by"]:
+		assert_false(clean.has(mark), mark)
+	var stock: Dictionary = {}
+	Refinery.add_to_stock(stock, stolen)
+	assert_true(Refinery.take_crate(stock, 1.0).has("stolen"), "melted down, still stolen")
+
+
+func test_stolen_goods_are_refused_by_a_full_warehouse_but_never_their_own() -> void:
+	var stolen := _stolen("d-origin")
+	var good := CrateContent.good_type(stolen)
+	WarehouseDelivery.note_limits("d-origin", [good])
+	WarehouseDelivery.note_limits("d-other", [good])
+	assert_false(WarehouseDelivery.refuses("d-origin", stolen))
+	assert_true(WarehouseDelivery.refuses("d-other", stolen))

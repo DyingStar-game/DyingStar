@@ -135,6 +135,11 @@ var _los_ray: RayCast3D = null
 ## Where a put-down tool appears, in the player's frame: in front, at waist height, from where it falls.
 const TOOL_DROP_AT := Vector3(0.0, 1.0, -0.8)
 var _carry_prompt_timer: float = 0.0
+## How long (ms) a warning waits for the press that confirms (_confirmed).
+const CONFIRM_MS := 4000
+const INTRUSION_ASKED := "intrusion"
+var _asked_what: String = ""
+var _asked_until_ms: int = 0
 ## Whether the player says their repair wrench is out (RepairTool, "repair_tool_hold"): E with nothing aimed
 ## then puts it down. Only ever true while they own one.
 var _wrench_out: bool = false
@@ -795,7 +800,13 @@ func server_action_received(data: Dictionary) -> void:
 			var refused: String = "unknown part" if not (part is FurnitureTarget) \
 					else ("" if part == player.lying_on else _furniture_refusal(part as FurnitureTarget))
 			if refused == "":
+				var intrusion: bool = part != player.lying_on and _is_intrusion(part as FurnitureTarget)
+				data["intrusion"] = intrusion  # said by the server, whatever the client sent
 				(part as FurnitureTarget).server_use(player, data)
+				if intrusion:
+					# The building, which has an id: the laws take nothing else for an object.
+					LawWatch.report(LawWatch.INTRUSION, player.client_uuid, str(data.get("target_uuid", "")),
+							player, {"object": intrusion_object(part)})
 			else:
 				print("🛏️ Furniture use refused for %s: %s (%s)" % [player.client_uuid, refused,
 						str(data.get("part", ""))])
@@ -1068,6 +1079,11 @@ func server_action_received(data: Dictionary) -> void:
 				# grab exactly that one (our own server ray can be a hair off — pitch is throttled). (#124)
 				var parent_node = _find_carriable(str(data.get("target_uuid", "")))
 				var picked_up := false
+				# Somebody else's: said first, taken on the second press only.
+				var theft: String = WarehouseDelivery.theft_of(parent_node, player) if parent_node != null else ""
+				var steals: bool = theft != "" and _may_reach(parent_node) and _confirmed(str(parent_node.uuid))
+				if steals and theft == "warehouse":
+					_server_steal(parent_node)
 				# Server-authoritative: same gate as the client — grabbable (not already carried) AND a
 				# clear line of sight, so a thin wall can't be exploited to grab through it.
 				# ... and within reach, on foot: the sight ray has no length and sees whatever nothing hides (a
@@ -1076,7 +1092,10 @@ func server_action_received(data: Dictionary) -> void:
 				var can_grab: bool = _stance == 0 and parent_node != null and parent_node.has_method("interact") \
 						and not player.piloting and parent_node is Node3D and _in_reach(_aim_point_of(parent_node)) \
 						and not _component_locked(parent_node) \
-						and parent_node.interact(player) and not _is_blocked_by_geometry(parent_node)
+						and parent_node.interact(player) and not _is_blocked_by_geometry(parent_node) \
+						and (theft == "" or steals)
+				if can_grab and theft == "vehicle":
+					WarehouseDelivery.steal_from_vehicle(parent_node, parent_node.get_parent(), player)
 				# A tool is not carried: it goes into the kit (ToolProp), and the client's predicted stow is
 				# undone. It is put down with its own key (`drop_tool`), not this one.
 				var kit_handled: bool = false
@@ -1087,57 +1106,8 @@ func server_action_received(data: Dictionary) -> void:
 					picked_up = true
 					player.server_send_properties_to_client({"carrying": false})
 				if can_grab:
-					# If it's secured in a vehicle bed or stored on a shelf, take it out of there first: the
-					# carrier frees the load / the slot (retrieval).
-					var prev_parent = parent_node.get_parent()
-					if prev_parent is Shelf:
-						WarehouseDelivery.on_taken(parent_node, prev_parent, player)  # out of the depot's stock
-					if prev_parent.has_method("release_cargo"):
-						prev_parent.release_cargo(parent_node)
-					# A part taken back out of a bay frees it, the same way a crate frees a shelf slot.
-					if parent_node.has_meta("component_slot_ref"):
-						var fitted_slot = parent_node.get_meta("component_slot_ref")
-						parent_node.remove_meta("component_slot_ref")
-						if is_instance_valid(fitted_slot) and fitted_slot.vehicle() != null:
-							fitted_slot.vehicle().bays.remove(fitted_slot)
-					# Mount it RIGIDLY on the body: reparented under the player and pinned at
-					# carry_mount_offset, it rides the player through the scene tree instead of being
-					# steered there by velocity — no bobbing, no fighting the geometry, and a constant local
-					# pose on the wire. Frozen KINEMATIC so it follows a moving parent (a STATIC frozen body
-					# gets its world transform rewritten every physics frame instead), and made PHANTOM
-					# (layer/mask 0) so a crate held against a wall can't shove its carrier or plough through
-					# props. Both restored on drop.
-					parent_node.set_meta("pre_carry_layer", parent_node.collision_layer)
-					parent_node.set_meta("pre_carry_mask", parent_node.collision_mask)
-					parent_node.collision_layer = 0
-					parent_node.collision_mask = 0
-					parent_node.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-					parent_node.freeze = true
-					parent_node.linear_velocity = Vector3.ZERO
-					parent_node.angular_velocity = Vector3.ZERO
-					# Make sure its replication is active: a crate that sat in a bed may have had its
-					# _physics_process paused, which would stop PropNet from replicating a later drop.
-					parent_node.set_physics_process(true)
-					parent_node.server_parent_change(player)
-					# Each pickup starts unrotated; the wheel / middle-mouse then accumulate into it.
-					_carry_basis = Basis.IDENTITY
-					_place = {}  # the first physics tick fills it; nothing stale from the last carry
-					_measure_carried(parent_node)
-					# Off the ground, with the whole body: turned as little as it takes to hold it square.
-					var lifted: String = _begin_crate_gesture(CRATE_GESTURE.LIFT, parent_node)
-					if _crate_left_s > 0.0:
-						_carry_basis = CRATE_GESTURE.squared(parent_node.basis, CarryPlacement.is_a_box(parent_node))
-					parent_node.transform = _carry_mount_transform()
-					#  send reparent to client
-					parent_node.send_properties_to_client(player.client_uuid)
-					player.hands_item = parent_node
+					_server_grab(parent_node)
 					picked_up = true
-					# Generic: mark carriables (e.g. a fault-less ore) as taken so nobody else can grab
-					# them while in hands (issue #124).
-					if parent_node.has_method("set_carried"):
-						parent_node.set_carried(true)
-					# Mark as carrying on all clients (perforator stows) (issue #124).
-					player.server_send_properties_to_client({"carrying": true} if lifted == "" else {"carrying": true, "action": lifted})
 				if not picked_up:
 					# TEMPORARY (battery carry diagnosis): which gate refused the grab.
 					print("[carry] refused target=%s found=%s stance=%d locked=%s interact=%s blocked=%s" % [
@@ -1148,6 +1118,92 @@ func server_action_received(data: Dictionary) -> void:
 						str(parent_node != null and _is_blocked_by_geometry(parent_node))])
 					# Grabbed nothing: tell the owner to undo its optimistic stow (issue #124).
 					player.server_send_properties_to_client({"carrying": false})
+
+## SERVER: take [param parent_node] in the player's arms, every check passed.
+func _server_grab(parent_node: Node) -> void:
+	# If it's secured in a vehicle bed or stored on a shelf, take it out of there first: the
+	# carrier frees the load / the slot (retrieval).
+	var prev_parent = parent_node.get_parent()
+	if prev_parent is Shelf:
+		WarehouseDelivery.on_taken(parent_node, prev_parent, player)  # out of the depot's stock
+	WarehouseDelivery.note_taken(parent_node, prev_parent, player)
+	if prev_parent.has_method("release_cargo"):
+		prev_parent.release_cargo(parent_node)
+	# A part taken back out of a bay frees it, the same way a crate frees a shelf slot.
+	if parent_node.has_meta("component_slot_ref"):
+		var fitted_slot = parent_node.get_meta("component_slot_ref")
+		parent_node.remove_meta("component_slot_ref")
+		if is_instance_valid(fitted_slot) and fitted_slot.vehicle() != null:
+			fitted_slot.vehicle().bays.remove(fitted_slot)
+	# Mount it RIGIDLY on the body: reparented under the player and pinned at
+	# carry_mount_offset, it rides the player through the scene tree instead of being
+	# steered there by velocity — no bobbing, no fighting the geometry, and a constant local
+	# pose on the wire. Frozen KINEMATIC so it follows a moving parent (a STATIC frozen body
+	# gets its world transform rewritten every physics frame instead), and made PHANTOM
+	# (layer/mask 0) so a crate held against a wall can't shove its carrier or plough through
+	# props. Both restored on drop.
+	parent_node.set_meta("pre_carry_layer", parent_node.collision_layer)
+	parent_node.set_meta("pre_carry_mask", parent_node.collision_mask)
+	parent_node.collision_layer = 0
+	parent_node.collision_mask = 0
+	parent_node.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	parent_node.freeze = true
+	parent_node.linear_velocity = Vector3.ZERO
+	parent_node.angular_velocity = Vector3.ZERO
+	# Make sure its replication is active: a crate that sat in a bed may have had its
+	# _physics_process paused, which would stop PropNet from replicating a later drop.
+	parent_node.set_physics_process(true)
+	parent_node.server_parent_change(player)
+	# Each pickup starts unrotated; the wheel / middle-mouse then accumulate into it.
+	_carry_basis = Basis.IDENTITY
+	_place = {}  # the first physics tick fills it; nothing stale from the last carry
+	_measure_carried(parent_node)
+	# Off the ground, with the whole body: turned as little as it takes to hold it square.
+	var lifted: String = _begin_crate_gesture(CRATE_GESTURE.LIFT, parent_node)
+	if _crate_left_s > 0.0:
+		_carry_basis = CRATE_GESTURE.squared(parent_node.basis, CarryPlacement.is_a_box(parent_node))
+	parent_node.transform = _carry_mount_transform()
+	#  send reparent to client
+	parent_node.send_properties_to_client(player.client_uuid)
+	player.hands_item = parent_node
+	# Generic: mark carriables (e.g. a fault-less ore) as taken so nobody else can grab
+	# them while in hands (issue #124).
+	if parent_node.has_method("set_carried"):
+		parent_node.set_carried(true)
+	# Mark as carrying on all clients (perforator stows) (issue #124).
+	player.server_send_properties_to_client({"carrying": true} if lifted == "" else {"carrying": true, "action": lifted})
+
+
+## SERVER: steal [param crate] off the shelf of a warehouse (WarehouseDelivery.steal), then take it if it is still there,
+## within reach, and the hands still empty.
+func _server_steal(crate: Node) -> void:
+	if await WarehouseDelivery.steal(crate, player, func() -> bool: return is_instance_valid(player) \
+			and player.is_inside_tree() and player.hands_item == null and _may_reach(crate)):
+		_server_grab(crate)
+
+
+## Whether the player stands within reach and in sight of [param crate], which nobody holds, hands and feet free.
+func _may_reach(crate: Node) -> bool:
+	return _stance == 0 and not player.piloting and crate.has_method("at_hand") and crate.at_hand(player) \
+			and _in_reach(_aim_point_of(crate)) and not _is_blocked_by_geometry(crate)
+
+
+## Whether the player confirms what they were just warned about ([param what]): true on the second press, within
+## CONFIRM_MS of the first.
+func _confirmed(what: String) -> bool:
+	if _is_asked(what):
+		_asked_what = ""
+		return true
+	_asked_what = what
+	_asked_until_ms = Time.get_ticks_msec() + CONFIRM_MS
+	_carry_prompt_timer = 0.0  # said at once
+	return false
+
+
+## Whether the player was just asked to confirm [param what].
+func _is_asked(what: String) -> bool:
+	return _asked_what == what and Time.get_ticks_msec() < _asked_until_ms
+
 
 ## Hand-over from another zone's server: [param item] was in this player's hands there and has
 ## just been (re)parented under them here. Mount it the way a pickup does — minus the grab checks,
@@ -3547,8 +3603,10 @@ func server_toggle_lying(bed: BedSpot) -> void:
 
 ## Why this player may not use [param target] now, or "" when they may: it must be in their own home,
 ## within its reach of the eye, and in sight.
+## In somebody else's home it is an intrusion, which only a law really in force opens, and on the second press.
 func _furniture_refusal(target: FurnitureTarget) -> String:
-	if target.refusal(player) != "":
+	var foreign: bool = target.refusal(player) != ""
+	if foreign and (player.is_npc or not target.is_lived_in() or not LawWatch.in_force(LawWatch.INTRUSION, player)):
 		var home := target.building() as SpawnBuilding
 		return "not their home (lives there: '%s')" % (home.occupant_of(target.apartment()) if home != null else "?")
 	var reach: float = player.interact_ray.global_position.distance_to(target.aim_point())
@@ -3556,7 +3614,24 @@ func _furniture_refusal(target: FurnitureTarget) -> String:
 		return "out of reach (%.2f m > %.2f m)" % [reach, target.use_range]
 	if not _can_see(target):
 		return "out of sight (%s)" % _los_ray.get_collider()
+	if _is_intrusion(target) and not _confirmed(INTRUSION_ASKED):
+		return "asked to confirm the intrusion"
 	return ""
+
+
+## Whether using [param target] is an intrusion: in somebody else's home, but for shutting what stands open.
+func _is_intrusion(target: FurnitureTarget) -> bool:
+	return target.refusal(player) != "" and not (target is ToggledPart and (target as ToggledPart).is_on)
+
+
+## What the laws call [param target]. Pure.
+static func intrusion_object(target: Node) -> String:
+	if target is BedSpot:
+		return "bed"
+	if target is MovingPart:
+		return "drawer" if (target as MovingPart).open_angle_deg == 0.0 else "door"
+	return "other"
+
 
 ## May this player sit in [param seat] now: within the seat's reach of the eye, and in sight of it.
 ## The keys of an `update_property` message its sender may write on their own player, the rest dropped.
@@ -3683,6 +3758,7 @@ func _server_drop_carried_item() -> void:
 		# on the carrier with nobody holding it — invisible to physics and impossible to put down.
 		var bed = _cargo_bed_for_drop(place["position"])
 		if bed != null and bed.lock_dropped_cargo(item):
+			WarehouseDelivery.on_loaded(item, bed, player)
 			player.hands_item = null
 			player.server_send_properties_to_client({"carrying": false})
 			return
@@ -3938,8 +4014,12 @@ func _compute_carry_prompt() -> String:
 				return "shelf_full"  # a warehouse that buys no more of it: the HUD says why E does nothing
 			return "cargo"  # dropping here snaps it into a shelf slot (sticks)
 		return "drop"
+	if _is_asked(INTRUSION_ASKED):
+		return "intrude"
 	player.interact_ray.force_raycast_update()
 	var prop = player._aimed_carriable()
+	if prop != null and WarehouseDelivery.theft_of(prop, player) != "" and _may_reach(prop):
+		return "steal_sure" if _is_asked(str(prop.uuid)) else "steal"
 	if prop != null and _component_locked(prop) and not _is_blocked_by_geometry(prop):
 		return "locked"  # a part of a running vehicle: the HUD says why it stays in
 	var grabbable: bool = prop != null and prop.has_method("interact") and prop.interact(player) \

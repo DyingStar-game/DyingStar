@@ -32,6 +32,8 @@ const WRIST_DATAPAD_SCENE := preload("res://scenes/_universe/props/datapad/wrist
 const WRIST_DATAPAD := preload("res://scenes/player/wrist_datapad_controller.gd")
 ## Settings > Debug > test notification: one at once, then one every this many seconds.
 const DEBUG_NOTIFICATION_S: float = 10.0
+## How long (s) a law's warning stays: what is wrong, the time left and the price are read while driving.
+const WARNING_S: float = 10.0
 ## Hide a remote player's name tag beyond this distance from the local camera.
 const NAME_TAG_MAX_DISTANCE: float = 25.0
 ## Gap (m) between the HEAD BONE and the label. Measured from the crown of the animated skull, not
@@ -53,6 +55,8 @@ const REMOTE_HALF_RATE_EXIT: float = 12.0
 ## 32 m and only comes back at 28 is something a player walking back and forth sees, and calls a bug.
 ## The half-rate switch below keeps its hysteresis because nobody can see that one flip.
 const REMOTE_SHADOW_DISTANCE: float = 40.0
+## What the server says of a thing that is somebody else's (_compute_carry_prompt), before and after the first press.
+const THEFT_PROMPTS := {"steal": "%%HUD_STEAL", "steal_sure": "%%HUD_STEAL_SURE", "intrude": "%%HUD_INTRUDE"}
 ## How long (s) a refusal stays where the prompts are (_flash_prompt).
 const FLASH_PROMPT_S: float = 3.0
 ## Farthest (m) the crosshair reaches a 3D screen from the eye (_point_screen).
@@ -872,8 +876,9 @@ func _process(_delta: float) -> void:
 		player.interact_label.text = _prompt(&"action", tr(console.label))
 		player.interact_label.show()
 		player.can_interact = true
-	else:
-		# One that is not ours (a neighbour's door): still shown, in red, saying so.
+	elif player._carry_prompt != "intrude":
+		# One that is not ours (a neighbour's door): still shown, in red, saying so. Pressed once, what a second
+		# press does is said instead (below).
 		var refused: Interactable = player.interact_ray.get_collider() as Interactable \
 				if player.interact_ray.is_colliding() else null
 		if refused != null and refused.refusal(player) != "" and _seen(refused):
@@ -946,9 +951,18 @@ func _process(_delta: float) -> void:
 				# Bolted into a vehicle: carrying it takes it OFF the vehicle — said so, in yellow.
 				player.interact_label.text = _prompt(&"action", tr("%%HUD_REMOVE_NAMED") % what)
 				player.interact_label.modulate = SettingsStyle.FAIR_COLOR
+			elif aimed != null and CrateContent.is_stolen(aimed.get("content")):
+				# Selling it is an offence: whoever takes it in good faith is told.
+				player.interact_label.text = _prompt(&"action", tr("%%HUD_CARRY_STOLEN"))
+				player.interact_label.modulate = SettingsStyle.FAIR_COLOR
 			else:
 				player.interact_label.text = _prompt(&"action",
 						tr("%%HUD_CARRY_NAMED") % what if what != "" else tr("%%HUD_CARRY"))
+			player.interact_label.show()
+		elif player._carry_prompt in THEFT_PROMPTS:
+			# Somebody else's: taking it is a theft, said before the press that does it.
+			player.interact_label.text = _prompt(&"action", tr(THEFT_PROMPTS[player._carry_prompt]))
+			player.interact_label.modulate = SettingsStyle.ALERT_COLOR
 			player.interact_label.show()
 		elif player._carry_prompt == "locked":
 			# A part of a running vehicle: no key to press, only why — in red, it is a refusal.
@@ -1939,14 +1953,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Otherwise pick up / drop. Send the uuid of the carriable under OUR crosshair so the
 		# server grabs exactly that one (its own ray can be slightly off and grab a neighbour).
 		var aim = player._aimed_carriable()
-		if aim != null or player._owner_carrying or not speech.talk():
+		if aim != null or player._owner_carrying or not (_use_foreign_furniture() or speech.talk()):
 			_take_or_drop(aim)
+
+
+## Under our crosshair, something of somebody else's home: say so, and ask the server, which refuses it, or warns and
+## lets us do it where a law on intrusion is in force. False when there is no such thing.
+func _use_foreign_furniture() -> bool:
+	var target := player.interact_ray.get_collider() as FurnitureTarget if player.interact_ray.is_colliding() else null
+	if target == null or target.refusal(player) == "" or not _seen(target):
+		return false
+	_flash_prompt(tr("%%HUD_NOT_YOURS"))
+	target.interact(player)
+	return true
 
 
 ## Take [param aim], what is under our crosshair (null: nothing), or put down what we carry.
 func _take_or_drop(aim: Variant) -> void:
 	var target_uuid := str(aim.uuid) if aim != null else ""
 	player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
+	if player._carry_prompt in THEFT_PROMPTS:
+		return  # a warning first: the server says when it is in our hands
 	# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
 	# (the others hear the pick-up from the replicated `carrying`). Only for what can be taken: a
 	# piece still too heavy rustled as if grabbed and stayed on the ground (playtest 2026-11-10).
@@ -3676,7 +3703,8 @@ func _on_notification(envelope: Dictionary) -> void:
 	_gain_pushed = ChatNetwork.is_gain(str(envelope.get("type", "")))
 	# Which notification rang how: a sound nobody heard is looked for here first.
 	print("[Notify] %s -> %s" % [str(envelope.get("type", "")), "chime" if _gain_pushed else "beep"])
-	_notifications.push(text, func() -> void: _on_notification_clicked(envelope))
+	_notifications.push(text, func() -> void: _on_notification_clicked(envelope),
+			WARNING_S if str(envelope.get("type", "")) == "law.warning" else 0.0)
 	_gain_pushed = false
 	_services.flag_app(app_of_notification(str(envelope.get("type", ""))))
 	# A mission's news changed it on the service: the DataPad, open on it, reads it again.

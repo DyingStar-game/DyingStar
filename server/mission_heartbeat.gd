@@ -41,6 +41,7 @@ const INFRA_DAMAGES_SCRIPT := "res://server/infra_damages.gd"
 const REPAIR_MISSION_SCRIPT := "res://server/repair_mission.gd"
 const INSPECTION_GROUND_SCRIPT := "res://server/inspection_ground.gd"
 const VILLAGE_CROWDS_SCRIPT := "res://server/village_crowds.gd"
+const LAW_WATCH_SCRIPT := "res://server/law_watch.gd"
 ## Planet.GROUP, spelt out for the same reason (test_boot_light_autoloads checks they agree).
 const PLANET_GROUP := &"planet"
 const HTTP_CLIENT := preload("res://ui/services/http_client.gd")
@@ -66,6 +67,10 @@ const BREAKDOWN_INTERVAL_S: float = 60.0
 const DAMAGE_INTERVAL_S: float = 60.0
 ## How soon (s) after such a blow: the blows of one crash come together.
 const DAMAGE_SOON_S: float = 5.0
+## How often the laws of the villages this server holds are read (s): a law begins a few minutes after it is written.
+const LAWS_INTERVAL_S: float = 60.0
+## How often the players of those villages are measured against them (s).
+const LAW_WATCH_INTERVAL_S: float = 1.0
 ## Request timeout, shorter than the beat so a hung call can never overlap the next one.
 const TIMEOUT_S: float = 3.0
 ## The schema's `maxItems` on the batch array: a roster larger than this is sent in several calls,
@@ -94,6 +99,10 @@ const DEFAULT_INVENTORY_URL: String = "http://service-inventory:3000"
 const ENV_USIM_URL: String = "USIM_API_URL"
 const INI_KEY_USIM_URL: String = "usim_url"
 const DEFAULT_USIM_URL: String = "http://service-universesimulator:9600"
+## The law service's internal API (LawWatch). `[mission] law_url` in server.ini, or LAW_API_URL; "" there: no laws.
+const ENV_LAW_URL: String = "LAW_API_URL"
+const INI_KEY_LAW_URL: String = "law_url"
+const DEFAULT_LAW_URL: String = "http://service-law:3000"
 ## A call keyed on a move (a goods move, the sale that follows it) is tried this many times, this long
 ## apart (s): the services answer a key they have seen with what they did the first time, so an attempt
 ## whose answer was lost costs nothing to ask again.
@@ -110,8 +119,10 @@ const MINERAL_GOOD_PREFIX: String = "ore."
 var _url: String = ""
 var _inventory_url: String = ""
 var _usim_url: String = ""
+var _law_url: String = ""
 var _http: HTTPRequest = null
 var _client: HttpClient = null
+var _law_client: HttpClient = null
 var _timer: Timer = null
 
 ## player uuid -> {onFoot: bool, passenger: bool}. The authority for the two seat flags: set when
@@ -155,6 +166,11 @@ func _ready() -> void:
 	_http.timeout = TIMEOUT_S
 	add_child(_http)
 	_client = HTTP_CLIENT.new(_http)
+	# The laws have their own: a client sends one call at a time, and theirs come every second.
+	var law_http := HTTPRequest.new()
+	law_http.timeout = TIMEOUT_S
+	add_child(law_http)
+	_law_client = HTTP_CLIENT.new(law_http)
 	_timer = Timer.new()
 	_timer.wait_time = INTERVAL_S
 	_timer.autostart = true
@@ -181,12 +197,23 @@ func _ready() -> void:
 	damages.autostart = true
 	damages.timeout.connect(_sync_damages)
 	add_child(damages)
+	var laws := Timer.new()
+	laws.wait_time = LAWS_INTERVAL_S
+	laws.autostart = true
+	laws.timeout.connect(_read_laws)
+	add_child(laws)
+	var law_watch := Timer.new()
+	law_watch.wait_time = LAW_WATCH_INTERVAL_S
+	law_watch.autostart = true
+	law_watch.timeout.connect(_watch_laws)
+	add_child(law_watch)
 
 
 func _load_config() -> void:
 	_url = OS.get_environment(ENV_URL).strip_edges()
 	_inventory_url = OS.get_environment(ENV_INVENTORY_URL).strip_edges()
 	_usim_url = OS.get_environment(ENV_USIM_URL).strip_edges()
+	_law_url = OS.get_environment(ENV_LAW_URL).strip_edges()
 	var config := ConfigFile.new()
 	var loaded: bool = config.load("server.ini") == OK
 	if _url == "":
@@ -198,6 +225,10 @@ func _load_config() -> void:
 	if _usim_url == "":
 		_usim_url = str(config.get_value(INI_SECTION, INI_KEY_USIM_URL, DEFAULT_USIM_URL)).strip_edges() \
 				if loaded else DEFAULT_USIM_URL
+	if _law_url == "":
+		_law_url = str(config.get_value(INI_SECTION, INI_KEY_LAW_URL, DEFAULT_LAW_URL)).strip_edges() \
+				if loaded else DEFAULT_LAW_URL
+	_law_url = _law_url.rstrip("/")
 	_url = _url.rstrip("/")
 	_inventory_url = _inventory_url.rstrip("/")
 	_usim_url = _usim_url.rstrip("/")
@@ -261,6 +292,8 @@ func forget(player_id: String) -> void:
 		if now - int(_gone[id]) > GONE_KEPT_MS:
 			_gone.erase(id)
 	_gone[player_id] = now
+	if _is_active():
+		load(LAW_WATCH_SCRIPT).forget_player(player_id)
 
 
 ## What this player physically has with them, as {goodType: quantity}. A full snapshot, not a delta:
@@ -293,12 +326,16 @@ func credit_mined(player_id: String, good_type: String, units: int) -> void:
 ## True when the inventory accepted it (the caller may wait for that: WarehouseDelivery does).
 ## [param sell]: the goods are the player's own (WarehouseDelivery.is_sellable) -- what their missions do
 ## not count of a drop into a warehouse is sold to the federation (services ADR 0016).
+## [param seller]: who is paid, the player themselves when not named (stolen goods pay who brings them).
 func drop_carried(player_id: String, good_type: String, units: int, destination: Dictionary,
-		move_key: String = "", sell: bool = false) -> bool:
+		move_key: String = "", sell: bool = false, seller: String = "") -> bool:
 	if not await _carried_delta(player_id, good_type, -units, {"to": destination}):
 		return false
 	if not sell:
 		_report_goods_move(player_id, good_type, units, "drop", destination, move_key)
+		return true
+	if seller != "" and seller != player_id:
+		_sell(seller, good_type, units, str(destination.get("holderId", "")), move_key)
 		return true
 	var counted: int = await _report_goods_move(player_id, good_type, units, "drop", destination, move_key)
 	var surplus := sale_quantity(units, counted)
@@ -363,6 +400,12 @@ func load_carried(player_id: String, good_type: String, units: int, source: Dict
 		return false
 	_report_goods_move(player_id, good_type, units, "load", source, move_key)
 	return true
+
+
+## Goods move between [param player_id]'s hands and [param warehouse] outside any mission: stolen from it
+## ([param units] > 0), or given back (< 0). True when the inventory accepted it.
+func move_unreported(player_id: String, good_type: String, units: int, warehouse: Dictionary) -> bool:
+	return await _carried_delta(player_id, good_type, units, {"from" if units > 0 else "to": warehouse})
 
 
 ## Tell the mission service that goods really moved between [param player_id] and a warehouse — a
@@ -460,6 +503,27 @@ func _sync_damages() -> void:
 		print("[InfraDamages] %d damaged object(s) reported" % open)
 
 
+## The law service's internal API.
+func law_internal(method: HTTPClient.Method, path: String, body: Variant) -> Dictionary:
+	return await _internal(_law_url != "" and _is_active(), _law_url, method, path, body, _law_client)
+
+
+## Read the laws in force in the villages this server holds (LawWatch).
+func _read_laws() -> void:
+	if _law_url != "" and _is_active():
+		load(LAW_WATCH_SCRIPT).refresh(law_internal, get_tree())
+
+
+## Measure the players against them, and tell the service the offences begun and over.
+func _watch_laws() -> void:
+	var agent: Node = _game_server()
+	if _law_url == "" or not _is_active() or agent == null:
+		return
+	var watch: GDScript = load(LAW_WATCH_SCRIPT)
+	watch.watch(agent.get("players_list"), get_tree(), Globals.reference_time())
+	watch.flush(law_internal)
+
+
 ## Lay on the ground the inspection sites the simulator made since the last look (services ADR 0019).
 func _lay_inspection_sites() -> void:
 	if _usim_url == "" or not _is_active():
@@ -475,13 +539,13 @@ func inventory_internal(method: HTTPClient.Method, path: String, body: Variant) 
 
 
 func _internal(active: bool, base_url: String, method: HTTPClient.Method, path: String,
-		body: Variant) -> Dictionary:
+		body: Variant, client: HttpClient = _client) -> Dictionary:
 	if not active:
 		return {"ok": false, "error": "NOT_CONFIGURED"}
 	var headers: PackedStringArray = await ServiceAuth.authorization_header()
 	if headers.is_empty():
 		return {"ok": false, "error": "NO_SERVICE_TOKEN"}
-	return await _client.request(method, "%s/api/internal%s" % [base_url, path], headers, body)
+	return await client.request(method, "%s/api/internal%s" % [base_url, path], headers, body)
 
 
 ## One `POST .../stacks/{goodType}/carried`. [param counterparty] is empty for a mining credit, and
