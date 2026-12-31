@@ -196,6 +196,8 @@ signal channels_changed
 ## A social notification envelope arrived on `notify/<my id>` — {id, type, title?, body?,
 ## data?, sentAt}. The UI decides what to do with it; this transport only delivers.
 signal notification_received(payload: Dictionary)
+## A word of a voice call came from the contact [param peer_id], on the private topic only they can write.
+signal call_word(peer_id: String, word: String)
 ## The player asked to open a private conversation with [param peer_id] (contacts app →
 ## "Message"): the DM provider is already registered, the UI only has to pin the thread.
 signal dm_requested(peer_id: String)
@@ -513,6 +515,15 @@ func publish_dm_to(peer_id: String, content: String) -> bool:
 	}))
 	return true
 
+## Say [param word] of a voice call to the contact [param peer_id]. Whether it went out.
+func publish_call_word(peer_id: String, word: String) -> bool:
+	var me := _my_id()
+	if me == "" or peer_id == "" or not _connected or _client == null:
+		return false
+	_client.publish(dm_publish_topic(me, peer_id), JSON.stringify({"call": word}))
+	return true
+
+
 ## Channels currently usable (have a resolvable, non-empty topic). The UI greys out
 ## everything not in this list.
 func active_channels() -> Array:
@@ -646,10 +657,8 @@ func _wire_context_channels() -> void:
 	# GROUP: the caller's one group, if any (social answers null when they have none).
 	var group: Dictionary = await PlayerServices.my_group()
 	_set_context_id(ChatChannel.ChannelE.GROUP, _id_of(group.get("data")))
-	# CORPORATION: the first corporation the caller belongs to — with several, the chat
-	# sits in the first rather than asking the player which one to write in.
-	var corporations: Dictionary = await PlayerServices.my_corporations()
-	_set_context_id(ChatChannel.ChannelE.CORPORATION, _first_row_id(corporations))
+	# CORPORATION: with several, the one chosen in the DataPad.
+	_set_context_id(ChatChannel.ChannelE.CORPORATION, ActiveCorporation.pick(await ActiveCorporation.ours()))
 
 ## The provider for a context channel, possibly returning "" — an empty id leaves the
 ## channel inactive (greyed out), which is how losing the membership takes it down.
@@ -668,19 +677,6 @@ static func _id_of(value: Variant) -> String:
 			if found != null and str(found) != "":
 				return str(found)
 	return ""
-
-## The id of the first row of a list response ({items: [...]} or a bare array), "" when
-## the list is empty or the payload is something else.
-static func _first_row_id(result: Dictionary) -> String:
-	var data: Variant = result.get("data")
-	var rows: Variant = null
-	if data is Array:
-		rows = data
-	elif data is Dictionary and (data as Dictionary).get("items") is Array:
-		rows = (data as Dictionary).get("items")
-	if not (rows is Array) or (rows as Array).is_empty():
-		return ""
-	return _id_of((rows as Array)[0])
 
 func _on_broker_connected() -> void:
 	_connected = true
@@ -743,6 +739,12 @@ func _on_broker_message(topic: String, payload: String) -> void:
 		return
 	var data = JSON.parse_string(payload)
 	if typeof(data) != TYPE_DICTIONARY:
+		return
+	if data.has("call"):
+		if channel == ChatChannel.ChannelE.DIRECT_MESSAGE:
+			var caller: String = dm_sender_of(topic, me)
+			resolve_peer_name(caller)
+			call_word.emit(caller, str(data["call"]))
 		return
 	# The channel comes from the TOPIC we received on, never from the payload:
 	# otherwise anyone can publish on chat/general and have it render as corporation

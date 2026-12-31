@@ -91,6 +91,8 @@ var _known: bool = false
 var _wait_left: float = -1.0
 var _tick: int = -1
 var _last_read_s: float = NAN
+## Whether a storm darkens this place enough to hold the lamps on (PhotocellTuning.storm_under).
+var _in_storm: bool = false
 
 
 func _ready() -> void:
@@ -189,23 +191,29 @@ func _read(now: float, tick: int) -> void:
 		return
 	var jumped := not is_nan(_last_read_s) and absf(now - _last_read_s) > JUMP_S
 	_last_read_s = now
-	update(_daylight_here(planet), jumped)
+	var light := _daylight_here(planet)
+	update(light.x, jumped, light.y)
 
 
 ## The light where this lamp stands: read once a tick for every lamp of its DAYLIGHT_CELL_M cube.
-func _daylight_here(planet: Planet) -> float:
+## x: the daylight through the weather; y: the share of it the storm's dust leaves (Planet.dust_light_at).
+func _daylight_here(planet: Planet) -> Vector2:
 	var per_planet: Dictionary = _daylight.get(planet.get_instance_id(), {})
 	if per_planet.is_empty():
 		_daylight[planet.get_instance_id()] = per_planet
 	var key := Vector3i(((global_position - planet.global_position) / DAYLIGHT_CELL_M).floor())
 	if not per_planet.has(key):
-		per_planet[key] = planet.daylight_through_weather_at(global_position)
+		per_planet[key] = Vector2(planet.daylight_through_weather_at(global_position), planet.dust_light_at(global_position))
 	return per_planet[key]
 
 
 ## One reading of the daylight (Planet.daylight_through_weather_at). [param at_once]: the clock jumped, switch
-## without the wait.
-func update(daylight: float, at_once: bool = false) -> void:
+## without the wait. [param dust_light]: the share of the daylight a storm's dust leaves (1: none).
+func update(daylight: float, at_once: bool = false, dust_light: float = 1.0) -> void:
+	var by := tuning if tuning != null else DEFAULT_TUNING
+	_in_storm = dust_light < (by.storm_over if _in_storm else by.storm_under)
+	if _in_storm:
+		daylight = 0.0
 	if not _known:
 		_known = true
 		# Between the two thresholds the history decides; with none, split the difference.
@@ -223,6 +231,8 @@ func update(daylight: float, at_once: bool = false) -> void:
 		_switch(want, true)
 	elif _wait_left < 0.0:
 		_wait_left = delay_s()
+		if _in_storm and max_delay_s > 0.0:
+			_wait_left *= minf(by.storm_max_delay_s / max_delay_s, 1.0)
 		if not _waiting.has(self):
 			_waiting.append(self)
 

@@ -43,6 +43,9 @@ func test_the_library_plays_ours_instead_of_the_ones_they_replace() -> void:
 
 func test_nothing_plays_what_is_gone() -> void:
 	var library: AnimationLibrary = load(DsAnimations.LIBRARY)
+	var player: AnimationPlayer = autofree(AnimationPlayer.new())
+	player.add_animation_library(&"", library)
+	GestureClips.add_to(player)  # as an avatar does: the gestures made of two clips are in it too
 	var folders: Array[String] = ["res://tools/character", "res://test/character"]
 	var named: Dictionary = DsAnimations.named_in(DsAnimations.GAME_FOLDERS + folders)
 	assert_true(named.has(&"ds_idle"), "the names the game gives are found")

@@ -50,16 +50,16 @@ const DEFAULT_SCHEME: String = "http"
 
 ## The single gateway FQDN every service is reached through. Each service is a path under it
 ## (`/social`, `/mission`, `/economie`, `/inventory`, `/market`), overridden by client.ini.
-const DEFAULT_GATEWAY: String = "http://service.dyingstar.local"
+const DEFAULT_GATEWAY: String = "http://services.dyingstar.local"
 
 ## Fallback per-service base URLs (gateway + path), overridden by client.ini [<service>] url/path.
 const DEFAULT_BASE: Dictionary = {
-	SERVICE_SOCIAL: "http://service.dyingstar.local/social",
-	SERVICE_MISSION: "http://service.dyingstar.local/mission",
-	SERVICE_ECONOMIE: "http://service.dyingstar.local/economie",
-	SERVICE_INVENTORY: "http://service.dyingstar.local/inventory",
-	SERVICE_MARKET: "http://service.dyingstar.local/market",
-	SERVICE_SIMULATOR: "http://service.dyingstar.local/universesimulator",
+	SERVICE_SOCIAL: "http://services.dyingstar.local/social",
+	SERVICE_MISSION: "http://services.dyingstar.local/mission",
+	SERVICE_ECONOMIE: "http://services.dyingstar.local/economie",
+	SERVICE_INVENTORY: "http://services.dyingstar.local/inventory",
+	SERVICE_MARKET: "http://services.dyingstar.local/market",
+	SERVICE_SIMULATOR: "http://services.dyingstar.local/universesimulator",
 }
 
 var _http: HTTPRequest = null
@@ -182,6 +182,12 @@ func my_activity(limit: int = 20, offset: int = 0) -> Dictionary:
 
 func my_reputation(limit: int = 20, offset: int = 0) -> Dictionary:
 	return await _http_get(SERVICE_SOCIAL, "/api/me/reputation", {"limit": limit, "offset": offset})
+
+## The radio channels we are on: {channels: [{id, kind, name, members, speakers}]}. Those of [param corporation_id], or
+## of our first corporation when "" or no longer ours.
+func my_radio(corporation_id: String = "") -> Dictionary:
+	return await _http_get(SERVICE_SOCIAL, "/api/me/radio",
+			{} if corporation_id == "" else {"corporationId": corporation_id})
 
 func my_sanctions() -> Dictionary:
 	return await _http_get(SERVICE_SOCIAL, "/api/me/sanctions")
@@ -313,6 +319,17 @@ func profiles_search(search: String = "", limit: int = 20, entity_type: String =
 
 func profile_get_by_id(player_id: String) -> Dictionary:
 	return await _http_get(SERVICE_SOCIAL, "/api/profiles/%s" % player_id)
+
+
+# ---------------------------------------------------------------------------------------------
+# Acquaintances: whose name the player knows (players, NPCs, citizens of a crowd)
+# ---------------------------------------------------------------------------------------------
+
+func acquaintances_list() -> Dictionary:
+	return await _http_get(SERVICE_SOCIAL, "/api/me/acquaintances")
+
+func acquaintance_add(person: String, name_given: String) -> Dictionary:
+	return await _http_put(SERVICE_SOCIAL, "/api/me/acquaintances/%s" % person.uri_encode(), {"name": name_given})
 
 
 # ---------------------------------------------------------------------------------------------
@@ -460,6 +477,29 @@ func corporation_rank_update(corporation_id: String, rank_id: int, patch: Dictio
 func corporation_rank_delete(corporation_id: String, rank_id: int) -> Dictionary:
 	var r: Dictionary = await _http_delete(SERVICE_SOCIAL,
 			"/api/corporations/%s/ranks/%d" % [corporation_id, rank_id])
+	if _ok(r): changed.emit("corporations")
+	return r
+
+## The radio channels a corporation made: {items: [{id, name, ranks: [{rankId, canSpeak}]}], canManage}.
+func corporation_radio_channels(corporation_id: String) -> Dictionary:
+	return await _http_get(SERVICE_SOCIAL, "/api/corporations/%s/radio-channels" % corporation_id)
+
+## Change [param channel_id], or create it when "". [param ranks] replaces those it had.
+func corporation_radio_channel_save(corporation_id: String, channel_id: String, name: String,
+		ranks: Array) -> Dictionary:
+	var path: String = "/api/corporations/%s/radio-channels" % corporation_id
+	var body: Dictionary = {"name": name, "ranks": ranks}
+	var r: Dictionary = {}
+	if channel_id == "":
+		r = await _http_post(SERVICE_SOCIAL, path, body)
+	else:
+		r = await _http_patch(SERVICE_SOCIAL, "%s/%s" % [path, channel_id], body)
+	if _ok(r): changed.emit("corporations")
+	return r
+
+func corporation_radio_channel_delete(corporation_id: String, channel_id: String) -> Dictionary:
+	var r: Dictionary = await _http_delete(SERVICE_SOCIAL,
+			"/api/corporations/%s/radio-channels/%s" % [corporation_id, channel_id])
 	if _ok(r): changed.emit("corporations")
 	return r
 

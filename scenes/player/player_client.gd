@@ -97,6 +97,8 @@ const OWN_CATCH_UP_RATE: float = 25.0
 ## Created by Player as a child node (so it gets its own _process / _unhandled_input from the engine);
 ## it reaches the shared body, nodes and state through `player`. (Filled in incrementally.)
 
+const Acquaintances := preload("res://scenes/player/acquaintances.gd")
+
 ## The body / facade this role drives (a Player). Untyped ON PURPOSE: typing it `Player` would create a
 ## cyclic class_name dependency (Player references PlayerServer/PlayerClient, which reference Player) and
 ## break global script compilation. Untyped duck-typing still reaches every Player member.
@@ -123,7 +125,8 @@ var _shared_view: Dictionary = {}
 var _view_check_s: float = 0.0
 var _pointed_at: Vector3 = Vector3.ZERO
 
-var _conversation_text: Label = null
+## What this body says, and whom ours speaks to.
+var speech: PlayerSpeech = null
 ## Social notifications at the top of the screen (null on a remote avatar — see setup()).
 var _notifications: NotificationStack = null
 ## Whether the notification being pushed is money earned (ChatNetwork.is_gain): it chimes, it does not beep.
@@ -336,6 +339,9 @@ func setup() -> void:
 	var looks := _looks()
 	if looks != null and not player.remote_player:
 		looks.set_life(true)
+	speech = PlayerSpeech.new(player, _screens_root)
+	speech.refused.connect(_flash_prompt)
+	add_child(speech)
 	_wear_default_look.call_deferred()  # deferred: a remote's uuid is set right after it enters the tree
 	_mount_torch()  # every avatar, owner and remote alike: the beam belongs on the head, not on a camera
 	_mount_wrist_datapad(animator)  # every avatar too, before our own body moves to its render layer
@@ -344,12 +350,14 @@ func setup() -> void:
 		player.camera.current = false
 		# No shadow until the owner's TorchShadowBudget hands one out (the nearest few only).
 		player.flashlight.shadow_enabled = false
-		_setup_name_tag(str(player.name))
-		_setup_conversation_text()
+		_setup_name_tag()
+		speech.make_mark(_name_tag_layer(get_tree()))
 		if animator != null:
 			_setup_animation_dormancy(animator)
 		_puppet_meshes.assign(player.puppet.find_children("*", "MeshInstance3D", true, false))
 		return
+	Acquaintances.recall()
+	preload("res://scenes/player/loading_leftovers.gd").give_back(get_tree())
 	keep_out_of_torch_shadow(player.puppet, player.flashlight)
 	player._interp.speed = OWN_CATCH_UP_RATE
 	if MovementProbe.wanted():
@@ -506,6 +514,8 @@ func setup() -> void:
 	_watch_debug_notification()
 	_watch_debug_shadow_atlas()
 	ChatNetwork.notification_received.connect(_on_notification)
+	VoiceCall.current().changed.connect(_on_call_changed)
+	VoiceCall.current().over.connect(_on_call_over)
 	PlayerServices.mission_accepted.connect(_on_mission_accepted)
 	PlayerServices.locate_requested.connect(_on_locate_requested)
 	_me = _me_mark("notifications", _me)
@@ -971,6 +981,11 @@ func _process(_delta: float) -> void:
 			player.interact_label.text = tr("%%HUD_PART_STAND_UP")
 			player.interact_label.modulate = SettingsStyle.ALERT_COLOR
 			player.interact_label.show()
+
+	# Someone of the village's crowd: they can be talked to.
+	if not player.interact_label.visible and not player._owner_carrying and not _chat_writing() \
+			and _show_talk_prompt():
+		player.interact_label.show()
 
 	# A refusal just said (_flash_prompt), where the prompts are, while nothing else is to be said.
 	if not player.interact_label.visible and Time.get_ticks_msec() < _flash_until_ms:
@@ -1624,6 +1639,32 @@ func _look_from(event: InputEvent) -> void:
 		player.mouse_motion = -event.relative * 0.001
 
 
+## Our voice carries further, or back to a whisper: said to the others, and shown beside the microphone.
+func _next_voice_reach() -> void:
+	player.voice_reach = VoiceReach.next(player.voice_reach)
+	player.client_send_action_to_server({"action": "update_property", "voice_reach": player.voice_reach})
+	player.get_node("UserInterface").show_voice_reach(player.voice_reach, VoiceReach.range_of(player))
+
+
+## Silence whoever we look at, for us alone, or hear them again. No name is said: we may not know them.
+func _mute_aimed_voice() -> void:
+	var agent: Node = NetworkOrchestrator.network_agent
+	var camera: Camera3D = player.get_viewport().get_camera_3d()
+	if camera == null or agent == null or not ("players_list" in agent):
+		return
+	var others: Dictionary = agent.players_list.duplicate()
+	others.erase(Player.own_horizon_id())
+	for id: String in others.keys():
+		if others[id] == player:
+			others.erase(id)
+	var aimed: String = VoiceMutes.aimed(others, camera.global_position, -camera.global_basis.z,
+			player.global_basis.y.normalized())
+	if aimed == "":
+		_push_notice(tr("%%VOICE_MUTE_NOBODY"))
+	else:
+		_push_notice(tr("%%VOICE_MUTED" if VoiceMutes.toggle(aimed) else "%%VOICE_UNMUTED"))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if player.remote_player: return
 	# Pause menu (Esc) is a hard modal: ignore EVERY player input — seated controls, radial wheels,
@@ -1651,6 +1692,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.get_node("UserInterface").toggle_speaker()
 	if InputCombo.pressed(event, "toggle_microphone"):
 		player.get_node("UserInterface").toggle_microphone()
+	if InputCombo.pressed(event, "voice_reach"):
+		_next_voice_reach()
+	if InputCombo.pressed(event, "voice_mute_player"):
+		_mute_aimed_voice()
 	if InputCombo.pressed(event, "star_map") and _star_map != null and _services != null:
 		if _star_map_open():
 			_services.close()  # the tablet goes, its NAVIGATION tab with it, the chart with the tab
@@ -1894,14 +1939,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Otherwise pick up / drop. Send the uuid of the carriable under OUR crosshair so the
 		# server grabs exactly that one (its own ray can be slightly off and grab a neighbour).
 		var aim = player._aimed_carriable()
-		var target_uuid := str(aim.uuid) if aim != null else ""
-		player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
-		# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
-		# (the others hear the pick-up from the replicated `carrying`). Only for what can be taken: a
-		# piece still too heavy rustled as if grabbed and stayed on the ground (playtest 2026-11-10).
-		if (aim != null and aim.interact()) or player._owner_carrying:
-			_play_clothes_sfx(false)
-		_predict_carry_stow(aim)
+		if aim != null or player._owner_carrying or not speech.talk():
+			_take_or_drop(aim)
+
+
+## Take [param aim], what is under our crosshair (null: nothing), or put down what we carry.
+func _take_or_drop(aim: Variant) -> void:
+	var target_uuid := str(aim.uuid) if aim != null else ""
+	player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
+	# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
+	# (the others hear the pick-up from the replicated `carrying`). Only for what can be taken: a
+	# piece still too heavy rustled as if grabbed and stayed on the ground (playtest 2026-11-10).
+	if (aim != null and aim.interact()) or player._owner_carrying:
+		_play_clothes_sfx(false)
+	_predict_carry_stow(aim)
+
 
 ## True when the seat is occupied (E won't work). Only the DRIVER seat's occupancy is
 ## replicated (via the vehicle's pilot_uuid); a passenger seat reads as free for now.
@@ -2742,37 +2794,22 @@ static func _name_tag_layer(tree: SceneTree) -> CanvasLayer:
 		tree.root.add_child.call_deferred(_tag_layer)
 	return _tag_layer
 
-## Build the 2D screen-space name tag for a remote player. The shared CanvasLayer keeps it in screen
+## The prompt to talk to who is before us; false for nobody.
+func _show_talk_prompt() -> bool:
+	var what: String = speech.talk_prompt()
+	if what != "":
+		player.interact_label.text = _prompt(&"action", what)
+	return what != ""
+
+
+## Build what is drawn over a remote player's head: no name (one learns it when they give it, see Acquaintances), the
+## place of the speech mark. The shared CanvasLayer keeps it in screen
 ## space (immune to the 3D camera), and _update_name_tag positions it over the head every frame.
-func _setup_name_tag(player_name: String) -> void:
+func _setup_name_tag() -> void:
 	var layer := _name_tag_layer(get_tree())
-	_name_tag = Label.new()
-	_name_tag.text = player_name
-	_name_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_tag.add_theme_font_size_override("font_size", 15)
-	_name_tag.add_theme_color_override("font_outline_color", Color.BLACK)
-	_name_tag.add_theme_constant_override("outline_size", 6)
-	_name_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_tag = ServiceStyle.over_the_world(Label.new(), 15)
 	layer.add_child(_name_tag)
 
-func _setup_conversation_text() -> void:
-	var layer := _name_tag_layer(get_tree())
-	_conversation_text = Label.new()
-	_conversation_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_conversation_text.add_theme_font_size_override("font_size", 15)
-	_conversation_text.add_theme_color_override("font_color", Color.GREEN)
-	_conversation_text.add_theme_color_override("font_outline_color", Color.BLACK)
-	_conversation_text.add_theme_constant_override("outline_size", 6)
-	_conversation_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_conversation_text.visible = false  # nothing said yet
-	layer.add_child(_conversation_text)
-	# Italic, by slanting the label's OWN font rather than swapping in Poppins-Italic: this keeps the
-	# same typeface as the name tag above it and only leans the glyphs. Same slant as the other UI
-	# (see rock_depot_ui.tscn). Done after add_child so the theme lookup sees the real inherited font.
-	var italic := FontVariation.new()
-	italic.base_font = _conversation_text.get_theme_font("font")
-	italic.variation_transform = Transform2D(Vector2(1.0, 0.415), Vector2(0.0, 1.0), Vector2.ZERO)
-	_conversation_text.add_theme_font_override("font", italic)
 
 ## Past this distance (m) a remote avatar wears the light skin and eye materials (HumanAppearance.set_detail);
 ## it gets the close-up ones back under the second one (a hysteresis, so it does not flicker at the edge).
@@ -2815,6 +2852,9 @@ const LOOK_GRACE_S: float = 0.4
 
 ## Whether this avatar's look came from the network (its `appearance` property).
 var _look_received: bool = false
+## The look replicated for this body, and the citizen it stands for meanwhile (the `lent` property).
+var _own_look: String = ""
+var _stand_in := CitizenStandIn.new()
 
 
 ## Every avatar wears a look of its own. The one the server holds (`appearance`, see _wear_appearance)
@@ -2871,6 +2911,18 @@ func _wear_appearance(text: String) -> void:
 		looks.set_appearance(look)
 	if not player.remote_player:
 		CharacterStore.confirm(text)
+
+
+## This body stands for a citizen of a village's crowd ([param lent]), or no more (null).
+func _stand_for_citizen(lent: Variant) -> void:
+	if not _stand_in.stand_for(lent, _looks(), _animator, get_tree()):
+		return
+	if _wrist_model != null:
+		_wrist_model.visible = not _stand_in.is_on()  # the crowd wears none
+	if _stand_in.is_on():
+		_look_received = true
+	elif _own_look != "":
+		_wear_appearance(_own_look)
 
 
 func _looks() -> HumanAppearance:
@@ -3025,24 +3077,8 @@ func _notification(what: int) -> void:
 			_dust.release()  # the cloud lives in the parent's frame, not under the body
 		if is_instance_valid(_name_tag):
 			_name_tag.queue_free()
-		if is_instance_valid(_conversation_text):
-			_conversation_text.queue_free()
 		if is_instance_valid(_screens):
 			_screens.queue_free()
-
-## Put a line said by this avatar into the LOCAL player's chat log, on the SAY channel.
-## A line said as each player reads it: a translation key (a line the game itself has an NPC say) in
-## their language, anything else as it was said. Pure, for the tests.
-static func said_text(line: String) -> String:
-	return TranslationServer.translate(line) if line.begins_with("%%") else line
-
-
-func _log_said_line(text: String) -> void:
-	var me: Node3D = PlayerLocation.local_player()
-	if me == null or not ("direct_chat" in me) or me.direct_chat == null:
-		return
-	me.direct_chat.receive_message_from_server(
-			ChatMessage.new(text, ChatChannel.ChannelE.SAY, str(player.name)))
 
 ## Project the head position to the screen (CPU, double precision) and place the 2D tag there,
 ## centered over the head and hidden when the player is behind the camera.
@@ -3066,21 +3102,11 @@ func _update_name_tag() -> void:
 	if cam == null or cam.is_position_behind(head) \
 			or player.global_position.distance_to(cam.global_position) > NAME_TAG_MAX_DISTANCE:
 		_name_tag.visible = false
-		if _conversation_text != null:
-			_conversation_text.visible = false
+		speech.place_mark(null)
 		return
 	_name_tag.visible = true
 	_name_tag.position = cam.unproject_position(head) - _name_tag.size * 0.5
-	# Conversation line rides just under the name tag, sharing its visibility rules.
-	if _conversation_text != null and not _conversation_text.text.is_empty():
-		_conversation_text.visible = true
-		_conversation_text.position = _name_tag.position \
-				+ Vector2(_name_tag.size.x * 0.5 - _conversation_text.size.x * 0.5, _name_tag.size.y)
-
-## Set the remote player's name tag text (no-op until the tag exists).
-func set_player_name(player_name) -> void:
-	if _name_tag != null:
-		_name_tag.text = str(player_name)
+	speech.place_mark(_name_tag)
 
 ## Owner-local: predict whether the carry key picks up or drops, to stow/unstow the
 ## perforator right away. The server stays authoritative (it may reject, e.g. a piece
@@ -3136,8 +3162,12 @@ func client_channel_data_update(data: Dictionary) -> void:
 			data["rotation"]["y"],
 			data["rotation"]["z"]
 		)
+	if data.has("lent") and player.remote_player:
+		_stand_for_citizen(data["lent"])  # before the look, which must not undress the citizen
 	if data.has("appearance"):
-		_wear_appearance(str(data["appearance"]))
+		_own_look = str(data["appearance"])
+		if not _stand_in.is_on():
+			_wear_appearance(_own_look)
 	if data.has("flashlight"):
 		var torch_on := bool(data["flashlight"])  # replicated torch state (owner + remotes)
 		# Click only on a REAL flip, and never on the state a remote player spawns with (a torch that
@@ -3148,11 +3178,9 @@ func client_channel_data_update(data: Dictionary) -> void:
 	if data.has("torch_uv"):
 		player.torch_uv = bool(data["torch_uv"])  # replicated UV mode (owner + remotes)
 		player.apply_torch_mode()
-	if data.has("say_rejected") and not player.remote_player:
-		# The server refused a line we said (reason:counter): tell the speaker so it can try again.
-		var reason: String = str(data["say_rejected"]).split(":")[0]
-		if player.direct_chat != null:
-			player.direct_chat.show_say_rejected(reason)
+	if data.has("is_npc"):
+		player.is_npc = bool(data["is_npc"])
+	speech.receive(data, live)
 	if data.has("carry_prompt") and not player.remote_player:
 		player._carry_prompt = str(data["carry_prompt"])  # server-decided E prompt for the owner
 	if data.has(Player.MINING_TOOL_KEY):
@@ -3297,6 +3325,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 		if live and stance != player.stance:
 			_play_clothes_sfx(true)  # crouching, lying down, standing back up
 		player.stance = stance  # server-owned: owner reads the echo AND remotes get the pose
+	if data.has("voice_reach") and (player.remote_player or not _sfx_live):  # ours: as we left it, then our key's
+		player.voice_reach = VoiceReach.valid(data["voice_reach"])
+		if not player.remote_player:
+			player.get_node("UserInterface").show_voice_reach(player.voice_reach, VoiceReach.range_of(player))
 	if data.has("floating"):
 		player.floating = bool(data["floating"])  # weightless: no footsteps (see _update_footsteps)
 	if data.has("thrusting"):
@@ -3343,28 +3375,6 @@ func client_channel_data_update(data: Dictionary) -> void:
 			# into its GORC zone) that the avatar it just built is sitting rather than standing.
 			player.seated_role = str(data["seat"])
 			player.lying_found = not live and player.seated_role == "bed"  # in bed when we first saw it
-		if data.has("conversation"):
-			print("RECU!!!")
-			if _conversation_text == null:
-				_conversation_text.visible = false
-			else:
-				# null = the server's "done talking" marker, sent once the dialog queue drains. Guard it:
-				# str(null) is the literal "<null>", which would hang that text over the NPC's head.
-				var line = data["conversation"]
-				_conversation_text.text = "" if line == null else said_text(str(line))
-				# Empty text must not leave an invisible-but-present bubble; _update_name_tag re-shows it
-				# as soon as there is something to read again.
-				if _conversation_text.text.is_empty():
-					_conversation_text.visible = false
-				else:
-					_conversation_text.visible = true
-					# What is said NOW also goes in our chat log (the bubble is gone in seconds); a line
-					# already up when we arrived (not live) is not replayed.
-					if live:
-						_log_said_line(_conversation_text.text)
-						var face := player.puppet.get_node_or_null(^"FaceLife") as FaceLife if player.puppet != null else null
-						if face != null:
-							face.say(_conversation_text.text)
 	elif data.has("carrying"):
 		# Owner: reconcile the optimistic carry prediction with the server's verdict
 		# (e.g. a missed pickup) so we never get stuck stowed (issue #124).
@@ -3535,7 +3545,7 @@ func _play_footstep() -> void:
 	_step_last_sample = sample
 	Sfx3D.play_pitched(player, sample, player.sfx_footstep_db, player.sfx_footstep_falloff,
 			player.sfx_footstep_distance, player.sfx_footstep_attenuation,
-			player.sfx_footsteps.random_pitch())
+			player.sfx_footsteps.random_pitch(), Vector3.ZERO, true)
 	# The foot scuffs harder at a run: from a light puff at a walk to a full one at sprint speed.
 	var pace: float = float(player.locomotion_sample.get("planar_speed", 0.0)) / maxf(player.sprint_speed, 0.1)
 	_kick_dust(lerpf(0.35, 1.0, clampf(pace, 0.0, 1.0)), STEP_DUST_GRAINS)
@@ -3585,10 +3595,10 @@ func _remote_surface_wanted() -> bool:
 func _play_torch_sfx(on: bool) -> void:
 	if on:
 		Sfx3D.play(player, player.sfx_torch_on, player.sfx_torch_on_db, player.sfx_torch_on_falloff,
-				player.sfx_torch_on_distance, player.sfx_torch_on_attenuation)
+				player.sfx_torch_on_distance, player.sfx_torch_on_attenuation, true)
 	else:
 		Sfx3D.play(player, player.sfx_torch_off, player.sfx_torch_off_db, player.sfx_torch_off_falloff,
-				player.sfx_torch_off_distance, player.sfx_torch_off_attenuation)
+				player.sfx_torch_off_distance, player.sfx_torch_off_attenuation, true)
 
 ## The body starts an action: its clothes rustle, a [param whole_body] move (into or out of a seat, a
 ## stance change) with a long take, a quick one (a crate, a tool, a door) with a short take.
@@ -3601,7 +3611,8 @@ func _play_clothes_sfx(whole_body: bool) -> void:
 	var jitter: float = player.sfx_clothes_pitch_jitter
 	var db: float = player.sfx_clothes_long_db if whole_body else player.sfx_clothes_short_db
 	Sfx3D.play_pitched(player, take, db, player.sfx_clothes_falloff,
-			player.sfx_clothes_distance, player.sfx_clothes_attenuation, 1.0 + randf_range(-jitter, jitter))
+			player.sfx_clothes_distance, player.sfx_clothes_attenuation, 1.0 + randf_range(-jitter, jitter),
+			Vector3.ZERO, true)
 
 ## The EVA thrusters' hiss follows [param on] (built on first use, never without a stream).
 func _update_thruster(on: bool, delta: float) -> void:
@@ -3617,7 +3628,7 @@ func _update_thruster(on: bool, delta: float) -> void:
 ## The jump effort (not the landing).
 func _play_jump_sfx() -> void:
 	Sfx3D.play(player, player.sfx_jump, player.sfx_jump_db, player.sfx_jump_falloff,
-			player.sfx_jump_distance, player.sfx_jump_attenuation)
+			player.sfx_jump_distance, player.sfx_jump_attenuation, true)
 
 ## The vault effort, one sound per type (SafetyVault / ClimbUp_1m / ClimbUp_2m). `key` comes from
 ## the replicated "vault:<key>:<height>:<n>" event, so every body plays it.
@@ -3625,13 +3636,13 @@ func _play_vault_sfx(key: String) -> void:
 	match key:
 		"climb_1m":
 			Sfx3D.play(player, player.sfx_climb_1m, player.sfx_climb_1m_db, player.sfx_climb_1m_falloff,
-					player.sfx_climb_1m_distance, player.sfx_climb_1m_attenuation)
+					player.sfx_climb_1m_distance, player.sfx_climb_1m_attenuation, true)
 		"climb_2m":
 			Sfx3D.play(player, player.sfx_climb_2m, player.sfx_climb_2m_db, player.sfx_climb_2m_falloff,
-					player.sfx_climb_2m_distance, player.sfx_climb_2m_attenuation)
+					player.sfx_climb_2m_distance, player.sfx_climb_2m_attenuation, true)
 		_:
 			Sfx3D.play(player, player.sfx_vault, player.sfx_vault_db, player.sfx_vault_falloff,
-					player.sfx_vault_distance, player.sfx_vault_attenuation)
+					player.sfx_vault_distance, player.sfx_vault_attenuation, true)
 
 
 ## The wind's sound at the owner (WeatherListener), made on first use.
@@ -3675,6 +3686,26 @@ func _on_notification(envelope: Dictionary) -> void:
 	if str(envelope.get("type", "")).begins_with("group_"):
 		PlayerServices.changed.emit("groups")
 
+
+
+## Somebody calls: the DataPad beeps until looked at, as for any news, and has the buttons to answer.
+func _on_call_changed() -> void:
+	var call: VoiceCall = VoiceCall.current()
+	if call.state != VoiceCall.State.RINGING:
+		return
+	var who: String = await ChatNetwork.lookup_name(call.peer)
+	if call.state == VoiceCall.State.RINGING and is_instance_valid(_notifications):
+		_notifications.push(tr("%%CALL_INCOMING") % _caller_name(who), func() -> void: _wrist.open(true))
+
+
+func _on_call_over(peer_id: String, reason: String) -> void:
+	var who: String = await ChatNetwork.lookup_name(peer_id)
+	if is_instance_valid(_notifications):
+		_push_notice(tr(reason) % _caller_name(who))
+
+
+func _caller_name(found: String) -> String:
+	return found if found != "" else tr(ChatNetwork.NOTIFICATION_UNKNOWN_NAME)
 
 
 ## Show [param text] as a notification; [param gain]: money earned or a paid job done, which chimes once

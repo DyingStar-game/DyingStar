@@ -14,6 +14,8 @@ const PIN_PROP_TYPES: Array[String] = ["box50cm", "box4m"]
 var _mining_planner := MiningZonePlanner.new()
 ## Who discovered which place first, and the names they propose (server/discoveries.gd).
 var discoveries := Discoveries.new()
+## Lends citizens of a village's background crowd to the talking NPCs, the "parleurs" (server/crowd_borrow_server.gd).
+var crowd_borrow := CrowdBorrowServer.new()
 ## The lava of the volcanoes' eruptions, simulated here and published as LavaFlow props (server/lava_eruptions.gd).
 var lava_eruptions := LavaEruptions.new()
 ## Stops stepping the physics space of every planet with nothing in it that can move (see the class).
@@ -249,6 +251,12 @@ func _ready() -> void:
 		NetworkOrchestrator.protected_prop_uuids[str(data["uuid"])] = true
 		NetworkOrchestrator.spawn_prop_authoritative(data, false)
 	add_child(discoveries)
+	crowd_borrow.body_of = func(uuid: String) -> Node3D:
+		var body: Variant = players_list.get(uuid)
+		return body as Node3D if is_instance_valid(body) else null
+	crowd_borrow.bodies = func() -> Array: return players_list.values().filter(func(b: Variant) -> bool: return is_instance_valid(b))
+	crowd_borrow.frame_of = _search_parent_node
+	add_child(crowd_borrow)
 	lava_eruptions.planets = func() -> Dictionary: return props_list["planets"]
 	lava_eruptions.viewers = func() -> Dictionary: return LavaEruptions.viewer_positions(players_list.values())
 	lava_eruptions.registry_data = discoveries.registry_data
@@ -2271,6 +2279,8 @@ func _create_player_untraced(event: Dictionary) -> void:
 
 	var spawned_entity_instance = player_scene.instantiate()
 	spawned_entity_instance.name = player_data["name"]
+	# The node's name does not tell who it is: Godot renames it when the body it replaces is still in the same place.
+	spawned_entity_instance.player_display_name = str(player_data["name"])
 
 	# The only place is_npc is set: PlayerServer.setup() trims the NPC body from it once in the tree.
 	if spawn_is_npc(player_data):
@@ -2398,7 +2408,7 @@ func _register_player(spawned_entity_instance: Node, player_uuid: String, adopte
 		if bool(spawned_entity_instance.get("owns_mining_tool")):
 			spawned_entity_instance.server_stow_tools()
 	# Updates wired and seat settled: the posture this server holds, sent even at its defaults.
-	spawned_entity_instance.server_publish_spawn_state()
+	spawned_entity_instance.server_publish_spawn_state(not arriving)
 	players_list_creationdate[player_uuid] = Time.get_ticks_msec() + 500
 	_stream_adopt_waiting(player_uuid)  # what they carry, if it arrived first
 
@@ -2504,6 +2514,8 @@ func activate_object(event: Dictionary) -> void:
 	node.remove_meta(DORMANT_META)
 	node.process_mode = Node.PROCESS_MODE_INHERIT
 	_register_player(node, player_uuid, adopted)
+	if bool(node.get("is_npc")) and od.get("lent") is Dictionary:
+		crowd_borrow.adopt(node, od["lent"])
 	print("[zone] player %s woken for the hand-over" % player_uuid)
 
 

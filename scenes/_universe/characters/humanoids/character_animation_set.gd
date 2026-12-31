@@ -222,6 +222,8 @@ const GROUNDED: StringName = &"grounded"
 @export var emote_lay_exit: StringName = &"LayToIdle"
 ## Wheel emote "rage" (single clip, same rules as emote_dance).
 @export var emote_rage: StringName = &"MonsterTransformation"
+## Wheel emote "wave", a greeting (made by GestureClips; same rules as emote_dance).
+@export var emote_wave: StringName = &"Wave"
 ## Wheel emote "yes" (single clip, same rules as emote_dance).
 @export var emote_yes: StringName = &"Yes"
 ## Wheel emote "no" (single clip, same rules as emote_dance).

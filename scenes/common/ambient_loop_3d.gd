@@ -29,6 +29,7 @@ func _ready() -> void:
 	Sfx3D.configure(_player, Sfx3D.as_looping(sound.stream), sound.volume_db, sound.falloff, sound.distance,
 			sound.attenuation)
 	add_child(_player, false, INTERNAL_MODE_BACK)
+	WorldSounds.stay(_player)
 	if autoplay:
 		_play()
 

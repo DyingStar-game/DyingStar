@@ -40,6 +40,7 @@ const MACHINE_BREAKDOWNS_SCRIPT := "res://server/machine_breakdowns.gd"
 const INFRA_DAMAGES_SCRIPT := "res://server/infra_damages.gd"
 const REPAIR_MISSION_SCRIPT := "res://server/repair_mission.gd"
 const INSPECTION_GROUND_SCRIPT := "res://server/inspection_ground.gd"
+const VILLAGE_CROWDS_SCRIPT := "res://server/village_crowds.gd"
 ## Planet.GROUP, spelt out for the same reason (test_boot_light_autoloads checks they agree).
 const PLANET_GROUP := &"planet"
 const HTTP_CLIENT := preload("res://ui/services/http_client.gd")
@@ -51,6 +52,13 @@ const INTERVAL_S: float = 10.0
 ## and before the first, once the planets are there: sites are made once per village, rarely one waits.
 const GROUND_INTERVAL_S: float = 300.0
 const GROUND_FIRST_S: float = 45.0
+## How often the simulator is asked the crowd of the villages this server holds (s). Its figures move once a step of
+## its clock (an hour of game), and the crowd on a grid, so a minute is quick enough and a village woken meanwhile
+## waits at most that.
+const CROWD_INTERVAL_S: float = 60.0
+## How soon (s) a village that just woke on this server asks for its crowd (request_crowd_sync), instead of waiting for
+## the next minute: without it, the first minute near a village has a crowd to draw and no body to bump into.
+const CROWD_SOON_S: float = 3.0
 ## How often the simulator is told the machines loaded and asked which are broken down (s).
 const BREAKDOWN_INTERVAL_S: float = 60.0
 ## How often the simulator is told the objects damaged, repaired and gone, and asked which reports are open
@@ -69,7 +77,7 @@ const PLACE_EPSILON_M: float = 2.0
 ## Environment override for the mission base url (the chart/kube way). Wins over server.ini.
 const ENV_URL: String = "MISSION_API_URL"
 ## Base url when neither the environment nor server.ini says otherwise: the in-cluster gateway.
-const DEFAULT_URL: String = "http://service.dyingstar.local/mission"
+const DEFAULT_URL: String = "http://services.dyingstar.local/mission"
 ## server.ini section and key holding the base url. `url=""` there disables the heartbeat even
 ## when auth is configured.
 const INI_SECTION: String = "mission"
@@ -131,6 +139,8 @@ var _dormant_noted: String = ""
 ## How many machines were broken at the last look, so the line only prints when it changes.
 var _broken_reported: int = -1
 var _damages_reported: int = -1
+var _crowd_sync_soon := false  # a crowd sync is due CROWD_SOON_S after a village woke
+var _crowd_syncing := false
 var _damage_sync_soon := false  # a sync is due DAMAGE_SOON_S after a blow
 var _damage_syncing := false  # one runs: its calls await the services
 ## How many states the last accepted flush carried, so the line only prints when it changes.
@@ -161,6 +171,11 @@ func _ready() -> void:
 	breakdowns.autostart = true
 	breakdowns.timeout.connect(_sync_breakdowns)
 	add_child(breakdowns)
+	var crowds := Timer.new()
+	crowds.wait_time = CROWD_INTERVAL_S
+	crowds.autostart = true
+	crowds.timeout.connect(_sync_crowds)
+	add_child(crowds)
 	var damages := Timer.new()
 	damages.wait_time = DAMAGE_INTERVAL_S
 	damages.autostart = true
@@ -392,6 +407,32 @@ func _sync_breakdowns() -> void:
 	if broken != _broken_reported:
 		_broken_reported = broken
 		print("[Breakdown] %d machine(s) broken down" % broken)
+
+
+## Ask the simulator the crowd of the villages this server holds (VillageCrowds), and have those whose crowd
+## changed replicate it (PoiVillages.server_crowd_tick): the clients and the server then draw and collide with the
+## same citizens, and the only traffic is a village's two properties when its crowd really changed.
+func _sync_crowds() -> void:
+	if _usim_url == "" or not _is_active() or _crowd_syncing:
+		return
+	_crowd_syncing = true
+	var changed: Array = await load(VILLAGE_CROWDS_SCRIPT).sync_tree(usim_internal, get_tree())
+	_crowd_syncing = false
+	if changed.is_empty():
+		return
+	for village: Node in get_tree().get_nodes_in_group(&"poi_villages"):
+		village.server_crowd_tick()
+
+
+## A village woke on this server: its crowd is asked CROWD_SOON_S later (once, whatever the number of villages that woke
+## in between), not at the next minute's beat.
+func request_crowd_sync() -> void:
+	if _crowd_sync_soon or not is_inside_tree():
+		return
+	_crowd_sync_soon = true
+	get_tree().create_timer(CROWD_SOON_S).timeout.connect(func() -> void:
+		_crowd_sync_soon = false
+		_sync_crowds())
 
 
 ## Tell the simulator the damaged objects soon (InfraDamages, services ADR 0022): once, DAMAGE_SOON_S from the

@@ -12,6 +12,9 @@ const RECRUITMENT_ENTRIES: Array = [
 
 var _my_corps_grid: GridContainer
 var _page_mine: ServicePage
+## Which corporation the chat and the command radio are those of; shown to who has several.
+var _active_box: VBoxContainer
+var _active_pick: OptionButton
 var _my_requests: ItemList
 var _page_my_requests: ServicePage
 var _directory: ItemList
@@ -95,6 +98,11 @@ func _build() -> void:
 	_action_button(entries, tr("%%SVC_ACT_JOIN_CORP"), func() -> void: goto_segment(1))
 	_action_button(entries, tr("%%SVC_ACT_CREATE_CORP"), func() -> void: goto_segment(3))
 	side0.add_child(entries)
+	_active_pick = _option_enum([], 240.0)
+	_active_pick.item_selected.connect(func(_i: int) -> void: ActiveCorporation.choose(_enum_value(_active_pick)))
+	_active_box = _titled(tr("%%SVC_LBL_ACTIVE_CORP"), _active_pick)
+	_active_box.visible = false
+	side0.add_child(_active_box)
 	_page_my_requests = ServicePage.new()
 	_page_my_requests.load_requested.connect(_load_my_requests)
 	_my_requests = _paged_list(pages[0], tr("%%SVC_LBL_PENDING_REQUESTS"), _page_my_requests, 150.0)
@@ -336,6 +344,16 @@ func _load_mine() -> void:
 	var result: Dictionary = await PlayerServices.my_corporations(_page_mine.limit, at)
 	if _land(_page_mine, at, result):
 		_apply_mine(_page_mine, result)
+	_fill_active(await ActiveCorporation.ours())
+
+
+func _fill_active(corporations: Array) -> void:
+	_active_box.visible = corporations.size() > 1
+	_active_pick.clear()
+	for corporation: Dictionary in corporations:
+		_active_pick.add_item(str(corporation.get("name", "")))
+		_active_pick.set_item_metadata(_active_pick.item_count - 1, str(corporation.get("id", "")))
+	_select_enum_value(_active_pick, ActiveCorporation.pick(corporations))
 
 
 func _load_my_requests() -> void:
