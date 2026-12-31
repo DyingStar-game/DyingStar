@@ -22,6 +22,10 @@
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_1"]
 [ext_resource type="Script" uid="uid://c4t1duu3n71vw" path="res://scenes/_universe/structures/industrial/cargo_depot.gd" id="script_cargo"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="terrain_pad_1"]
+[ext_resource type="Script" uid="uid://dedbpcpctwp6p" path="res://scenes/_universe/structures/law_zone.gd" id="law_zone"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_law_zone"]
+size = Vector3(41, 14, 117)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_gm21b"]
 size = Vector3(11.762, 1.5, 2.889)
@@ -110,6 +114,19 @@ size = Vector3(20.77126677457909, 0.2, 96.91522609360618)
 [node name="PropSync" type="Node" parent="." unique_id=1925827598]
 script = ExtResource("propsync_1")
 type_name = "cargo_depot"
+
+[node name="LawZone" type="Area3D" parent="." unique_id=1190870012]
+collision_layer = 0
+collision_mask = 0
+monitoring = false
+monitorable = false
+script = ExtResource("law_zone")
+code = "depot"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="LawZone" unique_id=1190870013]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 46.7)
+shape = SubResource("BoxShape3D_law_zone")
+debug_color = Color(1, 0.6, 0, 0.1)
 
 [node name="reception_area" type="Area3D" parent="." unique_id=119297318 groups=["active_monitor"]]
 collision_mask = 2

@@ -107,6 +107,8 @@ static func add_to_stock(stock: Dictionary, content: Dictionary) -> void:
 		stock["miner_id"] = str(content.get("miner_id", ""))
 		stock["carrier_id"] = str(content.get("carrier_id", ""))
 		stock["ore_m3"] = 0.0
+	if content.get("stolen") is Dictionary:
+		stock["stolen"] = content["stolen"]
 	stock["ore_m3"] = float(stock["ore_m3"]) + float(content.get("ore_m3", 0.0))
 	# A mission's ore: as much of the ingots drawn from this stock is that mission's (take_crate). Fed
 	# with the player's own ore as well, every ingot came out marked (review 2026-11-10).

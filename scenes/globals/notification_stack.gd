@@ -43,15 +43,15 @@ func _init() -> void:
 	add_child(_column)
 
 
-## Show [param text], a piece of NEWS (a friend's request, a mission's progress), for [param hold_seconds],
-## fading out on its own; [signal pushed] tells the wrist DataPad, which beeps until it is read.
+## Show [param text], a piece of NEWS (a friend's request, a mission's progress), for [param hold] seconds
+## ([member hold_seconds] when 0), fading out on its own; [signal pushed] tells the wrist DataPad, which beeps until it is read.
 ## [param on_click] runs when the line is clicked; omit it and the line is not clickable (it stays a plain,
 ## inert message).
 ##
 ## A new line pushes the stack down rather than replacing what is on it: [method ScreenToast.show_message]
 ## replaces, and that is the behaviour notifications must NOT have.
-func push(text: String, on_click: Callable = Callable()) -> void:
-	if _show(text, on_click):
+func push(text: String, on_click: Callable = Callable(), hold: float = 0.0) -> void:
+	if _show(text, on_click, hold):
 		pushed.emit()
 
 
@@ -64,7 +64,7 @@ func inform(text: String) -> void:
 
 
 ## Lay one line on the stack; false when there was nothing to say.
-func _show(text: String, on_click: Callable) -> bool:
+func _show(text: String, on_click: Callable, hold: float = 0.0) -> bool:
 	if text.strip_edges() == "":
 		return false
 	# The column grows downward from a fixed top, so dropping the oldest from the FRONT is what
@@ -78,7 +78,7 @@ func _show(text: String, on_click: Callable) -> bool:
 	_column.add_child(line)
 
 	var tween := create_tween()
-	tween.tween_interval(hold_seconds)
+	tween.tween_interval(hold if hold > 0.0 else hold_seconds)
 	if fade_seconds > 0.0:
 		tween.tween_property(line, "modulate:a", 0.0, fade_seconds)
 	tween.tween_callback(line.queue_free)

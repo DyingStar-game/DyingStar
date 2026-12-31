@@ -2010,6 +2010,7 @@ func _on_prop_delete(
 	}
 	ServerNetwork.send_message(message, "prop_delete")
 	InfraDamages.note_gone(uuid)  # its repair mission, if any, is called off
+	LawWatch.note_gone(uuid)  # a vehicle badly parked is no longer there
 	# Gone for good: drop the data too (the nodes are already being freed, children included), and
 	# the pad of a building deleted while asleep (a live one unregisters its own on the way out).
 	var gone: Dictionary = prop_registry.get_entry(uuid)

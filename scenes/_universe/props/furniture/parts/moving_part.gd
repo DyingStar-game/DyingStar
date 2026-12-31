@@ -87,7 +87,7 @@ func refusal(player: Node) -> String:
 
 ## SERVER: as asked for its occupant; anyone else may only shut it (anyone_may_shut), whatever they ask.
 func server_use(player: Node, data: Dictionary) -> void:
-	if anyone_may_shut and super.refusal(player) != "":
+	if anyone_may_shut and super.refusal(player) != "" and not bool(data.get("intrusion", false)):
 		data = {"on": false}
 	super(player, data)
 
