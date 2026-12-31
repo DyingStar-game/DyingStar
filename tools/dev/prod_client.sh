@@ -43,7 +43,8 @@ die() {
 
 is_wrapper() { head -c 200 "$EXE" 2>/dev/null | grep -aq "$MARK"; }
 
-# A running game reads its data out of its own executable, by path: moving it would break its next loads.
+# A running game reads its data by path, out of its .pck (its own executable up to v0.1.0): moving it would
+# break its next loads.
 not_running() {
 	if pgrep -f "^$EXE" >/dev/null; then
 		die "the game is running: quit it first"
@@ -55,6 +56,10 @@ install_wrapper() {
 	not_running
 	if ! is_wrapper; then
 		mv -f "$EXE" "$RELEASE"
+	fi
+	# Godot looks for its data beside the executable, under the executable's name: here DyingStar.x86_64.pck.
+	if [ -f "$GAME_DIR/DyingStar.pck" ]; then
+		ln -sfn DyingStar.pck "$EXE.pck"
 	fi
 	cat > "$EXE" <<WRAPPER
 #!/bin/sh
@@ -72,6 +77,9 @@ WRAPPER
 uninstall_wrapper() {
 	not_running
 	rm -f "$SWITCH"
+	if [ -L "$EXE.pck" ]; then
+		rm -f "$EXE.pck"
+	fi
 	if is_wrapper; then
 		[ -f "$RELEASE" ] || die "the release is missing: repair the game from the launcher"
 		mv -f "$RELEASE" "$EXE"

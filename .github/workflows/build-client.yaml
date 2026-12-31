@@ -136,8 +136,8 @@ jobs:
 
     steps:
       # No "apt-get install" step: the self-hosted ARC runner image has jq and unzip, wget is only needed
-      # when a cache misses (installed there), zip comes from the bake image (tools/ci/zip_build.sh). Its
-      # apt-get update alone took up to 4 min 30 on a slow Ubuntu mirror (2026-12-01).
+      # when a cache misses (installed there), and the archive is written in Python (tools/ci/pack_build.py).
+      # Its apt-get update alone took up to 4 min 30 on a slow Ubuntu mirror (2026-12-01).
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -345,16 +345,19 @@ jobs:
           cat "${{ matrix.build_dir }}/version.json"
 
       # Not on a pull request, which only checks that the export works: nobody downloads its ~3 GB archives.
+      # With the index beside it (.index.json.gz), from which the launcher downloads only what changed.
       - name: Create build zip
         if: github.event_name != 'pull_request'
-        run: tools/ci/zip_build.sh "${{ matrix.build_dir }}" "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip"
+        run: python3 tools/ci/pack_build.py "${{ matrix.build_dir }}" "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip"
 
       - name: Upload build artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.artifact_name }}.zip
+          path: |
+            ${{ matrix.artifact_name }}.zip
+            ${{ matrix.artifact_name }}.zip.index.json.gz
           retention-days: 7
 
   deploy-testing:
@@ -383,8 +386,10 @@ jobs:
 
       - name: Rename zip archives
         run: |
-          mv build-linux.zip DyingStar-linux-testing.zip
-          mv build-windows.zip DyingStar-windows-testing.zip
+          for os_name in linux windows; do
+            mv "build-$os_name.zip" "DyingStar-$os_name-testing.zip"
+            mv "build-$os_name.zip.index.json.gz" "DyingStar-$os_name-testing.zip.index.json.gz"
+          done
           if [ -f build-windows-debug.zip ]; then
             # Beside the others: https://dyingstar-game.com/DyingStar-windows-testing-debug.zip
             mv build-windows-debug.zip DyingStar-windows-testing-debug.zip
@@ -395,22 +400,37 @@ jobs:
       - name: Extract version.json
         run: unzip -p DyingStar-linux-testing.zip version.json > version.json
 
-      - name: Deploy via SCP
+      # Each file goes up under another name, then takes its place: nobody downloads half an archive, and
+      # a failed upload leaves the build before it in place. An archive and its index change together.
+      # The server needs room for one more archive meanwhile.
+      - name: Deploy via SFTP
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
           install -m 600 /dev/null /tmp/deploy_key
           printf '%s\n' "$DEPLOY_SSH_KEY" > /tmp/deploy_key
-          FILES=(DyingStar-linux-testing.zip DyingStar-windows-testing.zip version.json)
-          if [ -f DyingStar-windows-testing-debug.zip ]; then
-            FILES+=(DyingStar-windows-testing-debug.zip)
-          fi
-          scp -i /tmp/deploy_key \
+          {
+            # sftp starts in the home folder and does not know "~"
+            printf 'cd "%s"\n' "${DEPLOY_PATH#\~/}"
+            for archive in DyingStar-linux-testing.zip DyingStar-windows-testing.zip; do
+              printf 'put %s %s.new\n' "$archive" "$archive" "$archive.index.json.gz" "$archive.index.json.gz"
+              printf 'rename %s.new %s\n' "$archive" "$archive" "$archive.index.json.gz" "$archive.index.json.gz"
+            done
+            if [ -f DyingStar-windows-testing-debug.zip ]; then
+              echo "put DyingStar-windows-testing-debug.zip DyingStar-windows-testing-debug.zip.new"
+              echo "rename DyingStar-windows-testing-debug.zip.new DyingStar-windows-testing-debug.zip"
+            fi
+            # Last: it announces the build
+            echo "put version.json version.json.new"
+            echo "rename version.json.new version.json"
+          } > /tmp/deploy.sftp
+          sftp -i /tmp/deploy_key \
             -o StrictHostKeyChecking=no \
             -o BatchMode=yes \
-            "${FILES[@]}" \
-            "${{ secrets.DEPLOY_USERNAME }}@${{ secrets.DEPLOY_HOST }}:${{ secrets.DEPLOY_PATH }}"
-          rm -f /tmp/deploy_key
+            -b /tmp/deploy.sftp \
+            "${{ secrets.DEPLOY_USERNAME }}@${{ secrets.DEPLOY_HOST }}"
+          rm -f /tmp/deploy_key /tmp/deploy.sftp
 
   release:
     name: Create GitHub Release
@@ -420,6 +440,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/ci
+
       - name: Download linux build
         uses: actions/download-artifact@v4
         with:
@@ -430,15 +455,22 @@ jobs:
         with:
           name: build-windows
 
-      - name: Rename zip archives
+      # GitHub refuses a file of 2 GiB or more: archives in parts, with the manifest the launcher reads.
+      - name: Cut the archives into parts
         run: |
-          TAG="${{ github.ref_name }}"
-          mv build-linux.zip "DyingStar-linux-${TAG}.zip"
-          mv build-windows.zip "DyingStar-windows-${TAG}.zip"
+          python3 tools/ci/release_files.py --repo "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" --out release \
+            linux=build-linux.zip windows=build-windows.zip
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            DyingStar-linux-${{ github.ref_name }}.zip
-            DyingStar-windows-${{ github.ref_name }}.zip
+          body_path: release/notes.md
+          fail_on_unmatched_files: true
+          files: release/DyingStar-*
+
+      # Last: the launcher takes a release in parts without a manifest for one still being published.
+      - name: Publish the manifest
+        uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: release/manifest.json

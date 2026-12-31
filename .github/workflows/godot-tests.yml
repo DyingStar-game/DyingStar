@@ -258,6 +258,10 @@ jobs:
       - name: No .blend check unit tests
         run: python3 test/unit/test_check_no_blend_py.py
 
+      # The client's archive and its index (partial updates by the launcher), the files of a GitHub release.
+      - name: Client archive unit tests
+        run: python3 test/unit/test_pack_build_py.py
+
       # The planet exporter: its geometry and pack format, and its pure-Python HEALPix (the one used
       # without healpy, as here); the QGIS road tools' terrain grid, profile twin and route search.
       # numpy, and scipy for the route search (its Dijkstra).
