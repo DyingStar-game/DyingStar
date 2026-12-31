@@ -143,14 +143,17 @@ jobs:
 
       # The import of the last develop build (.godot/imported, and the filesystem cache without which Godot
       # would not notice a changed .import whose source did not change): Godot then reimports only what
-      # changed, ~10-20 s instead of a full import. A tag (prod release) or cold_import imports from scratch.
+      # changed, ~10-20 s instead of a full import.
+      # A tag (prod release) starts from it too: an import from scratch never gives the same files twice (Godot
+      # draws a new id for every node of a 3D scene), and players would download 126 MB of them again at each
+      # release. To rebuild every import before a release, run this workflow on develop with cold_import.
       - name: Godot import from the local cache
         id: local-import
-        if: github.ref_type != 'tag' && !inputs.cold_import
+        if: ${{ !inputs.cold_import }}
         run: tools/ci/local_cache.sh import-restore
 
       - name: Restore the Godot import cache
-        if: github.ref_type != 'tag' && !inputs.cold_import && steps.local-import.outputs.hit != 'true'
+        if: ${{ !inputs.cold_import && steps.local-import.outputs.hit != 'true' }}
         uses: actions/cache/restore@v4
         with:
           path: |
