@@ -29,7 +29,7 @@ env:
 
 jobs:
   # On the project's own runners (ARC, like the client build). Every test blocks: the verdict comes
-  # from tools/ci/run_gut.sh, which fails on a failing test AND on a test script that did not load.
+  # from tools/ci/run_gut_parallel.py, which fails on a failing test AND on a test script that did not load.
   execute-gut:
     name: Run GUT tests
     runs-on: dyingstar-runners
@@ -53,44 +53,33 @@ jobs:
       - name: Services data beside the project
         run: git clone --depth 1 --branch develop https://github.com/DyingStar-game/services.git ../services
 
-      # The whole suite, the C# twins and the shared material library check included: they are in
-      # test/unit and block like every other test.
-      - name: GUT suite
-        run: tools/ci/run_gut.sh .godot/gut -gdir=res://test/unit
+      # The whole suite, the C# twins and the shared material library check included: they are in test/unit and block
+      # like every other test. Beside it the volcano and lava tests (one of them takes 6 min): each process uses about
+      # one core, and the runner has dozens.
+      - name: GUT suite, volcano and lava tests
+        run: |
+          mkdir -p .godot/volcano
+          tools/ci/run_volcano_tests.sh .godot/volcano > .godot/volcano/log.txt 2>&1 &
+          volcano=$!
+          gut_result=0; volcano_result=0
+          python3 tools/ci/run_gut_parallel.py --out .godot/gut || gut_result=1
+          wait $volcano || volcano_result=1
+          cat .godot/volcano/log.txt
+          if [ $gut_result -ne 0 ]; then echo "::error::the GUT suite failed"; fi
+          if [ $volcano_result -ne 0 ]; then echo "::error::the volcano and lava tests failed"; fi
+          [ $gut_result -eq 0 ] && [ $volcano_result -eq 0 ]
 
       - name: Keep the GUT report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gut-report
-          path: .godot/gut/
+          path: |
+            .godot/gut/*/gut.xml
+            .godot/gut/*/gut.log
+            .godot/gut/*/godot_file.log
+          include-hidden-files: true
           if-no-files-found: ignore
-
-  # Beside the GUT suite, not after it: they took 3 to 9 min of the same job.
-  volcano:
-    name: Volcano and lava tests
-    runs-on: dyingstar-runners
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare the project
-        uses: ./.github/actions/prepare-tests
-        with:
-          cold_import: ${{ github.event_name == 'schedule' || github.ref_type == 'tag' }}
-
-      # Each test is judged by the result line it prints (tools/ci/run_marked.py): the engine's exit
-      # code is not the test's (it aborts at shutdown here, exits 1 now and then on Windows).
-      - name: Volcano activity, lifecycle and Tarsis III integration
-        run: |
-          run() { python3 tools/ci/run_marked.py --pass "$1" -- "$GODOT" --headless --path . "${@:2}"; }
-          run 'LAVA_POLICY mode=normal pass=true' res://test/lava/test_policy.tscn -- --volcano-view --authored-lava
-          run 'LAVA_POLICY mode=simulated pass=true' res://test/lava/test_policy.tscn -- --volcano-view
-          run 'VOLCANO TARSIS III: .* 0 failures' res://test/volcano/test_tarsis_volcano_vfx.tscn -- --volcano-view
-          run 'LAVA_PLANET_RESULT failures=0$' res://test/lava/test_planet_integration.tscn -- --volcano-view --lava-long-test
-          run 'LAVA_SERVER failures=0$' res://test/lava/test_eruption_server.tscn -- --volcano-view
-          run 'LAVA_WEEK pass=true' --script res://test/lava/test_sleep_week.gd
 
   # The C# twins reproduce GDScript bit for bit only while .NET's Math.Sin / Math.Atan2 return the
   # engine's own sin / atan2 bits. On Linux both are glibc; on Windows both should be the UCRT, and
@@ -289,6 +278,10 @@ jobs:
       # What turns the GUT job red (a failing test, a test script that did not load, no report).
       - name: GUT verdict unit tests
         run: python3 test/unit/test_gut_report_py.py
+
+      # What lets a build start from the import of the last one instead of importing nearly everything again.
+      - name: Import cache unit tests
+        run: python3 test/unit/test_import_cache_md5_py.py
 
       # What judges the lava / volcano tests (their result line, not the engine's exit code).
       - name: Result-line runner unit tests

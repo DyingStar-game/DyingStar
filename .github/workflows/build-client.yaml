@@ -249,6 +249,11 @@ jobs:
 
       # Saved by the Linux leg only (the Windows one imports the same files), and never from a pull request:
       # its ~1-1.5 GB would push develop's out of the repository's 10 GB of cache.
+      # Without it the next build reimports nearly every texture and 3D scene, cache or not
+      - name: Adapt the Godot import cache to the next checkout
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag' && matrix.os_name == 'linux'
+        run: python3 tools/ci/import_cache_md5.py
+
       - name: Save the Godot import in the local cache
         id: save-import
         if: github.event_name != 'pull_request' && github.ref_type != 'tag' && matrix.os_name == 'linux'
