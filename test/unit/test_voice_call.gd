@@ -97,6 +97,22 @@ func test_the_other_game_stopped() -> void:
 	assert_eq(_alice.state, VoiceCall.State.IDLE)
 
 
+func test_the_line_is_free_soon_after_the_other_left_the_room() -> void:
+	_alice.dial(BOB)
+	_alice.hear(BOB, "accept")
+	_alice.left("somebody else")
+	_alice.tick(VoiceCall.LEFT_S + 0.1, false)
+	assert_eq(_alice.state, VoiceCall.State.TALKING)
+	_alice.tick(0.1, true)
+	_alice.left(BOB)
+	_alice.tick(VoiceCall.LEFT_S - 0.1, false)
+	assert_eq(_alice.state, VoiceCall.State.TALKING, "they may join it again")
+	_alice.tick(0.1, true)
+	_alice.left(BOB)
+	_alice.tick(VoiceCall.LEFT_S + 0.1, false)
+	assert_eq(_alice.state, VoiceCall.State.IDLE)
+
+
 func test_the_blocked_do_not_ring() -> void:
 	VoiceMutes.set_blocked([ALICE])
 	_bob.hear(ALICE, "ring")

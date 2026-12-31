@@ -101,16 +101,12 @@ func show_voice_reach(reach: int, range_m: float = VoiceReach.TABLE[VoiceReach.S
 	_voice_reach.show_reach(reach, range_m, not first and reach != _voice_reach.reach)
 
 
-## While the key of a radio channel is held, that channel is named above the voice's reach.
-func _show_radio(channel: int) -> void:
-	if channel == _shown_radio or _voice_reach == null:
+## While the key of a radio is held, its channel is named above the voice's reach.
+func _show_radio(radio: int) -> void:
+	if radio == _shown_radio or _voice_reach == null:
 		return
-	_shown_radio = channel
-	if channel == VoiceRadio.NONE:
-		_voice_reach.show_radio("")
-	else:
-		var on_it: bool = VoiceRadio.current().has(channel)
-		_voice_reach.show_radio(VoiceRadio.CHANNELS[channel].label if on_it else VoiceRadio.CHANNELS[channel].none)
+	_shown_radio = radio
+	_voice_reach.show_radio("" if radio == VoiceRadio.NONE else VoiceRadio.current().text(radio))
 
 
 func _on_button_speaker_pressed() -> void:

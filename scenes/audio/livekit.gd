@@ -25,6 +25,10 @@ const HEAR_UNTIL: float = 1.25
 const MAX_VOICES: int = 16
 ## What a radio channel takes to open (s): the others ask for our voice only then.
 const RADIO_OPENS_S: float = 0.3
+## Sent once to the whole room, this long (s) after we joined it. The library can miss somebody who joins while it
+## does: neither they nor their voice exist for it, until it hears this from nobody it knows (_on_data_received).
+const HERE_TOPIC: String = "here"
+const HERE_AFTER_S: float = 5.0
 const RADIO_BLIP: AudioStream = preload("res://assets/_universe/audio/sfx/ui/screen-button-blip.ogg")
 const HEARD_BONUS_M: float = 3.0
 ## Each voice's way through the world is looked at again this often (s), one voice per physics step.
@@ -123,6 +127,7 @@ var _someone_near: bool = true
 var _lines: Dictionary = {}
 var _rejoin_after: float = REJOIN_FIRST_S
 var _connected_ms: int = -1
+var _said_here: bool = false
 var _resuming_ms: int = -1  # since when the room has been resuming, -1 when it is not
 var _blip: AudioStreamPlayer = null
 var _mic: VoiceMic = null
@@ -214,6 +219,7 @@ func _on_connected():
 	# print("[livekit] Connected as: ", room.get_local_participant().get_identity())
 	_set_link_state(LinkState.CONNECTED, "")
 	_connected_ms = Time.get_ticks_msec()
+	_said_here = false
 	_refresh_identities()  # those already in the room never fire participant_connected
 	if may_speak:
 		_start_microphone_publish()
@@ -290,12 +296,23 @@ func use_token(token: String, speak: bool) -> bool:
 	may_speak = speak
 	VoiceMeter.own_level = 0.0
 	if room != null:
-		# We leave this one ourselves: what it says of it later is not about the next.
-		room.disconnected.disconnect(_on_disconnected)
-		room.connection_failed.disconnect(_on_connection_failed)
-		_set_link_state(LinkState.CONNECTING, "")
-		_rejoin_later()
+		_leave_and_rejoin()
 	return true
+
+
+## We leave the room ourselves: what it says of it later is not about the next.
+func _leave_and_rejoin() -> void:
+	room.disconnected.disconnect(_on_disconnected)
+	room.connection_failed.disconnect(_on_connection_failed)
+	_set_link_state(LinkState.CONNECTING, "")
+	_rejoin_later()
+
+
+func _say_here() -> void:
+	if _said_here or Time.get_ticks_msec() - _connected_ms < HERE_AFTER_S * 1000.0:
+		return
+	_said_here = true
+	room.get_local_participant().publish_data(HERE_TOPIC.to_ascii_buffer(), true, PackedStringArray(), HERE_TOPIC)
 
 
 func _rejoin(lost: LiveKitRoom) -> void:
@@ -313,6 +330,8 @@ func _on_participant_disconnected(participant):
 		_identity_by_participant.erase(participant.get_instance_id())
 	if identity == "":
 		return
+	if link_state == LinkState.CONNECTED:  # not when it is we who leave
+		VoiceCall.current().left(identity)
 	# The SFU does not always send track_unsubscribed when someone leaves, so this is the ONLY thing
 	# that silences a departed player and frees their speaker. It used to be an empty handler, which
 	# is why a player who left was still heard.
@@ -370,6 +389,8 @@ func _update_hearing(delta: float = HEARING_INTERVAL_S) -> void:
 	VoiceCall.current().tick(delta, _identity_by_participant.values().has(caller))
 	if room == null or link_state != LinkState.CONNECTED:
 		return
+	if may_speak:
+		_say_here()
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	var distances: Dictionary = {}  # those in range: participant -> metres
 	var own: Player = Player.of(camera)
@@ -387,7 +408,7 @@ func _update_hearing(delta: float = HEARING_INTERVAL_S) -> void:
 	var lines: Dictionary = {}
 	var speakers: Dictionary = VoiceRadio.current().speakers()
 	for id: String in speakers:
-		lines[id] = float(VoiceRadio.CHANNELS[speakers[id]].pan)
+		lines[id] = float(VoiceRadio.RADIOS[speakers[id]].pan)
 	if caller != "":
 		lines[caller] = 0.0
 	for id: String in lines.keys():
@@ -398,7 +419,7 @@ func _update_hearing(delta: float = HEARING_INTERVAL_S) -> void:
 	for id: String in before.keys() + lines.keys():
 		if before.get(id) != lines.get(id):
 			_free_speakers_of(id)
-	if caller != "" or VoiceRadio.current().on_air() != VoiceRadio.NONE:
+	if caller != "" or VoiceRadio.current().on_air():
 		_someone_near = true
 	for id: String in _identity_by_participant.values():
 		if lines.has(id):
@@ -619,7 +640,10 @@ func _process(delta: float) -> void:
 	ClientPerf.scope_end("livekit_mic", _mic_token)
 
 func _on_data_received(data: PackedByteArray, participant: Object, _kind: int, topic: String) -> void:
-	if topic == VoiceRadio.TOPIC and data.size() < 8 \
+	if topic == HERE_TOPIC and participant == null and link_state == LinkState.CONNECTED:
+		push_warning("[livekit] Somebody is here that the room did not tell us of: joining again")
+		_leave_and_rejoin()
+	elif topic == VoiceRadio.TOPIC and data.size() <= VoiceRadio.WORD_MAX \
 			and VoiceRadio.current().hear(_identity_of(participant), data.get_string_from_ascii()):
 		_update_hearing(0.0)  # now: the first word is on its way
 
@@ -764,16 +788,16 @@ func is_microphone_enabled() -> bool:
 func _sending(delta: float) -> bool:
 	var focus: Control = get_viewport().gui_get_focus_owner()
 	var typing: bool = focus is LineEdit or focus is TextEdit
-	var channel: int = VoiceRadio.NONE
+	var radio: int = VoiceRadio.NONE
 	if _mic_enabled and may_speak and not typing:
-		for i: int in VoiceRadio.CHANNELS.size():
-			if InputMap.has_action(VoiceRadio.CHANNELS[i].key) and Input.is_action_pressed(VoiceRadio.CHANNELS[i].key):
-				channel = i
-	_radio_key(delta, channel)
+		for i: int in VoiceRadio.RADIOS.size():
+			if InputMap.has_action(VoiceRadio.RADIOS[i].key) and Input.is_action_pressed(VoiceRadio.RADIOS[i].key):
+				radio = i
+	_radio_key(delta, radio)
 	if not _mic_enabled:
 		_talk_tail_s = 0.0
 		return false
-	if SettingsManager.voice_mode() == SettingsManager.VOICE_OPEN_MIC or VoiceRadio.current().on_air() != VoiceRadio.NONE:
+	if SettingsManager.voice_mode() == SettingsManager.VOICE_OPEN_MIC or VoiceRadio.current().on_air():
 		return true
 	if typing:
 		_talk_tail_s = 0.0
@@ -785,17 +809,17 @@ func _sending(delta: float) -> bool:
 	return _talk_tail_s > 0.0
 
 
-## The key of a radio channel, held or not. The blip as it opens is the sign to speak: before it, the others were
+## The key of a radio, held or not. The blip as it opens is the sign to speak: before it, the others were
 ## not listening yet.
-func _radio_key(delta: float, channel: int) -> void:
+func _radio_key(delta: float, held: int) -> void:
 	var radio: VoiceRadio = VoiceRadio.current()
-	var before: int = radio.on_air()
-	radio.tick(delta, channel)
-	if radio.on_air() == before or radio.on_air() == VoiceRadio.NONE:
+	var before: int = radio.held if radio.on_air() else VoiceRadio.NONE
+	radio.tick(delta, held)
+	if not radio.on_air() or radio.held == before:
 		return
 	_someone_near = true
 	await get_tree().create_timer(RADIO_OPENS_S).timeout
-	if radio.on_air() == VoiceRadio.NONE:
+	if not radio.on_air():
 		return
 	if _blip == null:
 		_blip = AudioStreamPlayer.new()

@@ -195,6 +195,7 @@ const PERMISSION_KEYS: Dictionary = {
 	"manage_members": "%%SVC_ENUM_PERM_MANAGE_MEMBERS",
 	"invite": "%%SVC_ENUM_PERM_INVITE",
 	"recruit": "%%SVC_ENUM_PERM_RECRUIT",
+	"manage_radio": "%%SVC_ENUM_PERM_MANAGE_RADIO",
 }
 ## POI visibility (`inventory_PoiVisibility`): private to its owner and grantees, or readable by
 ## every player.
