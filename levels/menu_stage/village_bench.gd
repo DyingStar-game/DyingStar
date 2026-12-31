@@ -288,7 +288,7 @@ func _faces(looks_path: String) -> void:
 	life.gaze_wander_deg = 0.0
 	life.has_gaze_point = true
 	var clip := figure.get_node(^"AnimationPlayer") as AnimationPlayer
-	clip.play(&"Idle")
+	clip.play(&"ds_idle")
 	clip.seek(0.0, true)
 	clip.pause()
 	# The player's head torch (player.tscn's Torch), worn by who looks: what lights a face met at night.

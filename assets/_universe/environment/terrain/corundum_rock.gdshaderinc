@@ -34,7 +34,8 @@ const float COR_BARE = 1500.0;    // the plateau where no block stands (a town's
 const float COR_PAINT = 3900.0;   // a chunk too coarse for the blocks: they are painted
 const float COR_BLOCK = 4900.0;   // a block: 5000 + metres to its edge on the back, 7000 + share of the height above, wall
 // (7010 + it above a canal, whose wall it goes on)
-// and on a canal's wall with its relief, -2 at the rim to -3 at the foot.
+// and on a canal's wall with its relief, -2 at the rim to -3 at the foot;
+const float COR_HEAP = -900.0;  // the heap at the foot of a canal's wall: -1000 - metres to the wall
 const float COR_CRYSTAL = 10900.0;  // the side of a mountain's crystal (DmCrystalNative): 11000 + share of the height above, 12000 + it
 // for a lesser one, whose pillars are finer; its end is a block's back. 13000 + how steep: the broken ground they stand in.
 
@@ -42,6 +43,8 @@ const float COR_CRYSTAL = 10900.0;  // the side of a mountain's crystal (DmCryst
 const float COR_ABOVE = 0.16;
 
 const vec3 COR_DUST = vec3(0.41, 0.335, 0.275);
+// In a canal nearly all of the dust is the walls' own rock, ground down: its floor has their colour.
+const float COR_BED = 0.88;
 
 // A line `hw` metres wide on each side at distance d (m), never flickering: thinner than a pixel, it fades.
 float cor_line(float d, float hw, float pix) {
@@ -237,10 +240,58 @@ void cor_wall(vec3 p, vec2 h, float alt, float down, float size, bool shaped, fl
 	bend += dn;
 	alb *= clamp(lum, 0.55, 1.6) * ao;
 	alb *= (1.0 - 0.6 * groove) * (1.0 - 0.30 * (shaped ? 1.0 : 1.0 - joint) * (1.0 - smoothstep(0.0, 3.6, big.x)));
-	// The foot: dust blown against it.
-	float dusty = smoothstep(size > 1.5 ? 0.72 : 0.90, 1.0, down + 0.10 * (streak - 0.5));
-	alb = mix(alb, COR_DUST, 0.6 * dusty);
+	// The foot: dust blown against it, little over the heap of a canal's.
+	float dusty = smoothstep(size > 1.5 ? 0.72 : 0.90, 1.0, down + 0.10 * (streak - 0.5)) * (size == 1.0 ? 0.35 : 1.0);
+	alb = mix(alb, size == 1.0 ? mix(COR_DUST, light, COR_BED) : COR_DUST, 0.6 * dusty);
 	rough = mix(0.70 - 0.16 * prm.x - 0.28 * prm.x * smoothstep(0.80, 0.97, shine) + 0.06 * (1.0 - t), 0.92, max(0.85 * dusty, groove));
+}
+
+// How much a painted stone this large (m) shows from dist (m): from near it is a flat patch, and real ones lie there.
+float cor_far(float size, float dist) {
+	return smoothstep(38.0 * size, 95.0 * size, dist);
+}
+
+// How far up the heap at the foot of a canal's wall a point is, `into` metres from the wall at the horizontal place h: 0 at
+// its toe, 1 at the wall, under 0 past it. CanalTalusNative.Reach: the same noises, so its colours stop where its mesh does.
+float cor_reach(vec2 h, float into) {
+	float wander = 5.0 * (cor_n(h + 53.0, 9.0).x - 0.5);
+	float s = 0.75 * cor_n(h + 137.0, 90.0).x + 0.25 * cor_n(h + 311.0, 45.0).x;
+	return 1.0 - (into + wander) / (13.0 + 35.0 * smoothstep(0.10, 0.90, s));
+}
+
+// The heap: broken stones of the wall's own rock, lying on one another in their grit, the great ones rolled to its toe. up_k:
+// cor_reach's. The scattered stones lie over it (outcrop-plateau.tres); from afar, where they are not drawn, it has great ones too.
+void cor_heap(vec2 q, float up_k, vec3 light, vec3 deep, float dist, float pix, out vec3 alb, out vec2 dn) {
+	vec3 a = cor_n(q + 17.0, 23.0), b = cor_n(q + 5.0, 6.0), c1 = cor_n(q + 29.0, 1.3);
+	float shade = 0.36 + 0.50 * (a.x - 0.5) + 0.32 * (b.x - 0.5);
+	float near = 1.0 - smoothstep(25.0, 110.0, dist);
+	vec3 grit = near > 0.0 ? cor_n(q + 43.0, 0.17) : vec3(0.5, 0.0, 0.0);
+	alb = mix(deep, light, clamp(shade - 0.10 + 0.30 * (c1.x - 0.5) + 0.55 * (grit.x - 0.5) * near, 0.0, 1.0)) * 0.86;
+	dn = -(b.yz * 1.2 + c1.yz * 0.30 + grit.yz * 0.05 * near);
+	// From the small to the great: each lies over those before it.
+	for (int k = 0; k < 5; k++) {
+		float size = k == 0 ? 0.17 : k == 1 ? 0.45 : k == 2 ? 1.1 : k == 3 ? 2.4 : 4.8;
+		float seen = (1.0 - smoothstep(0.20, 0.55, pix / size)) * (k < 2 ? 1.0 : cor_far(size, dist));
+		if (seen <= 0.0) {
+			continue;
+		}
+		vec2 e;
+		vec2 c = slab_cells(q + (b.yz * 6.0) * 0.35 * size + 71.0 * float(k), size, true, e);
+		float many = k < 2 ? 0.86 : k == 2 ? 0.52 : k == 3 ? 0.55 - 0.25 * up_k : 0.40 - 0.34 * up_k;
+		float there = step(fract(c.y * 7.3), many) * seen;
+		// Smaller than its cell, its outline broken.
+		float ragged = cor_n(q + 13.0 * float(k), 0.31 * size).x - 0.5;
+		float edge = c.x - size * (0.05 + 0.15 * fract(c.y * 3.7) + 0.16 * ragged);
+		float body = there * smoothstep(-0.5 * pix, max(0.5 * pix, 0.05 * size), edge);
+		// Faces broken flat, each its own way, falling off towards their edge; a few fresh ones pale.
+		float f = fract(dot(e, vec2(3.17, 5.71)) + c.y * 11.3), own = fract(c.y * 5.9);
+		vec3 stone = mix(deep, light, clamp(shade - 0.20 + 0.42 * own + 0.26 * (f - 0.3) + 0.35 * (grit.x - 0.5) * near, 0.0, 1.0)) * (1.0 + 0.22 * step(0.92, own));
+		// Its shade on what it lies on.
+		alb *= 1.0 - 0.50 * there * (1.0 - smoothstep(0.0, 0.14 * size, abs(min(edge, 0.0)))) * (1.0 - body);
+		alb = mix(alb, stone, body);
+		vec2 lean = e * (0.45 * f + 0.85 * (1.0 - smoothstep(0.0, 0.20 * size, edge))) + (vec2(own, fract(c.y * 41.9)) - 0.5) * 0.8;
+		dn = mix(dn, lean - grit.yz * 0.03 * near, body);
+	}
 }
 
 // The ground between the blocks and on the canals' floor: dust, grit towards the walls (foot, 0 to 1).
@@ -265,12 +316,12 @@ void cor_floor(vec2 q, vec2 qdx, vec2 qdy, float foot, float into, vec3 light, v
 		vec3 rocky = mix(deep, light, clamp(0.15 + 0.8 * band.x + 0.3 * (b.x - 0.5), 0.0, 1.0));
 		alb = mix(alb, mix(rocky, soil, 0.30), 0.62 * bare);
 		dn -= band.yz * 2.4 * bare * mid;
-		// The scree under the walls: broken stones of two sizes, closer together towards the wall, dust between them.
+		// The scree under the walls: broken stones of two sizes, closer together towards the wall, dust between them. Near, real ones.
 		float scree = 1.0 - smoothstep(4.0, 16.0 + 50.0 * w.x, into + (m.x - 0.5) * 30.0);
 		alb = mix(alb, mix(deep, soil, 0.45), 0.55 * scree);
 		for (int k = 0; k < 2; k++) {
 			float size = k == 0 ? 6.5 : 2.6;
-			float seen = 1.0 - smoothstep(0.25, 0.7, pix / size);
+			float seen = (1.0 - smoothstep(0.25, 0.7, pix / size)) * cor_far(size, dist);
 			if (seen <= 0.0 || scree + 0.25 * bare < 0.02) {
 				continue;
 			}
@@ -395,7 +446,7 @@ void corundum_rock(vec3 p, float alt, vec3 up, vec3 n, vec3 dx, vec3 dy, vec3 vi
 		}
 		return;
 	}
-	if (dot(n, up) < 0.5) {
+	if (dot(n, up) < 0.5 && where_w > COR_HEAP) {
 		bool shaped = where_w < -1.5;
 		float down = shaped ? clamp(-where_w - 2.0, 0.0, 1.0) : clamp(where_w / -0.05, 0.0, 1.0);
 		cor_wall(p, h, alt, mix(COR_ABOVE, 1.0, down), 1.0, shaped, 0.0, n, up,
@@ -438,14 +489,29 @@ void corundum_rock(vec3 p, float alt, vec3 up, vec3 n, vec3 dx, vec3 dy, vec3 vi
 		bend = ta * dn.x + tb * dn.y;
 		return;
 	}
-	float foot = where_w < 0.0 ? smoothstep(-52.0, -6.0, where_w) : 0.7;
-	cor_floor(q, qdx, qdy, foot, max(-where_w, 0.0), light, deep, COR_DUST, dist, pix, alb, dn);
+	float into = where_w < COR_HEAP ? -1000.0 - where_w : max(-where_w, 0.0);
+	vec3 dust = into > 0.0 ? mix(COR_DUST, light, COR_BED) : COR_DUST;
+	float foot = where_w < 0.0 ? smoothstep(52.0, 6.0, into) : 0.7;
+	// At the foot of a canal's wall, the heap; past its toe its last stones, then the floor.
+	float up_k = into > 0.0 && into < 75.0 ? cor_reach(h, into) : -1.0;
+	float heap = smoothstep(-0.10, 0.02, up_k);
+	if (heap < 1.0) {
+		cor_floor(q, qdx, qdy, foot, into, light, deep, dust, dist, pix, alb, dn);
+	}
+	if (heap > 0.0) {
+		vec3 ha;
+		vec2 hn;
+		cor_heap(q, clamp(up_k, 0.0, 1.0), light, deep, dist, pix, ha, hn);
+		ha = mix(ha, dust, 0.18 * (1.0 - smoothstep(0.0, 0.25, up_k)));
+		alb = heap < 1.0 ? mix(alb, ha, heap) : ha;
+		dn = heap < 1.0 ? mix(dn, hn, heap) : hn;
+	}
 	if (where_w >= 0.0) {
 		// Under the blocks, seen between them: from afar the rock's, or grey flakes show while they rise.
 		alb = mix(alb, mix(light, deep, 0.35), smoothstep(250.0, 900.0, dist));
 	}
 	bend = ta * dn.x + tb * dn.y;
-	rough = 0.93;
-	spec = 0.45;
+	rough = mix(0.93, 0.74 - 0.12 * prm.x, heap);
+	spec = mix(0.45, 0.69, heap);
 	glow = 0.35;  // the walls around send it some of the day
 }

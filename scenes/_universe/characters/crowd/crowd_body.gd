@@ -14,10 +14,12 @@ const CLOTH_SHADER := preload("res://scenes/_universe/characters/crowd/crowd_clo
 const SHADER := preload("res://scenes/_universe/characters/crowd/crowd_body.gdshader")
 ## The walk, then the ways of standing (CrowdLooks.idle_of picks one per citizen). The shader holds 16 at most.
 ## Then what the storm makes them do (CrowdLooks.clip_of; "crowd/...": crowd_gestures.gd).
-const CLIPS: Array[StringName] = [&"Walk", &"Idle", &"Idle_LookAround", &"Idle_FoldArms", &"Idle_Talking", &"Idle_Tired", RUN,
+const CLIPS: Array[StringName] = [WALK, &"ds_idle", &"ds_idle_2", &"ds_idle_5", &"Idle_Talking", &"Idle_Tired", RUN,
 		&"crowd/Shield", &"crowd/RunShield", &"crowd/Fall", &"crowd/Trip", &"crowd/Kneel", &"crowd/Angry", &"crowd/Press", &"Crouch_Idle",
 		&"crowd/Dismay"]
 const Gestures := preload("res://scenes/_universe/characters/crowd/crowd_gestures.gd")
+## Of the walks of the game, the one made for the speed nearest the citizens' (CrowdPlan.WALK_SPEED_M_S); its own: CrowdNear.WALK_SPEED_M.
+const WALK := &"ds_walk_150"
 const RUN := &"Jog_Fwd"
 const STARTLED := &"Surprise"
 const FRAMES_A_SECOND := 12.0

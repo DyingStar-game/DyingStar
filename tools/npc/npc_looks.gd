@@ -84,8 +84,8 @@ func _photograph(row: Array, title: String) -> void:
 		var looks := puppet.find_children("*", "HumanAppearance", true, false)
 		(looks[0] as HumanAppearance).set_appearance_now(row[i])
 		var anim := puppet.find_children("*", "AnimationPlayer", true, false)
-		if not anim.is_empty() and (anim[0] as AnimationPlayer).has_animation(&"Idle"):
-			(anim[0] as AnimationPlayer).play(&"Idle")
+		if not anim.is_empty() and (anim[0] as AnimationPlayer).has_animation(&"ds_idle"):
+			(anim[0] as AnimationPlayer).play(&"ds_idle")
 	for _i in 40:
 		await get_tree().process_frame
 	RenderingServer.force_draw()

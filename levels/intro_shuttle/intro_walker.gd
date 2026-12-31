@@ -34,15 +34,17 @@ const RADIUS := 0.3
 const LOOK_SPEED := 0.0025
 ## The player's body and its clips (CharacterAnimationSet's names).
 const PUPPET_SCENE := "res://scenes/_universe/characters/humanoids/human_puppet.tscn"
-const CLIP_IDLE := &"Idle"
-const CLIP_WALK := &"Walk"
+const CLIP_IDLE := &"ds_idle"
+const CLIP_WALK := &"ds_walk_200"
 const CLIP_WALK_BACK := &"Walk_Bwd"
 const CLIP_WALK_LEFT := &"Walk_L"
 const CLIP_WALK_RIGHT := &"Walk_R"
 const CLIP_RUN := &"Sprint"
 const CLIP_BLEND_S := 0.15
-## The Walk clip's own speed (m/s, CharacterAnimator.WALK_REF_SPEED) and the Sprint clip's (the player's sprint).
-const WALK_CLIP_SPEED := 1.0
+## The speed (m/s) the feet of each match, played at its own pace: the walk ahead, the ones back and sideways
+## (CharacterAnimator.WALK_REF_SPEED), the run (the player's sprint).
+const WALK_CLIP_SPEED := 2.0
+const WALK_ASIDE_CLIP_SPEED := 1.0
 const RUN_CLIP_SPEED := 5.0
 ## The head and the neck are shrunk to nothing in first person (CharacterAnimator.HEAD_HIDE_SCALE).
 const HEAD_HIDE_SCALE := Vector3(0.001, 0.001, 0.001)
@@ -365,9 +367,11 @@ func _update_clip() -> void:
 	elif _running:
 		_show_clip(CLIP_RUN, RUN_SPEED / RUN_CLIP_SPEED)
 	elif absf(_wish.x) > absf(_wish.y):
-		_show_clip(CLIP_WALK_RIGHT if _wish.x > 0.0 else CLIP_WALK_LEFT, WALK_SPEED / WALK_CLIP_SPEED)
+		_show_clip(CLIP_WALK_RIGHT if _wish.x > 0.0 else CLIP_WALK_LEFT, WALK_SPEED / WALK_ASIDE_CLIP_SPEED)
+	elif _wish.y > 0.0:
+		_show_clip(CLIP_WALK_BACK, WALK_SPEED / WALK_ASIDE_CLIP_SPEED)
 	else:
-		_show_clip(CLIP_WALK_BACK if _wish.y > 0.0 else CLIP_WALK, WALK_SPEED / WALK_CLIP_SPEED)
+		_show_clip(CLIP_WALK, WALK_SPEED / WALK_CLIP_SPEED)
 
 
 func _show_clip(clip: StringName, speed: float, blend_s: float = CLIP_BLEND_S) -> void:

@@ -27,7 +27,7 @@ static func library() -> AnimationLibrary:
 		# [animation, from (s), to (s; before `from`: backwards), how long (s)]
 		made.add_animation(&"Shield", _cut([[&"Crying", 1.0, 1.9, 1.3], [&"Crying", 1.9, 1.0, 1.3]], true))
 		made.add_animation(&"RunShield", _cut([[&"Jog_Fwd", 0.0, INF, INF]], true, &"Crying", 1.4, _LEFT))
-		made.add_animation(&"Dismay", _cut([[&"Idle", 0.0, INF, INF]], true, &"Idle_TalkingPhone", 1.0, _ARMS))
+		made.add_animation(&"Dismay", _cut([[&"ds_idle", 0.0, INF, INF]], true, &"Idle_TalkingPhone", 1.0, _ARMS))
 		made.add_animation(&"Fall", _cut([[&"Slide_Start", 0.0, INF, 0.8], [&"Slide", 0.0, 1.0, 1.0], [&"Slide_Exit", 0.0, INF, 0.9]], false))
 		made.add_animation(&"Trip", _cut([[&"Death02", 0.2, 1.35, 1.0], [&"Crawl_Exit", 0.0, 1.5, 1.7]], false))
 		made.add_animation(&"Kneel", _cut([[&"Fixing_Kneeling", 1.2, 2.8, 1.6], [&"Fixing_Kneeling", 2.8, 1.2, 1.6]], true))

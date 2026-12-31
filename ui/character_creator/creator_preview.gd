@@ -121,9 +121,9 @@ func _ready() -> void:
 	stage.add_child(_puppet)
 	_skeleton = _puppet.get_node("Body/Armature/GeneralSkeleton") as Skeleton3D
 	_motion = _puppet.get_node("AnimationPlayer")
-	if _motion.has_animation(&"Idle"):
-		_motion.play(&"Idle")
-	# The idle clip bows the head some 17 degrees (in the game, a player's camera aims it): here the face is
+	if _motion.has_animation(&"ds_idle"):
+		_motion.play(&"ds_idle")
+	# The idle clip bows the head some 12 degrees (in the game, a player's camera aims it): here the face is
 	# what is being made, it looks straight ahead.
 	_skeleton.add_child(LevelHead.new())
 	_camera = Camera3D.new()

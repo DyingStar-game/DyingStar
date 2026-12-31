@@ -4,7 +4,7 @@ extends RefCounted
 
 ## A hand raised to greet: the right arm of a call over a railing, on a body that stands at ease.
 const WAVE := &"Wave"
-const WAVE_BODY := &"Idle"
+const WAVE_BODY := &"ds_idle"
 const WAVE_ARM := &"Idle_Rail_Call"
 const ARM_BONES: Array[String] = ["RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand"]
 ## The arm goes up, and comes down, in this long (s).

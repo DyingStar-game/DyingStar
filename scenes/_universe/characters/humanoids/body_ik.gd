@@ -14,7 +14,7 @@ extends SkeletonModifier3D
 
 const NATIVE_PATH: String = "res://scenes/_universe/characters/humanoids/native/BodyFeetNative.cs"
 const NATIVE_METHODS: Array[String] = ["Attach", "Measure", "Rest", "Follow", "Drive", "Look", "Pose", "AsksSlope",
-	"TakeSlope"]
+	"TakeSlope", "Grounded"]
 ## How far (m) the hips may come down.
 const MOST_DROP_M: float = 0.25
 
@@ -23,6 +23,13 @@ static var _native_script: Script = null
 
 ## How far apart a body standing still keeps its feet, as a share of the clip's stance (1 = as the clip has them).
 var stance: float = 1.0
+## How far (0..1) the clip that plays has its feet exactly where a flat ground is (its meta "grounded": the walks of clip_paces.gd):
+## they are then left as they are but for the ground's slope and steps. 0: the clip's feet hang and slide, and are put right.
+var grounded: float = 0.0:
+	set(value):
+		if value != grounded:
+			grounded = value
+			_feet.Grounded(value)
 
 var _feet: RefCounted = null  # BodyFeetNative
 

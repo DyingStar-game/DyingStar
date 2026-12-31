@@ -155,7 +155,7 @@ const ENTRIES: Dictionary = {
 		"name": "%%LD_DECOR_SPACESHIP", "scene": _SCENES + "vehicles/spaceship/spaceship.tscn", "category": "vehicles",
 	},
 	"man": {
-		"name": "%%LD_DECOR_MAN", "scene": _HUMANS + "man_ddurieux.glb", "category": "characters", "pose": "Idle",
+		"name": "%%LD_DECOR_MAN", "scene": _HUMANS + "man_ddurieux.glb", "category": "characters", "pose": "ds_idle",
 	},
 	"mannequin": {
 		"name": "%%LD_DECOR_MANNEQUIN", "scene": _MANNEQUIN, "category": "characters",

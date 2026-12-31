@@ -2,7 +2,11 @@ extends GutTest
 ## The crowds of several villages worked out at the same time, as a server with players in several villages does.
 
 const VILLAGE := "scenes/_universe/structures/urban/villages/ares_village_mining.tscn"
-const COUNT := CrowdScene.PART * 2
+## The fewest worked out in two parts.
+const COUNT := CrowdScene.PART + 1
+## No village answers for this long (ms): they wait for each other. Not a limit on them all: they are two for each thread of the
+## machine, and 160 of them took more than 20 s on the CI's 80 threads.
+const STUCK_MS := 60000
 
 
 func _crowd(village: int, count: int = COUNT) -> CrowdSnapshot:
@@ -35,9 +39,14 @@ func test_more_villages_than_workers_all_get_their_answer() -> void:
 		tasks.append(PerfTasks.add_task("test:village", func() -> void:
 			answer.append(CrowdScene.positions(crowds[i % 3], places, routes, 19.5, viewer, PackedVector3Array(), PackedInt32Array(), viewer))))
 	var since := Time.get_ticks_msec()
-	while not tasks.all(func(id: int) -> bool: return WorkerThreadPool.is_task_completed(id)):
-		if Time.get_ticks_msec() - since > 20000:
-			fail_test("the villages wait for each other")
+	var answered := 0
+	while answered < tasks.size():
+		var now_answered := tasks.filter(func(id: int) -> bool: return WorkerThreadPool.is_task_completed(id)).size()
+		if now_answered > answered:
+			answered = now_answered
+			since = Time.get_ticks_msec()
+		elif Time.get_ticks_msec() - since > STUCK_MS:
+			fail_test("the villages wait for each other: %d of %d answered" % [answered, tasks.size()])
 			return
 		await get_tree().process_frame
 	for i in tasks.size():

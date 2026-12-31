@@ -107,6 +107,9 @@ static func begin(zones: Dictionary, fxy: Dictionary, ground: RefCounted) -> Ref
 	var sites: Array = zones.get("sites", [])
 	out._sites = not sites.is_empty()
 	out._known = out._tell_sites(sites)
+	for entry: Array in sites:
+		if entry[0] == NovaSites.CrackSite:
+			out._native.SetHeaps(entry[1][5], NovaSites.CrackSite.PAST_TOE_M)
 	# Beside a cutting's walls the script asks more of the wide objects (GradeBed.CutGround.near).
 	var cut: GradeBed.CutGround = zones.get("cut")
 	out._roads = zones.get("clearance") != null \
@@ -190,7 +193,8 @@ func layer(d: Dictionary, index: int, cells: Dictionary, blocks: int, mask: int,
 			d.get("shore_min", 0.0), d.get("shore_max", 0.0), d.get("bank_min", 0.0), d.get("bank_max", 0.0),
 			d.get("bank_coarse", 0.0), d.get("bank_face", 0.0),
 			cos_slope, d.spill, d.get("slot", 0), float(bool(d.get("body_wide", false))), float(solid_only), keeps,
-			float(site == NovaSites.SCREE), float(bool(d.get("on_massif", false))), d.view_m, float(bool(d.get("carpet", false)))])
+			float(site == NovaSites.SCREE), float(bool(d.get("on_massif", false))), d.view_m, float(bool(d.get("carpet", false))),
+			float(NovaSites.id_of(site) == "crack/wall_foot")])
 	var meshes: Array = d.meshes
 	var reaches: PackedFloat32Array = d.reaches
 	var solid_from: PackedFloat32Array = d.get("solid_scales", PackedFloat32Array())
@@ -221,7 +225,7 @@ static func _usable() -> Array[Script]:
 		_tried = true
 		var made: Array[Script] = [
 			NativeScript.load_usable("res://scenes/planet/native/NovaLayNative.cs",
-					["Begin", "SetFine", "SetZones", "SetSea", "SetWater", "SetSites", "SetGround", "Lay", "Sieve"]),
+					["Begin", "SetFine", "SetZones", "SetSea", "SetWater", "SetSites", "SetHeaps", "SetGround", "Lay", "Sieve"]),
 			NativeScript.load_usable("res://scenes/planet/native/EarthSiteNative.cs", ["Begin", "SetAlone"])]
 		if not made.has(null):
 			_scripts = made
