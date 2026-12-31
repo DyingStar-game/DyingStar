@@ -25,8 +25,7 @@ const REFUSALS := {
 	BLOCKED_OTHER_OWNER: ["%%HUD_REFINERY_OTHER_OWNER", [ICON_CRATE]],
 }
 
-## The ore taken in so far, crushed crates summed up (see add_to_stock); {} when empty. Server only.
-var _stock: Dictionary = {}
+# _stock: the ore taken in so far, crushed crates summed up (see add_to_stock); {} when empty.
 ## Why the belt is refused (one of the BLOCKED_* above), for the screen. Server only.
 var _blocked_reason := ""
 ## Whose crate was refused for another owner (its plate's owner), for the screen. Server only.

@@ -78,6 +78,9 @@ var belt_count := 0
 var packable := false
 ## The machine-specific part of the replicated state (see _extra_state / _apply_extra_state).
 var extra: Dictionary = {}
+## The ore taken in and not packed yet, as each machine counts it. SERVER; sent and kept with the machine's state, so it
+## is still there when the machine wakes, or the server starts again.
+var _stock: Dictionary = {}
 ## Who is using the screen right now (server). Set through set_screen_actor.
 var active_player: Player
 
@@ -308,6 +311,7 @@ func _server_tick() -> void:
 	if state == "processing":
 		payload["process_left"] = ceili(maxf(0.0, (_process_end_ms - Time.get_ticks_msec()) / 1000.0))
 	payload.merge(_extra_state(), true)
+	payload["stock"] = _stock.duplicate(true)
 	if payload != _last_sent:
 		_last_sent = payload
 		server_prop_update(payload)
@@ -430,6 +434,8 @@ func apply_prop_data(_data: Dictionary) -> void:
 	belt_count = int(metadata.get("belt_count", belt_count))
 	packable = bool(metadata.get("packable", packable))
 	extra.merge(metadata, true)
+	if GameOrchestrator.is_server() and _stock.is_empty() and metadata.get("stock") is Dictionary:
+		_stock = (metadata["stock"] as Dictionary).duplicate(true)
 	if not GameOrchestrator.is_server() and _ring != null:
 		_refresh_client()
 
