@@ -6,6 +6,18 @@ extends GutTest
 
 const Lines := preload("res://scenes/planet/canyon/canyon_lines.gd")
 
+## The two scripts, held for the whole file as the game holds them (CanyonLines' statics, NativeScript.warm): loaded
+## again after the first test let it go, CanyonTilesNative came out null once in CI ("Could not create C# script").
+var _held_scripts: Array[Resource] = []
+
+
+func before_all() -> void:
+	_held_scripts = [load(Lines.NATIVE_PATH), load(Lines.TILES_PATH)]
+
+
+func after_all() -> void:
+	_held_scripts.clear()
+
 
 func _new_set() -> RefCounted:
 	var script: Script = load(Lines.NATIVE_PATH)
