@@ -70,6 +70,16 @@ static func family_under(body: Node3D, down: Vector3, reach: float, mask: int) -
 	return explain_under(body, down, reach, mask)["family"]
 
 
+## The family of what a ray already cast met: [param collider] at [param point]. For whoever asks the same
+## collider often, the answer is worth keeping: a modelled building looks through all its meshes.
+static func family_of_hit(collider: Object, point: Vector3) -> StringName:
+	var node := collider as Node
+	if node == null:
+		return &""
+	var terrain: PlanetTerrain = _terrain_of(node)
+	return _terrain_family(terrain, point) if terrain != null else family_of_material(_material_of(node, point))
+
+
 ## Same probe, with its reasoning: {family, source, detail}. The debug readout calls THIS, so what it
 ## shows is what the game actually used — an instrument with a code path of its own would drift from
 ## the thing it measures, and be trusted anyway.
@@ -312,12 +322,23 @@ static func _local_aabb(shape: GeometryInstance3D) -> AABB:
 ## Empty for anything that follows neither, which is most of the older library, and says so rather
 ## than guessing.
 static func family_of_material(mat: Material) -> StringName:
+	return _family_from_id(id_of_material(mat))
+
+
+## The library id [param mat] states (`mat_<family>_<name>`), looked for as family_of_material says. Empty when it has none.
+static func id_of_material(mat: Material) -> String:
 	if mat == null:
-		return &""
-	var family := _family_from_id(mat.resource_name)
-	if family != &"":
-		return family
-	return _family_from_id(mat.resource_path.get_file().get_basename())
+		return ""
+	for id: String in [mat.resource_name, mat.resource_path.get_file().get_basename()]:
+		if _family_from_id(id) != &"":
+			return id
+	return ""
+
+
+## The family of what [param body] is made of at [param point] (global): the ground's there, or its surface's. Empty when none says it.
+static func family_at(body: Node, point: Vector3) -> StringName:
+	var terrain := _terrain_of(body)
+	return _terrain_family(terrain, point) if terrain != null else family_of_material(_material_of(body, point))
 
 
 ## The family most of an object is made of: every surface of every mesh under [param root], weighted by the

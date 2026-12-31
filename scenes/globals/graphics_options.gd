@@ -221,6 +221,18 @@ const OPTIONS : Array[Dictionary] = [
 		"choices": [[4.0, "%%MENU_GFX_LOW"], [2.0, "%%MENU_GFX_MEDIUM"], [1.0, "%%MENU_GFX_HIGH"],
 			[0.5, "%%MENU_GFX_ULTRA"]],
 		"default": 1.0, "viewport": "mesh_lod_threshold", "presets": [4.0, 2.0, 1.0, 0.5]},
+	# The background crowd of a village (VillageCrowd). The most citizens drawn: the nearest ones, so whoever can be
+	# bumped into is always seen. 2 draw calls a look however many: what they cost is their triangles and a worker.
+	{"key": "crowd_max", "section": SEC_WORLD, "label": "%%MENU_GFX_CROWD_MAX",
+		"help": "%%MENU_GFX_HELP_CROWD_MAX", "kind": CHOICE,
+		"choices": [[150, "150"], [300, "300"], [600, "600"], [900, "900"], [2000, "2000"], [4000, "4000"], [8000, "8000"],
+			[16000, "16000"]],
+		"default": 900, "presets": [300, 900, 4000, 16000]},
+	# Of those, the nearest ones that are full characters (skeleton, face, strands of hair): the dear ones.
+	{"key": "crowd_people", "section": SEC_WORLD, "label": "%%MENU_GFX_CROWD_PEOPLE",
+		"help": "%%MENU_GFX_HELP_CROWD_PEOPLE", "kind": CHOICE,
+		"choices": [[4, "4"], [8, "8"], [16, "16"], [24, "24"], [40, "40"], [60, "60"]],
+		"default": 24, "presets": [8, 16, 24, 40]},
 	# Client-side multipliers. They never touch what the server streams or collides with: only how far
 	# the client DRAWS what it already has. Terrain: PlanetTerrain's LOD. The other two: DrawRange.
 	{"key": "terrain_distance", "section": SEC_WORLD, "label": "%%MENU_GFX_TERRAIN_DISTANCE",

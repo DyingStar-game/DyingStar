@@ -1,0 +1,21 @@
+{
+ "nom": "epicea_1",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 25.29,
+ "rayon_h": 4.34,
+ "triangles": [
+  35786,
+  13874,
+  3814,
+  164
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 12.792,
+  "rayon_h": 4.43,
+  "centre": 12.638
+ }
+}

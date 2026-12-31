@@ -17,7 +17,7 @@ func _ready() -> void:
 				(node as MeshInstance3D).set_surface_override_material(i, null)
 	var player: AnimationPlayer = puppet.get_node("AnimationPlayer")
 	for clip in player.get_animation_list():
-		if String(clip) == "Idle":
+		if String(clip) == "ds_idle":
 			player.play(clip)
 			break
 	var env := WorldEnvironment.new()

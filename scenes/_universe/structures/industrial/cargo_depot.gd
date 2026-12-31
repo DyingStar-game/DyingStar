@@ -381,7 +381,7 @@ func _server_player_exists(uuid: String) -> bool:
 
 ## SERVER: a storekeeper says [param line] of the crate [param crate_id] left on the counter at
 ## [param at]. The line is a translation key: it travels as it is and each player reads it in their own
-## language (PlayerClient.said_text). The NPC nearest the counter speaks, the one the player is facing --
+## language (PlayerSpeech.text_of). The NPC nearest the counter speaks, the one the player is facing --
 ## the reception's holder may be in the back (playtest 2026-11-19: they spoke, out of sight). Nobody
 ## within SAY_RANGE_M: nothing is said, the crate just stays. Once per crate every SAY_AGAIN_S.
 func _counter_says(crate_id: String, line: String, at: Vector3) -> void:
@@ -584,10 +584,10 @@ func _on_box_counter_body_entered(body: Node3D) -> void:
 	var id := _box_uuid(body)
 	if id == "" or pnj_reception_deposited_item.has(id):
 		return
-	# Only a crate its depositor may deposit (their own, a mission partner's) is offered to the
-	# storekeepers: anybody else's stays on the counter (WarehouseDelivery.may_deposit).
+	# Only a crate the warehouse takes from its depositor is offered to the storekeepers: any other stays
+	# on the counter (WarehouseDelivery.outcome_of).
 	var depositor := WarehouseDelivery.depositor_of(body, null)
-	if not await WarehouseDelivery.may_deposit(body, depositor):
+	if await WarehouseDelivery.outcome(body, depositor, uuid) == "":
 		print("[cargo_depot] %s left on the counter: %s may not deposit it" % [id, depositor])
 		return
 	# Nor one the warehouse buys no more: shelved by a storekeeper, it would be given away. Asked of the

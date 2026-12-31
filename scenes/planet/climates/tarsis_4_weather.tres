@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="WaterWeather" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/weather/water_weather.gd" id="1_ww"]
+[ext_resource type="Resource" path="res://scenes/planet/climates/tarsis_4.tres" id="2_cp"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/weather/season.png" id="3_se"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_4/weather/patches.png" id="4_pa"]
+
+[resource]
+script = ExtResource("1_ww")
+season = ExtResource("3_se")
+patches = ExtResource("4_pa")
+profile = ExtResource("2_cp")
+haze_tau = 0.0

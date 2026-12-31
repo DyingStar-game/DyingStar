@@ -331,7 +331,7 @@ public partial class TileFrameNative
                 MountainNoiseCore.ToLonLat(dir.X, dir.Y, dir.Z, out lon, out lat);
                 lonLat = true;
             }
-            double w = RoadWeight(lon, lat);
+            double w = RoadWeight(lon, lat) * (_rivers == null ? 1.0 : _rivers.Relief(dir));
             if (_vReliefFade.Length > 0)
                 w *= _vReliefFade[idx];
             if (w > 0.0)

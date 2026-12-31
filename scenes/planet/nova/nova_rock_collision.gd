@@ -12,6 +12,26 @@ extends RefCounted
 ## Loaded by path (PlanetTerrain preloads it): no class_name.
 
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
+const Scars := preload("res://scenes/planet/nova/nova_scars.gd")
+
+## How far from a chunk's middle its colliders can stand, for the crashes that may have felled them (m).
+const FELL_M := 2000.0
+## The bodies made here, for who has to find them (NovaCrash).
+const GROUP := &"nova_rock_bodies"
+## Above so many colliders, a chunk's body is cut in pieces this wide (m): the physics engine builds a whole body again when one of
+## its shapes changes (7 ms for the 20 000 trunks of a jungle's chunk).
+const SPLIT := 600
+const PIECE_M := 90.0
+## The pieces of a body still to enter the tree (method set_apart), as its meta: an Array of StaticBody3D.
+const TO_COME := &"pieces_to_come"
+## A body of no more pieces than this enters the tree, and leaves it, whole.
+const AT_ONCE := 24
+## The pieces to come so near a player (m, to their middle) enter the tree with the body itself: nobody walks or lands through a trunk.
+## (Half a piece's diagonal and some steps: the next ones follow within a second.)
+const NEAR_M := 100.0
+## Which of a body's trunks the great cyclone has thrown down (NovaBlown), as its meta: a PackedByteArray, 1 each. "feet": where its
+## colliders stand, "holds": the wind each stands up to (m/s, INF for a rock).
+const BLOWN := &"blown"
 
 
 ## The layers of [param body] that can hold a colliding rock (NovaScatter.layer_descs, models without their
@@ -63,14 +83,137 @@ static func make_body(parts: Array, key: String, origin: Vector3) -> StaticBody3
 		return null
 	var body := StaticBody3D.new()
 	body.name = key + "_rocks_col"
+	body.add_to_group(GROUP)
 	body.position = origin
 	body.collision_layer = 0
 	body.set_collision_layer_value(GlobalsDefs.LAYER_WORLD, true)
 	body.collision_mask = 0
 	# Shape owners, not CollisionShape3D nodes: a chunk holds a couple of thousand rocks, and each node
 	# entering the tree is main-thread time.
+	var pieces := {}
 	for part: Array in parts:
-		var owner_id := body.create_shape_owner(body)
-		body.shape_owner_add_shape(owner_id, part[1])
-		body.shape_owner_set_transform(owner_id, part[0])
+		var into := body
+		if parts.size() > SPLIT:
+			var cell := Vector3i(((part[0] as Transform3D).origin / PIECE_M).floor())
+			into = pieces.get(cell)
+			if into == null:
+				into = StaticBody3D.new()
+				into.name = "%s_rocks_col" % key if pieces.is_empty() else "%s_%d_rocks_col" % [key, pieces.size()]
+				into.collision_layer = body.collision_layer
+				into.collision_mask = 0
+				into.set_meta(&"middle", (Vector3(cell) + Vector3.ONE * 0.5) * PIECE_M)
+				body.add_child(into)
+				pieces[cell] = into
+		var owner_id := into.create_shape_owner(into)
+		into.shape_owner_add_shape(owner_id, part[1])
+		into.shape_owner_set_transform(owner_id, part[0])
+		var feet: PackedVector3Array = into.get_meta(&"feet", PackedVector3Array())
+		feet.append((part[0] as Transform3D).origin)
+		into.set_meta(&"feet", feet)
+		var holds: PackedFloat32Array = into.get_meta(&"holds", PackedFloat32Array())
+		holds.append(part[4] if part.size() > 4 else INF)
+		into.set_meta(&"holds", holds)
+	# The trunks a crash has felled (NovaScars): there, but no longer in the way.
+	var scars := Scars.near("", origin, FELL_M)
+	if not scars.is_empty():
+		for piece: Array in pieces_near(body, scars):
+			set_felled(piece[0], felled(piece[2], piece[1], scars))
 	return body
+
+
+## Takes the pieces of [param body] (make_body's, not in the tree) off it when they are many, for who adds them a few at a time (TO_COME):
+## 500 pieces of a jungle's chunk entering the physics together held a frame 40-86 ms. Any thread.
+static func set_apart(body: StaticBody3D) -> void:
+	if body == null or body.get_child_count() <= AT_ONCE:
+		return
+	var pieces: Array = []
+	for i in range(body.get_child_count() - 1, -1, -1):
+		var piece := body.get_child(i)
+		body.remove_child(piece)
+		pieces.append(piece)
+	body.set_meta(TO_COME, pieces)
+
+
+## Puts the pieces to come of [param body] in order, the nearest to one of [param places] (its own frame) first, and adds at once those
+## within NEAR_M. Main thread.
+static func nearest_first(body: StaticBody3D, places: PackedVector3Array) -> void:
+	var pieces: Array = body.get_meta(TO_COME, [])
+	var far: Array = []
+	for i in pieces.size():
+		var middle: Vector3 = (pieces[i] as Node).get_meta(&"middle", Vector3.ZERO)
+		var least := INF
+		for place in places:
+			least = minf(least, place.distance_squared_to(middle))
+		far.append([-least, i])
+	far.sort()
+	body.set_meta(TO_COME, far.map(func(f: Array) -> Node: return pieces[f[1]]))
+	for i in range(far.size() - 1, -1, -1):
+		if far[i][0] < -NEAR_M * NEAR_M:
+			break
+		add_next(body)
+
+
+## Adds the next of the pieces to come of [param body], its trunks down where a crash has gone by meanwhile (NovaScars). False: none left.
+static func add_next(body: StaticBody3D) -> bool:
+	var pieces: Array = body.get_meta(TO_COME, [])
+	if pieces.is_empty():
+		body.remove_meta(TO_COME)
+		return false
+	var piece: StaticBody3D = pieces.pop_back()
+	var scars := Scars.near("", body.position, FELL_M)
+	if not scars.is_empty():
+		set_felled(piece, felled(piece.get_meta(&"feet", PackedVector3Array()), body.position, scars))
+	body.add_child(piece)
+	return true
+
+
+## The bodies of [param body] (make_body's, or its pieces) that [param scars] may have gone through: [[body, where its frame stands on
+## the planet, its colliders' feet], ...]. Main thread; what stands or not is then worked out by [method felled] on any.
+static func pieces_near(body: StaticBody3D, scars: Array[Dictionary]) -> Array:
+	return pieces_of(body).filter(func(one: Array) -> bool:
+		var piece: Node = one[0]
+		var wide := PIECE_M if piece.has_meta(&"middle") else FELL_M
+		var middle := body.position + (piece.get_meta(&"middle", Vector3.ZERO) as Vector3)
+		return scars.any(func(s: Dictionary) -> bool:
+			return (s.middle as Vector3).distance_to(middle) < float(s.reach) + wide \
+					and float(Scars.place(s, middle).off) < float(s.half_m) + wide))
+
+
+## Every body of [param body] (itself, its pieces, those still to come) that holds colliders, as [method pieces_near] gives them.
+static func pieces_of(body: StaticBody3D) -> Array:
+	var out: Array = []
+	for piece: Node in [body] + body.get_children() + (body.get_meta(TO_COME, []) as Array):
+		if piece is StaticBody3D and piece.has_meta(&"feet"):
+			out.append([piece, body.position, piece.get_meta(&"feet")])
+	return out
+
+
+## Which of [param feet] (from [param origin]) stood in [param scars]: 1 a felled one. Pure, any thread.
+static func felled(feet: PackedVector3Array, origin: Vector3, scars: Array[Dictionary]) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(feet.size())
+	for i in feet.size():
+		out[i] = int(not scars.is_empty() and Scars.felled(scars, origin + feet[i]))
+	return out
+
+
+## Puts out of the way the colliders of [param piece] that are [param down] (felled's) or that the wind has thrown down (BLOWN), and back
+## the others. Returns how many changed.
+static func set_felled(piece: StaticBody3D, down: PackedByteArray) -> int:
+	var turned: Array[int] = []
+	var owners := piece.get_shape_owners()
+	var blown: PackedByteArray = piece.get_meta(BLOWN, PackedByteArray())
+	for i in mini(owners.size(), down.size()):
+		if (down[i] == 1 or (i < blown.size() and blown[i] == 1)) != piece.is_shape_owner_disabled(owners[i]):
+			turned.append(owners[i])
+	if turned.is_empty():
+		return 0
+	# Out of the world meanwhile: it is built again once, not once a shape.
+	var parent := piece.get_parent() if piece.is_inside_tree() else null
+	if parent != null:
+		parent.remove_child(piece)
+	for owner_id in turned:
+		piece.shape_owner_set_disabled(owner_id, not piece.is_shape_owner_disabled(owner_id))
+	if parent != null:
+		parent.add_child(piece)
+	return turned.size()

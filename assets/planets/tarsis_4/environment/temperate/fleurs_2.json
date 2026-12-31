@@ -1,0 +1,21 @@
+{
+ "nom": "fleurs_2",
+ "etage": "sol",
+ "tronc": false,
+ "hauteur": 1.08,
+ "rayon_h": 1.18,
+ "triangles": [
+  1948,
+  32,
+  8,
+  4
+ ],
+ "pres": true,
+ "niveaux": [
+  5.0,
+  12.0,
+  32.0,
+  110.0
+ ],
+ "ombre": 10.0
+}

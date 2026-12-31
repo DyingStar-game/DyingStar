@@ -1,7 +1,7 @@
 extends ServicePanel
 
-## App « Plus » : the sections with no tab of their own on the bottom bar — the reports and the
-## diagnostics — under one app, picked from its header like the economy's bank and market. Each
+## App « Plus » : the sections with no tab of their own on the bottom bar — the laws, the reports and
+## the diagnostics — under one app, picked from its header like the economy's bank and market. Each
 ## segment MOUNTS a whole section (see [method ServicePanel.mount_segment]); this shell only owns the
 ## picker and relays the keyboard and layout contract.
 ##
@@ -9,6 +9,7 @@ extends ServicePanel
 
 ## The sections, in picker order. `id` is the [TerminalUI] APPS id a notification flags.
 const SECTIONS: Array = [
+	{"id": "laws", "title": "%%SVC_APP_LAWS", "path": "res://ui/services/laws_panel.gd"},
 	{"id": "reports", "title": "%%SVC_APP_REPORTS", "path": "res://ui/services/reports_panel.gd"},
 	{"id": "diagnostics", "title": "%%SVC_APP_DIAGNOSTICS",
 		"path": "res://ui/services/diagnostics_panel.gd"},

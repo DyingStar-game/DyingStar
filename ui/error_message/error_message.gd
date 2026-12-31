@@ -4,6 +4,9 @@ extends CanvasLayer
 
 signal exited
 
+## Kept free (px) above and below the text of the panel, which grows with it.
+const MARGIN: float = 38.0
+
 ## Heading shown at the top of the error panel.
 @export var title: String
 ## Body text of the panel. Replaced by GameOrchestrator.connexion_error_message when that one is set.
@@ -13,11 +16,14 @@ signal exited
 
 @onready var background: ColorRect = $ErrorMessage/Background
 @onready var error_container: VBoxContainer = $ErrorMessage/VBox
+@onready var panel: Panel = $ErrorMessage/VBox/Panel
+@onready var content: VBoxContainer = $ErrorMessage/VBox/Panel/VBoxContainer
 @onready var title_label: Label = $ErrorMessage/VBox/Panel/VBoxContainer/Title
 @onready var message_label: Label = $ErrorMessage/VBox/Panel/VBoxContainer/Message
 @onready var exit_btn: Button = $ErrorMessage/VBox/ExitBtn
 
 func _ready() -> void:
+	content.minimum_size_changed.connect(_fit_panel)
 	title_label.text = title
 	if GameOrchestrator.connexion_error_message != "":
 		message_label.text = GameOrchestrator.connexion_error_message
@@ -31,6 +37,11 @@ func _ready() -> void:
 	error_container.scale = Vector2.ONE * 0.4
 
 	show_message()
+
+
+## The reason of a suspension is as long as the moderator made it.
+func _fit_panel() -> void:
+	panel.custom_minimum_size.y = maxf(150.0, content.get_combined_minimum_size().y + 2.0 * MARGIN)
 
 
 func show_message(_title: String = "", _message: String = ""):

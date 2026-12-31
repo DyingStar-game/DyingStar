@@ -44,7 +44,7 @@ func test_there_is_one_tab_a_filter_each_with_a_name() -> void:
 func test_picking_a_tab_narrows_the_log_and_all_brings_it_back() -> void:
 	_chat.receive_message_from_server(_message("hello all", ChatChannel.ChannelE.GENERAL))
 	_chat.receive_message_from_server(_message("hello you", ChatChannel.ChannelE.SAY))
-	assert_eq(_log_lines().size(), 2)
+	assert_eq(_log_lines().size(), 1, "what is said around is in the subtitles")
 	_chat.select_filter(DirectChat.FILTERS.find(ChatChannel.ChannelE.SAY))
 	assert_eq(_log_lines().size(), 1, "the said line only")
 	assert_string_contains(_log_lines()[0], "hello you")
@@ -52,7 +52,10 @@ func test_picking_a_tab_narrows_the_log_and_all_brings_it_back() -> void:
 	_chat.receive_message_from_server(_message("still there", ChatChannel.ChannelE.GENERAL))
 	assert_eq(_log_lines().size(), 1, "a message of another channel is kept, not shown")
 	_chat.select_filter(0)
+	assert_eq(_log_lines().size(), 2)
+	_chat._start_writing()
 	assert_eq(_log_lines().size(), 3, "nothing was lost")
+	_chat._stop_writing()
 	assert_false(_chat.filter_tabs.visible, "at rest with every channel shown, the tabs are put away")
 
 
@@ -80,6 +83,7 @@ func _log_lines() -> PackedStringArray:
 ## A shared channel's line carries no "(GENERAL)" any more -- the tabs say it -- and a said line keeps its
 ## "(Say (nearby))": it is heard around the speaker, not read on a channel (playtest 2026-11-28).
 func test_only_a_said_line_names_its_channel() -> void:
+	_chat._start_writing()
 	_chat.receive_message_from_server(_message("hello all", ChatChannel.ChannelE.GENERAL))
 	_chat.receive_message_from_server(_message("hello you", ChatChannel.ChannelE.SAY))
 	var lines: PackedStringArray = _log_lines()
@@ -151,3 +155,11 @@ func test_only_a_message_not_shown_marks_tabs() -> void:
 	assert_eq(DirectChat.tabs_marked_by(general, ChatChannel.ChannelE.SAY), [general, DirectChat.FILTER_ALL] as Array[int])
 	assert_eq(DirectChat.tabs_marked_by(ChatChannel.ChannelE.UNSPECIFIED, ChatChannel.ChannelE.SAY), [] as Array[int],
 			"a notice of the chat shows on every tab")
+
+
+func test_what_is_said_around_is_in_the_log_only_for_who_opens_it() -> void:
+	var say := ChatChannel.ChannelE.SAY
+	assert_false(DirectChat.shows_line(say, DirectChat.FILTER_ALL, false), "the subtitles show it")
+	assert_true(DirectChat.shows_line(say, DirectChat.FILTER_ALL, true))
+	assert_true(DirectChat.shows_line(say, say, false), "the tab was picked for it")
+	assert_true(DirectChat.shows_line(ChatChannel.ChannelE.GENERAL, DirectChat.FILTER_ALL, false))

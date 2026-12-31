@@ -45,7 +45,7 @@ const NAV: Array = [
 ]
 
 ## The sections the PLUS app holds (plus_panel.gd): news about one of them lights the PLUS tab.
-const PLUS_APPS: PackedStringArray = ["reports", "diagnostics"]
+const PLUS_APPS: PackedStringArray = ["laws", "reports", "diagnostics"]
 ## A rail tab's width (px): the mock-up's fixed tiles, scaled to the tablet's 1920.
 const NAV_TAB_WIDTH: float = 156.0
 ## The rail's height (px).
@@ -323,6 +323,9 @@ func _build() -> void:
 	column.set_anchors_preset(Control.PRESET_FULL_RECT)
 	column.add_theme_constant_override("separation", 0)
 	root.add_child(column)
+
+	var call_bar := CallBar.new()
+	column.add_child(call_bar)
 
 	# Chrome: the open app's header and tabs, above the panels so they survive a form-only segment
 	# (which hands the whole content panel to the action column).

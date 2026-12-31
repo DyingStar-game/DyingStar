@@ -28,8 +28,8 @@ const DAYLIGHT_ALT_STEP_M := 2.0
 const DAYLIGHT_ELEV_STEP_DEG := 0.02
 ## Entries daylight_at keeps before starting over: a day's worth of star heights over a few villages.
 const DAYLIGHT_MEMO_MAX := 4096
-## The weather a planet has when none is set on it (weather_source): the same wind everywhere.
-const DEFAULT_WEATHER: WeatherSource = preload("res://scenes/planet/weather/uniform_weather.tres")
+## The weather a planet has when none is set on it (default_weather).
+const DEFAULT_WEATHER_PATH := "res://scenes/planet/weather/uniform_weather.tres"
 
 ## Configuration of this body (radius, elevation data, LOD, biomes, atmosphere…). Assigning another
 ## one in the editor rebuilds the planet.
@@ -80,7 +80,7 @@ const DEFAULT_WEATHER: WeatherSource = preload("res://scenes/planet/weather/unif
 @export var planet_id: String = ""
 
 ## Where this planet's weather comes from (WeatherSource): what weather_at and wind_world_at answer,
-## and so what the wind's dust follows. Empty = DEFAULT_WEATHER, the same wind everywhere.
+## and so what the wind's dust follows. Empty = default_weather(), the same wind everywhere.
 @export var weather_source: WeatherSource = null
 
 @export_group("Rotation")
@@ -180,6 +180,7 @@ var _gravity_area: Area3D
 
 ## daylight_at's memo: Vector2i(rounded altitude, rounded star height) -> daylight.
 var _daylight_memo: Dictionary = {}
+static var _default_weather: WeatherSource = null  # default_weather
 
 @onready var planet_terrain: PlanetTerrain = $PlanetTerrain if has_node("PlanetTerrain") else null
 
@@ -406,6 +407,19 @@ func orbit_offset_at(t: float) -> Vector3:
 	if _orbit == null and has_orbit():
 		_build_orbit()
 	return _orbit.position_at(t) if _orbit != null else orbital_position
+
+
+## How far (s) the local solar time at [param local_point] (this planet's frame) is ahead of a clock that counts the
+## planet's turns since the epoch, at time [param t]: added to [param t], it gives the hour of the sun there
+## (get_local_solar_time, which only a client can ask: the server turns nothing). It creeps by a day over a year, and falls
+## back by one then. 0 for a body that does not turn round a star. The NPC gateway counts the same (services/npc,
+## solar.rs, pinned by the same figures). Pure.
+func solar_shift_s(local_point: Vector3, t: float) -> float:
+	if rotation_period_hours <= 0.0 or not has_orbit() or get_parent() is Planet:
+		return 0.0
+	var to_star := Basis(Vector3.BACK, deg_to_rad(axial_tilt_deg)).inverse() * -orbit_offset_at(t)
+	var ahead := atan2(-local_point.z, local_point.x) - atan2(-to_star.z, to_star.x)
+	return fposmod(ahead / TAU + 0.5, 1.0) * rotation_period_hours * 3600.0
 
 
 ## The LOCAL position, under [param frame], of a point known in [param frame]'s PARENT frame — what a
@@ -849,9 +863,18 @@ func weather_at(world_pos: Vector3) -> Dictionary:
 	return sample
 
 
-## The weather source in use: the one set on this planet, or DEFAULT_WEATHER.
+## The weather source in use: the one set on this planet, or default_weather().
 func current_weather_source() -> WeatherSource:
-	return weather_source if weather_source != null else DEFAULT_WEATHER
+	return weather_source if weather_source != null else default_weather()
+
+
+## The weather a planet has when none is set on it: the same wind everywhere. Loaded when first asked for, NOT preloaded:
+## WeatherSource.sample takes a Planet, so a preload here closes a circle, and neither script compiles in a run that reads
+## the weather's before the planet's.
+static func default_weather() -> WeatherSource:
+	if _default_weather == null:
+		_default_weather = load(DEFAULT_WEATHER_PATH)
+	return _default_weather
 
 
 ## The wind at [param world_pos] as a world vector (m/s), along the ground: the source's east and north
@@ -859,7 +882,10 @@ func current_weather_source() -> WeatherSource:
 ## asking the source: the weather there is the ground's under it, and a first sample in a new place costs
 ## 10-350 ms (the relief, the walls and the devils around it) — asked every frame by each passenger's hair in the
 ## intro's shuttle, crossing a new place every frame at hundreds of km/s.
-func wind_world_at(world_pos: Vector3) -> Vector3:
+##
+## [param mean]: the regional wind 10 m over the ground, without the gusts and the height's part (WeatherLocal.apply): what
+## raises the sea, over hours.
+func wind_world_at(world_pos: Vector3, mean := false) -> Vector3:
 	var profile: AtmosphereProfile = planet_data.atmosphere_profile if planet_data != null else null
 	if profile != null and profile.atmosphere_top > 0.0 and elevation_of(world_pos) > profile.atmosphere_top:
 		return Vector3.ZERO
@@ -867,8 +893,12 @@ func wind_world_at(world_pos: Vector3) -> Vector3:
 	if sample.is_empty():
 		return Vector3.ZERO
 	var axes: Array = local_axes(local_dir_of(world_pos))
-	var local_wind: Vector3 = (axes[0] as Vector3) * float(sample.get("wind_east_m_s", 0.0)) \
-			+ (axes[1] as Vector3) * float(sample.get("wind_north_m_s", 0.0))
+	var east := float(sample.get("wind_east_m_s", 0.0))
+	var north := float(sample.get("wind_north_m_s", 0.0))
+	if mean:
+		east = float(sample.get("wind_mean_east_m_s", east))
+		north = float(sample.get("wind_mean_north_m_s", north))
+	var local_wind: Vector3 = (axes[0] as Vector3) * east + (axes[1] as Vector3) * north
 	return global_basis.orthonormalized() * local_wind
 
 

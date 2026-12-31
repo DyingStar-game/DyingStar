@@ -13,12 +13,13 @@ const NEAR_CHECK_S : float = 0.25
 ## The camera this near (m), a seated figure's hands are laid on its thighs, which the clips have them inside of (BodyHands).
 const LAP_NEAR_M : float = 5.0
 const SEATED_CLIPS : String = "Sitting"
-## The walk clip is tuned for 1 m/s (CharacterAnimator.WALK_REF_SPEED): feet do not slide at it.
+## How fast (m/s) a figure walks, and the walk made for that speed: its feet do not slide at it.
 const WALK_SPEED : float = 1.0
+const WALK_CLIP : StringName = &"ds_walk_100"
 
-## A clip of the humanoid library: Idle, Idle_Talking, Idle_FoldArms, Idle_TalkingPhone,
-## Idle_LookAround, Mining, GroundSit_Idle, Sitting_Idle, Dance, Celebration, Yes, Push…
-@export var clip : StringName = &"Idle"
+## A clip of the humanoid library: ds_idle, ds_idle_2 (a look aside), ds_idle_5 (folded arms), Idle_Talking,
+## Idle_TalkingPhone, Mining, GroundSit_Idle, Sitting_Idle, Dance, Celebration, Yes, Push…
+@export var clip : StringName = &"ds_idle"
 ## > 0: walks a circle of this radius around its own origin instead of playing `clip` on the spot.
 @export var walk_radius : float = 0.0
 ## Text the figure's random look is drawn from (CharacterAppearance.from_uuid): the same text, the same
@@ -50,7 +51,7 @@ func _ready() -> void:
 		if walk_radius <= 0.0 and String(clip).begins_with(SEATED_CLIPS):
 			looks.appearance_applied.connect(_measure_hands)
 		looks.set_appearance(appearance())
-	_playing = &"Walk" if walk_radius > 0.0 else clip
+	_playing = WALK_CLIP if walk_radius > 0.0 else clip
 	if not _anim.has_animation(_playing):
 		push_warning("Mannequin %s: no clip '%s'" % [name, _playing])
 		return

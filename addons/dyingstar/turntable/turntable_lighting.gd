@@ -212,7 +212,7 @@ func _light_game(environment: Environment) -> void:
 		"star_angular_diameter": _profile.star_angular_diameter,
 		# As AtmosphereRenderer pushes them in a clear sky (its exports' defaults; no dust over the disc).
 		"star_brightness": 1.0,
-		"star_limb_softness": 0.5,
+		# The star itself: the shader's defaults are Tarsis's star, without spots.
 		"star_disc_dust": 1.0,
 	}, true)
 	for key: String in values:

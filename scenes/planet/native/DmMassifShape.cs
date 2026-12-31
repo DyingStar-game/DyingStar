@@ -141,6 +141,7 @@ internal sealed partial class DmMassifShape
     {
         facet = 0.5;
         if (mask <= 0.0) return 0.0;
+        if (_earth) return EarthHeight(px, py, pz, spacing, mask, out facet);
         double rise = DmDet.Smooth(mask);
         double h = Base(px, py, pz, spacing, rise, out double u, out double v, out double w);
 

@@ -169,6 +169,7 @@ func test_the_relief_fades_out_on_a_frontier() -> void:
 	data.nova_relief = data.nova
 	data.nova = null
 	fades.append(PlanetChunk.relief_fades(data, [bd], dirs, res, pitch, nside, ipix))
+	assert_eq(PlanetChunk.relief_fades_at(data, dirs, res), fades[0], "the same read without a chunk, as the sea's depths are")
 	assert_eq(fades[1], fades[0], "the C# twin's")
 	assert_eq(fades[2], fades[0], "the server's")
 	var m_per_deg := RADIUS * PI / 180.0 * cos(deg_to_rad(ll.y))

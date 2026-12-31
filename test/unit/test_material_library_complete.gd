@@ -20,7 +20,8 @@ const ROOTS: PackedStringArray = ["res://assets", "res://scenes"]
 const OUTSIDE: PackedStringArray = ["res://assets/_universe/environment/terrain/", "res://scenes/planet/",
 		"res://assets/planets/tarsis_3/environment/rocks/", "res://assets/planets/tarsis_3/environment/sand_desert/",
 		"res://assets/planets/tarsis_3/environment/dusty_plain/", "res://assets/planets/tarsis_3/environment/raw_mountain/",
-		"res://assets/planets/tarsis_3/environment/crystal_field/"]
+		"res://assets/planets/tarsis_3/environment/crystal_field/", "res://assets/planets/tarsis_4/environment/karst/",
+		"res://assets/planets/tarsis_4/environment/kopjes/", "res://assets/planets/tarsis_4/environment/scree/"]
 ## Waiting for their author's source and licence (CC0 only): who to ask, then the material. Empty since 2026-12-04,
 ## when the last 25 moved in; a material that cannot come in yet is listed here by its author.
 const WAITING := {}

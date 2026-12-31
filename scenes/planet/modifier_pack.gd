@@ -190,6 +190,8 @@ const COVERAGE_FULL := 0
 const COVERAGE_PARTIAL := 1
 const COVERAGE_POINT := 2
 
+## The body's rivers (ICalmWater), that its dry plains give way to; null without any. Set before the first tile is read.
+var water: RefCounted = null
 var _path: String = ""
 var _level_count: int = 0
 var _flags: int = 0
@@ -606,6 +608,10 @@ func decode_tile(bytes: PackedByteArray, m_per_deg: float = 0.0,
 				var mz: Array = []
 				for z in _decode_populate(bytes, start, record_count):
 					mz.append(MountainRelief.prepare_zone(z, m_per_deg))
+					if water != null and mz[-1].native != null:
+						mz[-1].native.SetWater(water)
+					if water != null and mz[-1].dm != null:
+						mz[-1].dm.SetMarshes(water)
 				out["mountain_zones"] = mz
 			KIND_RIDGE:
 				var rl: Array = []

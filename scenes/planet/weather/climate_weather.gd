@@ -239,7 +239,7 @@ func _where_you_stand(regional: Dictionary, planet: Planet, local_dir: Vector3, 
 		return regional
 	var gust := WeatherLocal.gust_factor(profile.weather_seed, float(regional["lon_deg"]), float(regional["lat_deg"]), now())
 	return WeatherLocal.apply(regional, WeatherCanyon.at(planet.planet_data, local_dir, above_m), gust,
-			profile.wind_scale_max_ms, above_m)
+			float(regional.get("wind_most_m_s", profile.wind_scale_max_ms)), above_m)
 
 
 ## The service's weather at a place, with the relief's (WeatherRelief) on a planet that has one.
@@ -282,6 +282,17 @@ func _regional(planet: Planet, local_dir: Vector3) -> Dictionary:
 		_kept[key] = out
 	_mutex.unlock()
 	return out.duplicate()
+
+
+## Reads the relief [method sample] needs at a place before the main thread asks the weather there: the most of what a first answer costs.
+## [param wind] (m/s, east and north): about the wind there, for the ground upwind. A worker's. Thread-safe.
+func read_ahead(data: PlanetData, lon_deg: float, lat_deg: float, wind: Vector2) -> void:
+	if profile == null or data == null:
+		return
+	relief_at(data, lon_deg, lat_deg)
+	if wind.length() > 0.1:
+		var upwind := WeatherRelief.moved(Vector2(lon_deg, lat_deg), -wind.normalized() * LEE_REACH_M, profile.radius_m)
+		relief_at(data, upwind.x, upwind.y)
 
 
 ## The relief the local weather reads at a place of [param data]'s body (WeatherRelief's terrain: height_m,

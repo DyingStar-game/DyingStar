@@ -1,0 +1,14 @@
+{
+ "nom": "feuilles_1",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 3.45,
+ "rayon_h": 2.63,
+ "triangles": [
+  9892,
+  616,
+  144,
+  48
+ ],
+ "pres": true
+}

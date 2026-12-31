@@ -89,6 +89,8 @@ class Zone:
 	## A plain inside a Dying Mountain massif (record `relief` = RELIEF_DM_HOLE): the key of the massif it opens,
 	## "" for any other zone. Its envelope is taken out of the massif's mask; its terrain layer adds nothing.
 	var dm_hole_of := ""
+	## An Earth-like massif (record `dm_kind`): what its drawing needs (DM_EARTH.look), {} for any other zone.
+	var earth := {}
 class Ridge:
 	extends RefCounted
 	var centerline := PackedVector2Array()
@@ -153,6 +155,8 @@ static func prepare_zone(z: Dictionary, m_per_deg: float = 0.0) -> Zone:
 		var massif: RefCounted = _dm_massif_script.new()
 		massif.Configure(HEALPix.lonlat2vec(centre.x, centre.y), (m_per_deg * 180.0 / PI if m_per_deg > 0.0 else DM_RADIUS_DEFAULT_M), height,
 				maxf(out.prm.wavelength_m, 200.0), out.prm.seed)
+		if str(z.get("dm_kind", "")) != "" and DM_EARTH.shape(massif, str(z.dm_kind)):
+			out.earth = DM_EARTH.look(z)
 		out.dm = massif
 		out.dm_height_m = height
 		out.dm_key = "%s_%d_%.5f_%.5f" % [out.name, out.prm.seed, centre.x, centre.y]
@@ -173,6 +177,8 @@ static func prepare_zone(z: Dictionary, m_per_deg: float = 0.0) -> Zone:
 		nz.Configure(p.wavelength_m, p.octaves, p.persistence, p.ridge, p.exponent, p.warp,
 				p.seed, p.lift_m, p.amplitude_m, p.terrace_step_m, p.terrace_width, p.feather_m,
 				poly, out.impurity)
+		if str(z.get("relief", "")) == DM_EARTH.RELIEF_PLAIN:
+			DM_EARTH.plain(nz, z)
 		out.native = nz
 	return out
 
@@ -267,6 +273,8 @@ static var _dm_massif_script: Script = null
 const DM_MASK_NSIDE := 64
 ## Around a volcano a massif opens over this distance beyond the volcano's reach (m).
 const DM_VOLCANO_CLEAR_M := 2500.0
+## The Earth-like kinds of massif (Tarsis 4).
+const DM_EARTH := preload("res://scenes/planet/volcano/dm_earth.gd")
 
 
 ## Where a Dying Mountain massif stands at unit direction [param d] of [param data]'s planet: 0 off it, rising over its
@@ -275,6 +283,14 @@ const DM_VOLCANO_CLEAR_M := 2500.0
 ## collision and the scatter (NovaSites) read the same mask.
 static func dm_massif_mask(data: RefCounted, d: Vector3, key := "") -> float:
 	return float(dm_massif_at(data, d, key)[0])
+
+
+## How high (m) the rock of an Earth-like massif stands over the plain at unit direction [param d], 0 off them.
+static func earth_rock_over(data: RefCounted, d: Vector3) -> float:
+	var at := dm_massif_at(data, d)
+	var zone: Zone = at[1]
+	return maxf(float(zone.dm.HeightAt(d, data.radius, 8.0, float(at[0]))) - data.marsh_over_rock(d), 0.0) if zone != null \
+			and not zone.earth.is_empty() else 0.0
 
 
 ## [mask, Zone] of the Dying Mountain massif at unit direction [param d] (dm_massif_mask; the zone whose DmMassifNative
@@ -340,6 +356,13 @@ static func dm_massif_surface(data: RefCounted, d: Vector3) -> Vector4:
 	var hn := float(native.HeightAt((d + n * (STEP_M / radius)).normalized(), radius, 2.0, m))
 	var normal := (d - e * ((he - h) / STEP_M) - n * ((hn - h) / STEP_M)).normalized()
 	return Vector4(h, normal.x, normal.y, normal.z)
+
+
+## How far (m) the massif's rock stands over the ground at unit direction [param d], 0 where there is none: off every massif, and
+## where a marsh lies over it (PlanetData.marsh_over_rock).
+static func rock_over(data: RefCounted, d: Vector3) -> float:
+	var rock := dm_massif_surface(data, d).x
+	return maxf(rock - data.marsh_over_rock(d), 0.0) if rock > 0.0 else 0.0
 
 
 ## The massif's wall under a wide piece centred at unit [param d], reaching [param reach] (m) from its middle along the

@@ -128,6 +128,20 @@ func test_the_local_weather_is_laid_over_a_sample() -> void:
 	assert_eq(float(top.dust_tau), 0.0, "which stands clear of the haze")
 
 
+func test_the_wind_of_the_plain_leaves_the_devil_out() -> void:
+	var devil: Dictionary = WeatherRelief.devils_near(profile, Vector2(NOON_LON, 0.0), 20000.0, 1000.0, 0.0, NOON_LON, _air)[0]
+	var at := WeatherRelief.moved(Vector2(devil.lon, devil.lat), Vector2(float(devil.radius_m), 0.0), profile.radius_m)
+	var base := {"band": WeatherSampler.BAND_TRADES, "lon_deg": at.x, "lat_deg": at.y, "local_solar_hours": 12.0,
+		"wind_east_m_s": -3.0, "wind_north_m_s": 0.0, "dust_tau": 0.0, "declination_deg": 0.0}
+	var calm := WeatherRelief.apply(base, profile, {"height_m": 0.0}, [], [], Vector3.ZERO, 0.0)
+	assert_false(calm.has("devil_dust_tau"), "no devil: nothing said of one")
+	assert_eq(WeatherRelief.wind_without_devils(calm), float(calm.wind_speed_m_s))
+	var rim := WeatherRelief.apply(base, profile, {"height_m": 0.0}, [devil], [], Vector3.ZERO, 0.0)
+	assert_gt(float(rim.wind_speed_m_s), float(calm.wind_speed_m_s) + 1.0, "on its rim the devil's wind blows")
+	assert_gt(float(rim.devil_dust_tau), 0.0, "with its dust")
+	assert_almost_eq(WeatherRelief.wind_without_devils(rim), float(calm.wind_speed_m_s), 1e-3, "the plain's wind has not changed")
+
+
 func test_the_service_s_weather_decides_where_devils_stand() -> void:
 	var at := Vector2(0.0, 3.0)
 	var calm := WeatherRelief.devils_near(profile, at, 20000.0, 1000.0, 0.0, NOON_LON, _blowing(1.0, 0.0))

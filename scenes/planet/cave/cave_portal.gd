@@ -377,7 +377,7 @@ static func build_porch(data: PlanetData, placement: CavePlacement, opening: Dic
                 var outer_b := Vector3(sign_x * maxf(reach, absf(b.x) + 0.75), b.y - 0.15, b.z)
                 CaveGenerator._quad(floor, a, b, outer_b, outer_a, (a + b) * 0.5 + up * 2.0)
                 CaveGenerator._quad(wall, outer_a, outer_b, outer_b - up, outer_a - up, inside)
-    if hollow.is_empty():
+    if hollow.is_empty() and not (placement.profile.asset_library != null and placement.profile.asset_library.dressed_by_cliff):
         # A short buried apron under the sill AND its flared lower sides covers the displayed
         # terrain's interpolation error. Never project a horizontal collar around the whole cliff.
         var rim: PackedVector3Array = rings[0]

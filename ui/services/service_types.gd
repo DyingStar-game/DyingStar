@@ -195,6 +195,7 @@ const PERMISSION_KEYS: Dictionary = {
 	"manage_members": "%%SVC_ENUM_PERM_MANAGE_MEMBERS",
 	"invite": "%%SVC_ENUM_PERM_INVITE",
 	"recruit": "%%SVC_ENUM_PERM_RECRUIT",
+	"manage_radio": "%%SVC_ENUM_PERM_MANAGE_RADIO",
 }
 ## POI visibility (`inventory_PoiVisibility`): private to its owner and grantees, or readable by
 ## every player.
@@ -540,6 +541,67 @@ static func report_line(report: Dictionary) -> String:
 		report_reason_label(report.get("reason")), report_status_label(report.get("status"))]
 
 
+## One law of a place, as a player reads it: the power that wrote it (a village has the laws of its country too), its
+## title, what it costs the first time, the time left to put it right, and the authorisations that spare from it. The first
+## sanctions are said; a second offence may cost more.
+static func law_line(law: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	var steps: Array = law.get("steps", []) if law.get("steps") is Array else []
+	for sanction: Dictionary in (steps[0] if not steps.is_empty() else []):
+		match str(sanction.get("type", "")):
+			"fine":
+				if sanction.get("per") is Dictionary:
+					parts.append(text("%%SVC_FMT_LAW_FINE_FROM") % int(float(sanction.get("amount", 0))))
+				else:
+					parts.append(text("%%SVC_FMT_LAW_FINE") % int(float(sanction.get("amount", 0))))
+			"reward":
+				parts.append(text("%%SVC_FMT_LAW_REWARD_FROM" if sanction.get("per") is Dictionary else "%%SVC_FMT_LAW_REWARD")
+						% int(float(sanction.get("amount", 0))))
+			"standing":
+				parts.append(text("%%NOTIF_LAW_STANDING") % int(float(sanction.get("points", 0))))
+			"praise":
+				parts.append(text("%%NOTIF_LAW_PRAISE") % int(float(sanction.get("points", 0))))
+			"warning":
+				parts.append(text("%%SVC_LBL_LAW_WARNING"))
+	if steps.size() > 1 and str(law.get("act", "")) != "return":
+		parts.append(text("%%SVC_LBL_LAW_REPEAT"))
+	if int(float(law.get("graceMinutes", 0))) > 0:
+		parts.append(text("%%SVC_FMT_LAW_GRACE") % int(float(law.get("graceMinutes", 0))))
+	var allowed: Array = law.get("authorizations", []) if law.get("authorizations") is Array else []
+	if not allowed.is_empty():
+		parts.append(text("%%SVC_FMT_LAW_AUTHORIZATIONS") % ", ".join(PackedStringArray(allowed)))
+	var title := dash(law.get("title"))
+	if law.get("power") is Dictionary and str(law.power.get("name", "")) != "":
+		title = "[%s] %s" % [law.power.name, title]
+	return title if parts.is_empty() else "%s  ·  %s" % [title, " · ".join(parts)]
+
+
+## One offence of the player: when, where, which law, and what became of it.
+static func offence_line(offence: Dictionary) -> String:
+	var outcome := ""
+	match str(offence.get("status", "")):
+		"open":
+			outcome = text("%%SVC_FMT_OFFENCE_OPEN") % date_time_text(offence.get("dueAt"))
+		"dropped":
+			outcome = text("%%SVC_LBL_OFFENCE_DROPPED")
+		"pardoned":
+			outcome = text("%%SVC_LBL_OFFENCE_PARDONED")
+		_:
+			var paid := int(float(offence.get("fineDebited", 0)))
+			var unpaid := int(float(offence.get("fineDue", paid))) - paid
+			outcome = text("%%SVC_FMT_LAW_FINE") % (paid + maxi(unpaid, 0))
+			if unpaid > 0:
+				outcome += " · " + text("%%SVC_FMT_LAW_UNPAID") % unpaid
+			var lost: Dictionary = offence.get("standingLost") if offence.get("standingLost") is Dictionary else {}
+			var points := 0
+			for domain: String in lost:
+				points += absi(int(float(lost[domain])))
+			if points > 0:
+				outcome += " · " + text("%%NOTIF_LAW_STANDING") % points
+	return "%s  %s  %s  ·  %s" % [date_time_text(offence.get("occurredAt")), dash(offence.get("place")),
+			dash(offence.get("title")), outcome]
+
+
 static func sanction_line(sanction: Dictionary) -> String:
 	var expiry: String = dash(sanction.get("expiresAt"))
 	var until: String = "" if sanction.get("expiresAt") == null \
@@ -871,6 +933,17 @@ static func localised_name(item: Dictionary, locale: String) -> String:
 	if locale.begins_with("fr") and french != null and str(french) != "":
 		return str(french)
 	return str(item.get("name", ""))
+
+
+## A text written in several languages ([param texts]: {en, fr, …}) in [param locale], else in English, else in any. Pure.
+static func in_language(texts: Variant, locale: String) -> String:
+	if not texts is Dictionary or (texts as Dictionary).is_empty():
+		return ""
+	var by_language: Dictionary = texts
+	for language: String in [locale.get_slice("_", 0), "en"]:
+		if str(by_language.get(language, "")) != "":
+			return str(by_language[language])
+	return str(by_language.values()[0])
 
 
 ## An ISO date of the services ("2026-11-08T14:26:06.102Z", UTC) as a player reads it, in their own

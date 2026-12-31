@@ -48,3 +48,10 @@ func test_every_close_has_a_message() -> void:
 	for kind in ["timeout", "address", "tls", "refused", "protocol", "server", "connection_lost"]:
 		assert_ne(CLIENT.close_message_for(kind, 0, ""), "", kind)
 	assert_ne(CLIENT.close_message_for("server", CLIENT.CLOSE_SERVER_FULL, ""), "")
+
+
+func test_a_barred_player_reads_why_and_until_when() -> void:
+	var text: String = CLIENT.error_message_for({"code": 1342, "message": "horizon", "reason": "insults", "until": ""})
+	assert_string_contains(text, "insults")
+	text = CLIENT.error_message_for({"code": 1342, "reason": "insults", "until": "2027-01-02T10:30:00.000Z"})
+	assert_string_contains(text, "2027-01-02 10:30 UTC")

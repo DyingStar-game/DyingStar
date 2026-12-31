@@ -1,0 +1,59 @@
+// The planet's air for the clouds' passes: the same single scattering and the same table as atmosphere_common.gdshaderinc (what
+// the sky is drawn with), so a far cloud fades into the very sky behind it.
+layout(set = 0, binding = 3) uniform sampler2D air_table;  // what is left of the starlight, by height and angle (cloud_table.glsl)
+
+const vec2 AIR_TABLE = vec2(256.0, 64.0);
+
+vec3 air_thick(float h) {
+	return f.rayleigh.rgb * exp(-h / f.planet.z) + f.mie.rgb * exp(-h / f.planet.w);
+}
+
+vec2 air_table_uv(float r, float mu) {
+	float top = f.planet.x + f.planet.y;
+	float h = sqrt(max(top * top - f.planet.x * f.planet.x, 0.0));
+	float rho = sqrt(max(r * r - f.planet.x * f.planet.x, 0.0));
+	float d = max(-r * mu + sqrt(max(r * r * (mu * mu - 1.0) + top * top, 0.0)), 0.0);
+	float x_mu = (d - (top - r)) / max(rho + h - (top - r), 1e-3);
+	return vec2(0.5 / AIR_TABLE.x + x_mu * (1.0 - 1.0 / AIR_TABLE.x), 0.5 / AIR_TABLE.y + rho / max(h, 1e-3) * (1.0 - 1.0 / AIR_TABLE.y));
+}
+
+// What reaches a point h metres up of a light seen there at an angle of cosine mu to the vertical (0 behind the planet).
+vec3 air_light(float h, float mu) {
+	float r = f.planet.x + clamp(h, 0.0, f.planet.y);
+	float horizon = -sqrt(max(1.0 - (f.planet.x / r) * (f.planet.x / r), 0.0));
+	float seen = smoothstep(horizon - 0.006, horizon + 0.006, mu);
+	return seen > 0.0 ? textureLod(air_table, air_table_uv(r, max(mu, horizon)), 0.0).rgb * seen : vec3(0.0);
+}
+
+float phase_haze(float c, float g) {
+	float d = 1.0 + g * g - 2.0 * g * c;
+	return 0.0795775 * (1.0 - g * g) / (d * sqrt(d) * (2.0 + g * g));
+}
+
+// The air between two distances of a ray: what it sends to the eye, what it lets through. [shade] is how much of the star the
+// clouds leave it.
+vec3 air_between(vec3 dir, float mu, float t0, float t1, int steps, float shade, out vec3 through) {
+	vec3 depth = vec3(0.0);
+	vec3 sum_r = vec3(0.0);
+	vec3 sum_m = vec3(0.0);
+	float c = dot(dir, f.star.xyz);
+	float a = t0;
+	for (int i = 0; i < steps; i++) {
+		float k = float(i + 1) / float(steps);
+		float b = mix(t0, t1, k * k);
+		float t = 0.5 * (a + b);
+		float dt = b - a;
+		a = b;
+		float h = max(height_along(t, mu), 0.0);
+		float dr = exp(-h / f.planet.z);
+		float dm = exp(-h / f.planet.w);
+		depth += (f.rayleigh.rgb * dr + f.mie.rgb * dm) * dt;
+		vec3 n = normalize(f.cam.xyz + dir * t);
+		vec3 l = exp(-depth) * air_light(h, dot(n, f.star.xyz)) * dt;
+		sum_r += l * dr;
+		sum_m += l * dm;
+	}
+	through = exp(-depth);
+	return f.star_light.rgb * shade * (f.rayleigh.rgb * 0.0596831 * (1.0 + c * c) * sum_r
+			+ f.mie.rgb * f.mie.w * phase_haze(c, f.rayleigh.w) * sum_m);
+}

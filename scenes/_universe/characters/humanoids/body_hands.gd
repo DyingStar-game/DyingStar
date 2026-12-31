@@ -12,6 +12,10 @@ extends SkeletonModifier3D
 ## and the hand's turn about the forearm (palm up, palm down) is shared between the forearm and the wrist. Turned the short
 ## way from the clip's arm, an elbow bent sideways, and one joint alone took all of that turn: the skin was wrung like a cloth.
 
+## How a hand closes on what it holds: its fingers by the curl it is told; the index straight, its tip there instead of the palm; or
+## the palm against the side of a crate and the fingers round its bottom edge.
+enum Grip { ROUND, POINTS, EDGE }
+
 ## Seconds a hand takes to reach what it holds, and to let go of it.
 const TAKE_S: float = 0.28
 const LEAVE_S: float = 0.35
@@ -45,7 +49,32 @@ const PALM_AT: float = 0.72
 const LAST_PHALANX: float = 0.85
 ## How far (degrees) each joint of a finger closes round what it holds, knuckle out, at a full curl.
 const CURL_DEG: Array[float] = [62.0, 78.0, 45.0]
-## A crate's sides are held this share of its half height under its middle, the fingers pointing this much down.
+## A crate is held as people hold a box (measured on one filmed, December 2026): the palms against its sides, their centre this far
+## (m) over its bottom edges, the hands pointing down and a little ahead, the fingers bent to lie under it (under_an_edge). A hand
+## stays as it is on it while its wrist bends no further than the first (radians); it turns as much as that takes, up to the second.
+## They are at its middle, but no further ahead of the body's axis than this (m), for the elbows to stay bent, nor nearer than that to
+## its near side.
+const EDGE_AHEAD_M: float = 0.23
+const EDGE_WITHIN_M: float = 0.07
+const EDGE_PALM_M: float = 0.02
+const EDGE_FINGERS := Vector3(0.0, -0.866, -0.5)
+const EDGE_WRIST: float = deg_to_rad(33.0)
+const EDGE_PLAY: float = deg_to_rad(30.0)
+## The bones of a finger are this far (m) from what it touches; each of its joints straightens this much from how it rests, and bends
+## no further than that, knuckle out (radians). One that would reach, straight, no further than the first of these under the edge (m)
+## lies on the side of the crate; past the second it goes round the edge. A hand turned by more than the last (radians) has its
+## fingers bent anew.
+const FINGER_M: float = 0.009
+const STRAIGHTENS: float = 0.25
+const BENDS_MOST: Array[float] = [1.57, 1.75, 1.05]
+const ROUND_IT_M := Vector2(0.018, 0.036)
+const EDGE_ANEW: float = deg_to_rad(0.15)
+## The half widths and the half heights (m, least and most) of what is held so: a narrower crate has no room for eight fingers under
+## it, a wider or a taller one has its bottom edges out of the arms' reach, and the ones of a lower crate are too high for hands that
+## point down. Those are held by the sides alone, as what has no edges (a rock): this share of the half height under the middle, the
+## fingers pointing this much down.
+const EDGE_WIDTHS_M := Vector2(0.08, 0.23)
+const EDGE_HEIGHTS_M := Vector2(0.17, 0.225)
 const UNDER_MIDDLE: float = 0.3
 const FINGERS_DOWN: float = 0.3
 ## Past this half width (m) no arm goes round a crate: it is held from under its near edge, the hands this far apart (m).
@@ -124,7 +153,7 @@ class Hold:
 	var palm: Vector3 = Vector3.LEFT  # where the palm faces
 	var fingers: Vector3 = Vector3.BACK  # where the fingers point
 	var curl: float = 0.0  # 0 flat .. 1 closed
-	var points: bool = false  # the index straight, its tip there instead of the palm
+	var grip: Grip = Grip.ROUND
 	var wrist: Vector3 = Vector3.ZERO  # where that has the wrist, this frame, and how the hand is turned (_aim)
 	var hand: Basis = Basis.IDENTITY
 	var passing: float = 0.0  # 1 .. 0 on its way from what it held before: the wrist, the hand and the fingers' joints there
@@ -137,9 +166,10 @@ class Hold:
 	var anew: bool = true  # ... all round the arm: the hand sets out, or goes to something else
 	var play: float = 0.0  # how far the hand is turned on what it holds (radians, HAND_PLAY), and where that goes
 	var play_to: float = 0.0
-	var closed: Array[Quaternion] = []  # the fingers' joints (Rest.joints), closed by closed_by, the index's too unless pointed
+	var closed: Array[Quaternion] = []  # the fingers' joints (Rest.joints), closed by closed_by in the way of closed_as
 	var closed_by: float = -1.0
-	var pointed: bool = false
+	var closed_as: Grip = Grip.ROUND
+	var closed_at: float = 0.0  # ... under an edge, the hand turned by this much (play)
 	var draped: bool = false  # ... or each as on a thigh (LAP_CURLS)
 
 
@@ -264,18 +294,28 @@ func holds(side: int) -> bool:
 
 
 ## Hand [param side] (0 left, 1 right) goes to [param at], its palm facing [param palm], its fingers pointing
-## [param fingers] and closed by [param curl] (0..1), all in the skeleton's space; when it [param points], the index is straight
-## and its tip is what goes there. Said again every frame it holds.
-func hold(side: int, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, points: bool = false) -> void:
-	_holds[side].on = true
-	_holds[side].on_thigh = false
-	_go_to(_holds[side], at, palm, fingers, curl, points)
+## [param fingers] and closed by [param curl] (0..1), in the way of [param grip] (its index's tip goes there when it points), all
+## in the skeleton's space. Said again every frame it holds; [param went]: how far what it holds has gone since, the hand with it.
+func hold(side: int, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, grip: Grip = Grip.ROUND, went := Vector3.ZERO) -> void:
+	var h: Hold = _holds[side]
+	h.on = true
+	h.on_thigh = false
+	h.at += went
+	h.wrist += went
+	h.from_wrist += went
+	_go_to(h, at, palm, fingers, curl, grip)
 
 
-static func _go_to(h: Hold, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, points: bool) -> void:
-	if h.weight > 0.0 and (h.points != points or h.at.distance_squared_to(at) > ELSEWHERE_M * ELSEWHERE_M):
+## The Grip of a hold said as an array ([at, palm, fingers, curl], and its grip when it is not ROUND). Pure.
+static func grip_of(held: Array) -> Grip:
+	return held[4] if held.size() > 4 else Grip.ROUND
+
+
+static func _go_to(h: Hold, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, grip: Grip) -> void:
+	if h.weight > 0.0 and (h.grip != grip or h.at.distance_squared_to(at) > ELSEWHERE_M * ELSEWHERE_M):
 		h.passing = 1.0
 		h.anew = true
+		h.play_to = 0.0
 		h.from_wrist = h.wrist
 		h.from_hand = h.hand.get_rotation_quaternion()
 		h.from_closed = h.closed.duplicate()
@@ -283,7 +323,7 @@ static func _go_to(h: Hold, at: Vector3, palm: Vector3, fingers: Vector3, curl: 
 	h.palm = palm
 	h.fingers = fingers
 	h.curl = curl
-	h.points = points
+	h.grip = grip
 
 
 ## Hand [param side] goes back to the clip, or to its thigh (on_lap).
@@ -306,7 +346,8 @@ func drive(delta: float) -> void:
 		var there: bool = h.on or h.laid
 		h.weight = move_toward(h.weight, 1.0 if there else 0.0, delta / (TAKE_S if there else LEAVE_S))
 		if there:
-			h.thumb = move_toward(h.thumb, 1.0 if h.curl < FLAT_CURL and not h.points else 0.0, delta / TAKE_S)
+			var beside: bool = h.grip == Grip.EDGE or (h.curl < FLAT_CURL and h.grip == Grip.ROUND)
+			h.thumb = move_toward(h.thumb, 1.0 if beside else 0.0, delta / TAKE_S)
 		elif h.weight <= 0.0:
 			h.thumb = 0.0
 			h.anew = true
@@ -337,13 +378,19 @@ func pause() -> void:
 
 
 ## Where the two hands hold a crate whose box, once turned, reaches [param half] (m) each way from its middle [param middle]
-## (the body's frame: +X right, -Z ahead): [left, right], each [at, palm, fingers, curl]. By its sides when an arm goes
-## round it, else from under its near edge. Pure.
-static func on_a_crate(middle: Vector3, half: Vector3) -> Array:
+## (the body's frame: +X right, -Z ahead): [left, right], each [at, palm, fingers, curl], and their Grip. By its sides when an arm
+## goes round it, the fingers under its bottom edges if it has [param edges] within reach; else from under its near edge. Pure.
+static func on_a_crate(middle: Vector3, half: Vector3, edges: bool = true) -> Array:
+	var under: bool = edges and half.x > EDGE_WIDTHS_M.x and half.x < EDGE_WIDTHS_M.y \
+			and half.y > EDGE_HEIGHTS_M.x and half.y < EDGE_HEIGHTS_M.y
 	var out: Array = []
 	for side in 2:
 		var right: float = 1.0 if side == 1 else -1.0
-		if half.x <= WIDEST_HALF_M:
+		if under:
+			var ahead: float = minf(maxf(middle.z, -EDGE_AHEAD_M), minf(middle.z + half.z - EDGE_WITHIN_M, -NEAREST_M))
+			out.append([Vector3(middle.x + right * half.x, middle.y - half.y + EDGE_PALM_M, ahead),
+					Vector3(-right, 0.0, 0.0), EDGE_FINGERS.normalized(), 1.0, Grip.EDGE])
+		elif half.x <= WIDEST_HALF_M:
 			out.append([Vector3(middle.x + right * half.x, middle.y - half.y * UNDER_MIDDLE, minf(middle.z, -NEAREST_M)),
 					Vector3(-right, 0.0, 0.0), Vector3(0.0, -FINGERS_DOWN, -1.0).normalized(), 0.12])
 		else:
@@ -405,7 +452,7 @@ func _lay(skeleton: Skeleton3D, side: int) -> void:
 	h.laid = place[3] < (LAP_TAKES_M.y if h.laid else LAP_TAKES_M.x)
 	if h.laid:
 		h.on_thigh = true
-		_go_to(h, place[0], place[1], place[2], 0.0, false)
+		_go_to(h, place[0], place[1], place[2], 0.0, Grip.ROUND)
 
 
 ## Where a hand lies on a thigh that runs from [param hip] to [param knee], as thick as [param lap] says
@@ -453,7 +500,7 @@ static func _aim(rest: Rest, h: Hold, delta: float) -> void:
 ## Where the wrist of an arm resting as [param rest] goes for its palm, or its index, to touch what [param h] says, its hand as
 ## [param on_it] (_hand_of).
 static func _wrist(rest: Rest, h: Hold, on_it: Basis) -> Vector3:
-	return h.at - on_it * (rest.tip if h.points else rest.palm)
+	return h.at - on_it * (rest.tip if h.grip == Grip.POINTS else rest.palm)
 
 
 ## The hand of [param h] as it is on what it holds: X where the fingers point, Y where the palm faces.
@@ -512,7 +559,8 @@ func _bend_back(skeleton: Skeleton3D) -> void:
 
 ## How much (0..1) of its lean about [param across] (zero: none) and of its [param turn] (radians, about the up) the back takes
 ## from [param pivot] for every one of [param shoulders] to come within its [param reaches] (m) of its [param wrists]: the
-## least that does, to half a millimetre, 1 when none does. Pure.
+## least that does, to half a millimetre; when none does (what brings one nearer takes the other away), what leaves them the least
+## short. Pure.
 static func back_needed(pivot: Vector3, across: Vector3, turn: float, shoulders: Array[Vector3], wrists: Array[Vector3],
 		reaches: Array[float]) -> float:
 	var less: float = 0.0
@@ -522,7 +570,18 @@ static func back_needed(pivot: Vector3, across: Vector3, turn: float, shoulders:
 		return 0.0
 	var spare: float = -_short_by(enough, pivot, across, turn, shoulders, wrists, reaches)
 	if spare <= 0.0:
-		return 1.0
+		var from: float = 0.0
+		for _k in 9:  # closing in on where they are the least short
+			var third: float = (enough - from) / 3.0
+			if _short_by(from + third, pivot, across, turn, shoulders, wrists, reaches) \
+					< _short_by(enough - third, pivot, across, turn, shoulders, wrists, reaches):
+				enough -= third
+			else:
+				from += third
+		enough = 1.0 if enough == 1.0 else (from + enough) * 0.5
+		spare = -_short_by(enough, pivot, across, turn, shoulders, wrists, reaches)
+		if spare <= 0.0:
+			return enough
 	for _k in 5:
 		var bend: float = less + (enough - less) * short / (short + spare)
 		var left: float = _short_by(bend, pivot, across, turn, shoulders, wrists, reaches)
@@ -563,6 +622,7 @@ func _place(skeleton: Skeleton3D, side: int, delta: float) -> void:
 		h.elbow_in = LAP_ELBOW_EVERY_S if h.laid else ELBOW_EVERY_S
 		if h.anew and h.passing <= 0.0:  # setting out: found at once, not followed
 			h.play = 0.0
+			h.play_to = 0.0
 			_settle(h, arm, rest, from, out, NAN)
 			h.play = h.play_to
 			_settle(h, arm, rest, from, out, h.elbow_to)
@@ -579,9 +639,11 @@ func _place(skeleton: Skeleton3D, side: int, delta: float) -> void:
 	_blend(skeleton, arm.upper, (above.inverse() * posed[0]).get_rotation_quaternion(), share)
 	_blend(skeleton, arm.lower, (posed[0].inverse() * posed[1]).get_rotation_quaternion(), share)
 	_blend(skeleton, arm.hand, (posed[1].inverse() * h.hand).get_rotation_quaternion(), share)
-	if h.closed_by != h.curl or h.pointed != h.points or h.draped != h.on_thigh:
+	if h.closed_by != h.curl or h.closed_as != h.grip or h.draped != h.on_thigh \
+			or (h.grip == Grip.EDGE and absf(h.play - h.closed_at) > EDGE_ANEW):
 		h.closed_by = h.curl
-		h.pointed = h.points
+		h.closed_as = h.grip
+		h.closed_at = h.play
 		h.draped = h.on_thigh
 		_close(skeleton, arm, rest, h)
 	_close_fingers(skeleton, rest.joints, h, share)
@@ -610,9 +672,14 @@ static func _settle(h: Hold, arm: HandsOnWheel.Arm, rest: Rest, shoulder: Vector
 	h.elbow_to = easiest_elbow(arm, rest, shoulder, wrist, held, out, now)
 	var forearm: Vector3 = _bent(arm, rest, shoulder, wrist, _pole(wrist - shoulder, out, h.elbow_to))[1] * rest.along
 	var flat: Vector3 = forearm - on_it.y * forearm.dot(on_it.y)
+	var was: float = h.play_to
 	h.play_to = 0.0
 	if flat.length() > 0.3:  # the forearm comes square onto the palm (a hand leaned on): no way to turn
-		h.play_to = clampf(h.play + on_it.x.signed_angle_to(flat, on_it.y), -HAND_PLAY, HAND_PLAY)
+		var along: float = h.play + on_it.x.signed_angle_to(flat, on_it.y)
+		if h.grip == Grip.EDGE:
+			h.play_to = clampf(clampf(was, along - EDGE_WRIST, along + EDGE_WRIST), -EDGE_PLAY, EDGE_PLAY)
+		else:
+			h.play_to = clampf(along, -HAND_PLAY, HAND_PLAY)
 
 
 ## The upper arm and the forearm (skeleton's space) of [param arm], resting as [param rest], that carry a hand turned as
@@ -683,14 +750,19 @@ static func _turn_of(lower: Basis, held: Basis, rest: Rest) -> float:
 	return wrapf(2.0 * atan2(Vector3(turned.x, turned.y, turned.z).dot(rest.along), turned.w), -PI, PI)
 
 
-## How the fingers' joints are turned once closed by the curl of [param h]: the same wherever the hand is.
+## How the fingers' joints are turned once closed by the curl of [param h]: the same wherever the hand is, but under an edge.
 static func _close(skeleton: Skeleton3D, arm: HandsOnWheel.Arm, rest: Rest, h: Hold) -> void:
 	var axis: Vector3 = arm.reach.cross(arm.palm).normalized()
+	var down: Vector3 = (_hand_of(h) * rest.to_bone).inverse() * Vector3.DOWN
+	var edge: Vector3 = arm.reach * rest.palm.x + arm.palm * rest.palm.y + down * EDGE_PALM_M
 	rest.joints.clear()
 	h.closed.clear()
 	for f in arm.fingers.size():
 		var chain: Array = arm.fingers[f]
-		var curl: float = LAP_CURLS[f] if h.on_thigh else (0.0 if h.points and f == 0 else h.curl)
+		var curl: float = LAP_CURLS[f] if h.on_thigh else (0.0 if h.grip == Grip.POINTS and f == 0 else h.curl)
+		var under: Array[float] = []
+		if h.grip == Grip.EDGE and not chain.has(-1):
+			under = under_an_edge(_bones_of(skeleton, chain), axis, edge, arm.palm, down)
 		var parent := Basis.IDENTITY
 		for j in chain.size():
 			var bone: int = chain[j]
@@ -700,10 +772,68 @@ static func _close(skeleton: Skeleton3D, arm: HandsOnWheel.Arm, rest: Rest, h: H
 			if h.on_thigh and j == 0 and chain[1] != -1:
 				var along: Vector3 = (from * skeleton.get_bone_rest(chain[1]).origin).slide(arm.palm)
 				from = Basis(arm.palm, along.signed_angle_to(arm.reach, arm.palm) * LAP_GATHER) * from
-			var joint: Basis = Basis(axis, deg_to_rad(CURL_DEG[j] * curl)) * from
+			var joint: Basis = Basis(axis, deg_to_rad(CURL_DEG[j] * curl) if under.is_empty() else under[j]) * from
 			rest.joints.append(bone)
 			h.closed.append((parent.inverse() * joint).get_rotation_quaternion())
 			parent = joint
+
+
+## A finger at rest, in the space of its hand's bone: its knuckle, then each of its three bones from one end to the other.
+static func _bones_of(skeleton: Skeleton3D, chain: Array) -> PackedVector3Array:
+	var first: Transform3D = skeleton.get_bone_rest(chain[0])
+	var second: Transform3D = skeleton.get_bone_rest(chain[1])
+	var out: PackedVector3Array = [first.origin, first.basis * second.origin,
+			first.basis * second.basis * skeleton.get_bone_rest(chain[2]).origin]
+	out.append(out[2] * LAST_PHALANX)
+	return out
+
+
+## How far (radians) each joint of the finger [param bones] (_bones_of) bends about [param axis] for it to go round the bottom
+## [param edge] of a crate, a point of it, and lie flat under it, or to lie on its side when it is too high for that. [param inward]:
+## which way the crate is from its side, where the palm is; [param down]: down. All in the space of the hand's bone. A hand that turns
+## has its fingers bent little by little: none of them jumps. Pure.
+static func under_an_edge(bones: PackedVector3Array, axis: Vector3, edge: Vector3, inward: Vector3, down: Vector3) -> Array[float]:
+	var straight: Vector3 = bones[0] + bones[1] + bones[2] + bones[3]
+	var under: float = smoothstep(ROUND_IT_M.x, ROUND_IT_M.y, (straight - edge).dot(down))
+	if under <= 0.0 or under >= 1.0:
+		return _bends_on(bones, axis, edge, inward, down, under > 0.0)
+	var round_it: Array[float] = _bends_on(bones, axis, edge, inward, down, true)
+	var beside: Array[float] = _bends_on(bones, axis, edge, inward, down, false)
+	var out: Array[float] = []
+	for k in 3:
+		out.append(lerpf(beside[k], round_it[k], under))
+	return out
+
+
+## Those bends for a finger that goes [param under] the crate, whatever its height, or stays on its side.
+static func _bends_on(bones: PackedVector3Array, axis: Vector3, edge: Vector3, inward: Vector3, down: Vector3, under: bool) -> Array[float]:
+	var out: Array[float] = []
+	var at: Vector3 = bones[0]
+	var bent: float = 0.0
+	for k in range(1, 4):
+		var there := Vector2((edge - at).dot(down), (edge - at).dot(inward))
+		var least: float = bent - STRAIGHTENS
+		var turn: float = 0.0
+		if not under:
+			turn = _bend_to(bones[k], axis, -inward, FINGER_M - there.y, least)
+		else:  # its end a finger's thickness under the crate, or as low as it gets
+			turn = _bend_to(bones[k], axis, down, there.x + FINGER_M, least)
+			if there.y > 0.0:  # ... and none of it nearer than that to the edge
+				var past: float = there.angle() - asin(minf(1.0, FINGER_M / there.length()))
+				turn = minf(turn, _bend_to(bones[k], axis, down * sin(past) - inward * cos(past), 0.0, least))
+		turn = minf(turn, bent + BENDS_MOST[k - 1])
+		at += bones[k].rotated(axis, turn)
+		out.append(turn - bent)
+		bent = turn
+	return out
+
+
+## How far (radians) [param bone] turns about [param axis], past where it goes furthest along [param way], for it to go no further
+## than [param level] (m) that way; [param least] or more. Pure.
+static func _bend_to(bone: Vector3, axis: Vector3, way: Vector3, level: float, least: float) -> float:
+	var still: float = axis.dot(bone) * axis.dot(way)
+	var turning := Vector2(way.dot(bone) - still, way.dot(axis.cross(bone)))
+	return maxf(least, turning.angle() + acos(clampf((level - still) / maxf(turning.length(), 1e-4), -1.0, 1.0)))
 
 
 ## Turn [param bone] [param share] (0..1) of the way from where it is to [param to] (its local rotation).

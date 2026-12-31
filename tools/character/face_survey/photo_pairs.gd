@@ -500,8 +500,7 @@ func _game_day(env: Environment, sun: DirectionalLight3D) -> void:
 		"use_transmittance_lut": false,
 		"sky_bounce": Vector3.ZERO,
 		"star_angular_diameter": profile.star_angular_diameter,
-		"star_brightness": 1.0,
-		"star_limb_softness": 0.5,
+		"star_brightness": 1.0,  # the star's surface: the shader's defaults
 		"star_disc_dust": 1.0,
 	}, true)
 	for key: String in values:

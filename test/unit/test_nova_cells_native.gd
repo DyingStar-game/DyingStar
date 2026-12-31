@@ -50,6 +50,11 @@ func test_the_cells_are_the_gdscript_ones_bit_for_bit() -> void:
 				blocks, mask)
 		assert_eq(cs.size(), gd.size(), "layer %d: as many cells" % k)
 		assert_true(cs == gd, "layer %d: the same numbers, bit for bit" % k)
+		# In the clumps of another layer (a forest's storeys, "clump_of").
+		var clumps := rng.randi()
+		assert_true(native.CellsInClumps(layer_seed, clumps, density, face, x0, y0, r, clump_cells, share, blocks, mask)
+				== NovaScatter.cell_survivors(layer_seed, density, face, x0, y0, r, clump_cells, share, blocks, mask, clumps),
+				"layer %d: the same in another's clumps" % k)
 
 
 func test_the_cells_match_cell_object_and_clump_weight() -> void:

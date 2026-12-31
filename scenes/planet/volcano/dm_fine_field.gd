@@ -21,6 +21,12 @@ const MASSIF_SPLIT := 1.2
 ## A shore cliff's wall, drawn by its own mesh.
 const SHORE_WALL := preload("res://scenes/planet/volcano/shore_wall_field.gd")
 const CRYSTALS := preload("res://scenes/planet/volcano/massif_crystals.gd")
+## The Earth-like kinds of massif (Tarsis 4).
+const DM_EARTH := preload("res://scenes/planet/volcano/dm_earth.gd")
+## The grass of the country around, on an Earth-like massif's lower slopes.
+const GRASS := preload("res://scenes/planet/nova/grass/grass_massif.gd")
+## An Earth-like massif's tiles take one another's place without a jump.
+const SWAP := preload("res://scenes/planet/volcano/dm_fine_swap.gd")
 ## Tiles are drawn up to this distance (m).
 const FAR_M := 96000.0
 ## Side of a collision tile (m) and its level: the finest.
@@ -77,6 +83,8 @@ class Relief:
 	var extent_m := INF
 	## Massif: what its rock is drawn from (DmFineMeshNode.massif_material): its own palette and patches.
 	var look_seed := 0
+	## An Earth-like massif (MountainRelief.Zone.earth): its own drawing (DM_EARTH.material), {} for any other relief.
+	var earth := {}
 	## A shore cliff (ShoreCliffFineNative, Dying Cliffs): drawn with a massif's rock, its ground read without the
 	## cracks (the terrain layer's plateau under its slabs).
 	var shore := false
@@ -166,10 +174,9 @@ class Relief:
 	## (ground_frame): what is read once for several points.
 	func ground(x: float, y: float, frame: PlanetData.TileFrame = null) -> float:
 		var d := dir_at(x, y)
-		var h := data.sample_height_for_direction(d, -1, -1, Vector2i(-1, -1), null, -1, frame, 0.0,
-				CrackCarve.NONE if shore else CrackCarve.AUTO)
 		if shore:
-			return h
+			return data.sample_height_for_direction(d, -1, -1, Vector2i(-1, -1), null, -1, frame, 0.0, CrackCarve.NONE)
+		var h := data.ground_under_massif(d, frame)
 		if volcano != null:
 			h -= VolcanoRelief.offset(d, data.radius, volcano, data._mtn_finest_spacing)
 		return h
@@ -229,7 +236,13 @@ static func relief_of_massif(data: PlanetData, zone: MountainRelief.Zone) -> Rel
 	r.zone_key = zone.dm_key
 	r.look_seed = zone.prm.seed
 	r.crystals = CRYSTALS.of(data, zone)
+	r.earth = zone.earth
 	return r
+
+
+## The key of shore line [param index]'s relief (Relief.key), without making the relief.
+static func shore_key(data: PlanetData, index: int) -> String:
+	return "s_%d" % int(data._shore_native.LineId(index))
 
 
 ## The fine relief of shore line [param index] of the body (PlanetData.shores_near), null without the C# half.
@@ -241,13 +254,14 @@ static func relief_of_shore(data: PlanetData, index: int) -> Relief:
 	if fine == null:
 		return null
 	var r := Relief.new()
-	r.key = "s_%d" % int(data._shore_native.LineId(index))
+	r.key = shore_key(data, index)
 	r.data = data
 	r.c = fine.Centre()
 	r.east = fine.East()
 	r.north = fine.North()
 	r.native = fine
 	r.shore = true
+	r.extent_m = fine.Reach()  # out of reach it rests: a coast has hundreds of lines, most of them beyond the horizon
 	r.look_seed = int(data._shore_native.LineSeed(index))
 	return r
 
@@ -359,8 +373,13 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 			if rel.crystals != null and rel.crystals.any_in(x0, y0, x0 + size, y0 + size):
 				return rel.crystals.native.BuildDrawnTile(rel.native, x0, y0, cells, pitch, ground, gn, x0 - gp, y0 - gp, gp, mask,
 						tint, rel.origin_of(x0, y0), sink, SKIRT_M)
-			return rel.native.BuildDrawnTile(rel.data.radius, x0, y0, cells, pitch, ground, gn, x0 - gp,
+			var drawn: Array = rel.native.BuildDrawnTile(rel.data.radius, x0, y0, cells, pitch, ground, gn, x0 - gp,
 					y0 - gp, gp, mask, tint, rel.origin_of(x0, y0), sink, SKIRT_M)
+			if not rel.earth.is_empty():
+				# And the shape it has in the coarser tile, for dm_fine_swap.gd.
+				drawn.append_array(rel.native.Coarser(rel.data.radius, x0, y0, cells, pitch, ground, gn, gp, mask, drawn[0],
+						rel.origin_of(x0, y0), RIM_SINK_M + MASSIF_SINK_PER_PITCH * 2.0 * pitch))
+			return drawn
 		return rel.native.BuildTile(rel.data.radius, x0, y0, cells, pitch, ground, gn, x0 - gp,
 				y0 - gp, gp, mask, tint, rel.origin_of(x0, y0), sink, SKIRT_M)
 	return rel.native.BuildTile(rel.data.radius, x0, y0, int(round(size / pitch)), pitch, ground, gn, x0 - gp, y0 - gp, gp,
@@ -413,6 +432,10 @@ static func tiles_near(rel: Relief, dir: Vector3, radius_m: float) -> Array[Vect
 
 var _rel: Relief
 var _mat: Material
+## An Earth-like massif's images while they are read (DM_EARTH.warm).
+var _earth_files := {}
+## An Earth-like massif: who takes whose place among its tiles (SWAP), null for any other relief.
+var _swap: RefCounted = null
 var _chain_anchor := Vector2.INF
 
 # An export tile may hold hundreds of remote ridges. Only resolve terrain colour
@@ -456,6 +479,9 @@ static func build(rel: Relief, mat: Material) -> Node3D:
 	f.name = "DmFine_" + rel.key
 	f._rel = rel
 	f._mat = mat
+	if not rel.earth.is_empty():
+		f._earth_files = DM_EARTH.warm(rel.earth)
+		f._swap = SWAP.new()
 	return f
 
 
@@ -475,7 +501,7 @@ func _turn_to_star() -> void:
 				mi.set_instance_shader_parameter("star_dir_world", _star)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if star_of.is_valid():
 		_turn_to_star()
 	if Time.get_ticks_usec() < _rest_until:
@@ -496,6 +522,7 @@ func _process(_delta: float) -> void:
 		if not _collect_out.get("same", false):
 			_apply_collect(_collect_out.get("wanted", {}))
 		ClientPerf.scope_end("dm:apply", tok)
+	var placed: bool = _swap == null or _swap.step(_tiles, delta)
 	# Most of the volcanoes of an approach are too far to want a tile: 293 of them, worked out every frame on five
 	# cores (intro, 2026-12-16). Once the last tiles are freed and the worker joined, only a distance is left.
 	if _collect_task < 0 and _wanted.is_empty() and _tiles.is_empty() and not _joins_dirty and _rel.out_of_reach(eye):
@@ -520,6 +547,7 @@ func _process(_delta: float) -> void:
 	# A tile reads the plain's colour on its worker: not before the ground's images have been (NovaBody.means_ready).
 	var nova: NovaBody = _rel.data.nova
 	var colours := nova == null or nova.means_ready
+	colours = colours and (_mat != null or DM_EARTH.warmed(_earth_files))
 	var next := _queue.size()
 	var looks := LOOKS_PER_FRAME
 	while colours and next > 0 and looks > 0 and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
@@ -542,6 +570,8 @@ func _process(_delta: float) -> void:
 					add_child(SHORE_WALL.build(_rel.native, _rel.data.radius, _rel.c, wall_mat, name + "_wall"))
 			elif _rel.zone_key == "":
 				_mat = DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo)
+			elif not _rel.earth.is_empty():
+				_mat = DM_EARTH.material(_rel.east, _rel.c, _rel.north, _rel.data.radius, _rel.native, _rel.look_seed, _rel.earth)
 			else:
 				_mat = DmFineMeshNode.massif_material(_rel.east, _rel.c, _rel.north, albedo, _rel.look_seed)
 		var key: String = _queue[next]
@@ -549,11 +579,13 @@ func _process(_delta: float) -> void:
 		var w: Array = _wanted[key]
 		var t := {"node": null, "task": true, "dead": false}
 		_tiles[key] = t
+		if _swap != null:
+			t.key = key
 		started += 1
 		_running += 1
 		t.job = PerfTasks.add_claimable_task("dm:fine_tile", _build_tile.bind(t, float(w[0]), float(w[1]), int(w[2])))
 	ClientPerf.scope_end("dm:start", tok_start)
-	if _queue.is_empty() and _running == 0:
+	if _queue.is_empty() and _running == 0 and placed:
 		var tok_joins: int = ClientPerf.scope_begin()
 		for key: String in _tiles.keys():
 			if not _wanted.has(key):
@@ -564,6 +596,8 @@ func _process(_delta: float) -> void:
 				_tiles.erase(key)
 		_update_joins()
 		_joins_dirty = false
+		if _swap != null:
+			_swap.joined()
 		ClientPerf.scope_end("dm:joins", tok_joins)
 
 
@@ -630,6 +664,8 @@ func _collect_wanted(out: Dictionary, view: Vector2, altitude: float, before: Di
 func _apply_collect(wanted: Dictionary) -> void:
 	_joins_dirty = true
 	_wanted = wanted
+	if _swap != null:
+		_swap.plan(_tiles, _wanted)
 	_queue.clear()
 	for key: String in _wanted:
 		if not _tiles.has(key):
@@ -675,12 +711,21 @@ func _build_tile(t: Dictionary, x0: float, y0: float, level: int) -> void:
 	if arr.size() > 4 and not (arr[4] as PackedColorArray).is_empty():
 		edges["colors"] = _edges(arr[3])
 		edges["looks"] = _edges(arr[4])
-	var mesh := _mesh(arrays, arr[4] if arr.size() > 4 else PackedColorArray())
-	# On a corundum plateau (DmCrystalNative): its crystals and the ground between them, in the terrain's own material.
+	# On a corundum plateau (DmCrystalNative): its crystals and the ground between them, in the terrain's own material. On an
+	# Earth-like massif (DmMassifNative.Coarser): its shape in the coarser tile.
 	var crystals := []
-	if arr.size() > 7:
+	var coarser := []
+	if arr.size() > 7 and _rel.earth.is_empty():
 		edges["wear"] = _edges(arr[7])
 		crystals = [_crystal_mesh(arr[5]), arr[6]]
+	elif arr.size() > 7:
+		edges["coarser"] = _edges(arr[5])
+		edges["coarser_looks"] = _edges(arr[6])
+		edges["moves_m"] = float(arr[7])
+		coarser = arr.slice(5, 7)
+	var mesh := _mesh(arrays, arr[4] if arr.size() > 4 else PackedColorArray(), coarser)
+	if not _rel.earth.is_empty():
+		edges["country"] = GRASS.country(_rel, mesh, x0, y0, size, arr)
 	_tile_built.call_deferred(t, mesh, edges, _rel.origin_of(x0, y0), (Time.get_ticks_usec() - t0) / 1000.0, crystals)
 
 
@@ -717,9 +762,10 @@ func _crystal_node(mesh: ArrayMesh, palette: PackedInt32Array, origin: Vector3) 
 	return mi
 
 
-## A mesh of [param arrays]; [param look] (a massif's, DmMassifNative.BuildDrawnTile) rides in CUSTOM0 for dm_massif.gdshader.
+## A mesh of [param arrays]; [param look] (a massif's, DmMassifNative.BuildDrawnTile) rides in CUSTOM0 for dm_massif.gdshader, its
+## shape in the [param coarser] tile (DmMassifNative.Coarser's two first) in CUSTOM1 and CUSTOM2 for dm_earth.gdshader.
 ## Null without a triangle.
-static func _mesh(arrays: Array, look: PackedColorArray) -> ArrayMesh:
+static func _mesh(arrays: Array, look: PackedColorArray, coarser := []) -> ArrayMesh:
 	if (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
 		return null
 	var mesh := ArrayMesh.new()
@@ -727,8 +773,20 @@ static func _mesh(arrays: Array, look: PackedColorArray) -> ArrayMesh:
 	if not look.is_empty():
 		arrays[Mesh.ARRAY_CUSTOM0] = look.to_byte_array().to_float32_array()
 		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if not coarser.is_empty():
+		arrays[Mesh.ARRAY_CUSTOM1] = _halves(coarser[0])
+		arrays[Mesh.ARRAY_CUSTOM2] = _halves(coarser[1])
+		flags |= (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) \
+				| (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	return mesh
+
+
+## [param values] on 16 bits a number, as a vertex attribute holds them.
+static func _halves(values: PackedColorArray) -> PackedByteArray:
+	var row := Image.create_from_data(values.size(), 1, false, Image.FORMAT_RGBAF, values.to_byte_array())
+	row.convert(Image.FORMAT_RGBAH)
+	return row.get_data()
 
 
 func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vector3, ms: float, crystals := []) -> void:
@@ -755,6 +813,10 @@ func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vect
 		mi.set_instance_shader_parameter("corundum_near", 1.0)
 		if crystals[0] != null:
 			mi.add_child(_crystal_node(crystals[0], crystals[1], origin))
+	GRASS.tell(mi, edges, origin)
+	if _swap != null:
+		mi.visible = _swap.shows(t.key, _wanted)
+		mi.extra_cull_margin = edges.get("moves_m", 0.0)
 	add_child(mi)
 	t.node = mi
 	t.edges = edges
@@ -819,6 +881,7 @@ func _update_joins() -> void:
 		var colors := PackedColorArray()
 		var looks := PackedColorArray()
 		var wear := PackedColorArray()
+		var coarser := [PackedColorArray(), PackedColorArray()] if tile.edges.has("coarser") else []
 		for side in 4:
 			if adjacent[side] == "":
 				continue
@@ -837,6 +900,14 @@ func _update_joins() -> void:
 							colors[k].r = 0.0  # its red is not how near the corundum lies
 					looks.append_array(_edge_of(of[0], "looks", of[1], of[2], of[3], Color(60.0, 0.0, 0.5, 1.0)))
 					wear.append_array(_edge_of(of[0], "wear", of[1], of[2], of[3], Color(0.0, 0.0, 0.0, -1.0)))
+			if not coarser.is_empty():
+				# The strip follows its own tile's shape (SWAP); the coarser tile's edge stays where it is.
+				coarser[0].append_array(tile.edges.coarser[side])
+				coarser[1].append_array(tile.edges.coarser_looks[side])
+				for k in 33:
+					var up: Vector3 = other.edges.norms[facing][start + k]
+					coarser[0].append(Color(0.0, up.x, up.y, up.z))
+				coarser[1].append_array(other.edges.looks[facing].slice(start, start + 33))
 		if verts.is_empty():
 			continue
 
@@ -857,13 +928,16 @@ func _update_joins() -> void:
 		if not colors.is_empty():
 			arrays[Mesh.ARRAY_COLOR] = colors
 		var join := MeshInstance3D.new()
-		join.mesh = _mesh(arrays, looks)
+		join.mesh = _mesh(arrays, looks, coarser)
 		join.material_override = _mat
 		join.set_instance_shader_parameter("dm_tile_origin", mi.position - _rel.c * _rel.data.radius)
 		if _rel.shore:
 			join.set_instance_shader_parameter("dm_origin_mod", _origin_mod(mi.position))
 		if tile.edges.has("wear"):
 			join.set_instance_shader_parameter("corundum_near", 1.0)
+		GRASS.tell(join, tile.edges, mi.position)
+		if _swap != null:
+			_swap.tell(join, key)
 		if tile.has("join"):
 			(tile.join as Node).add_child(join)
 			continue

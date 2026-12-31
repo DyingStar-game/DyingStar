@@ -27,8 +27,20 @@ func test_a_storm_adds_its_dust_to_the_lift() -> void:
 	assert_eq(WeatherSky.density_for(0.0, -1.0), 0.0, "a negative depth is no dust")
 
 
+func test_the_density_glides_and_lands() -> void:
+	var one: float = WeatherSky.glide_density(0.0, 0.004, 1.0 / 60.0)
+	assert_between(one, 1e-6, 0.004 * 0.05, "a frame after the reading: a first breath of it, not all of it")
+	var d: float = 0.0
+	for k in 600:
+		d = WeatherSky.glide_density(d, 0.004, 1.0 / 60.0)
+	assert_eq(d, 0.004, "ten seconds on: exactly there")
+	for k in 900:
+		d = WeatherSky.glide_density(d, 0.0, 1.0 / 60.0)
+	assert_eq(d, 0.0, "and back to none at all: nothing left to march")
+
+
 func test_the_default_wind_raises_dust() -> void:
-	var weather: UniformWeather = Planet.DEFAULT_WEATHER as UniformWeather
+	var weather: UniformWeather = Planet.default_weather() as UniformWeather
 	var lifted: float = DustLift.ground_lift(weather.wind_speed_m_s, weather.lift_threshold_m_s)
 	assert_gt(WeatherSky.density_for(lifted, 0.0), 0.0, "the default wind is over the threshold: the layer shows")
 

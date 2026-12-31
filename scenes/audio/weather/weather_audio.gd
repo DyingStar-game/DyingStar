@@ -11,7 +11,7 @@ extends AudioStreamPlayer
 ## A shelter (ShelterProbe: a cab, a room, the lee of a wall) drops the mix by [member sheltered_db]
 ## and closes a low-pass on the mix's own bus: the storm heard through a wall.
 ##
-## The parameters a layer can follow (WeatherAudioLayer.parameter): &"wind_speed_m_s", &"dust_tau",
+## The parameters a layer can follow (WeatherAudioLayer.parameter): &"wind_speed_m_s", &"dust_tau", &"precipitation_mm_h",
 ## and &"storm" — 0..1, the larger of the wind over WIND_FULL_MS and the dust over TAU_FULL, so one
 ## loop can carry both a gale and a dust storm until the sound library has one for each.
 
@@ -169,6 +169,8 @@ static func parameter_of(sample: Dictionary, parameter: StringName) -> float:
 			return float(sample.get("dust_tau", 0.0))
 		&"storm":
 			return storm_index(sample)
+		&"precipitation_mm_h":
+			return float(sample.get("precipitation_mm_h", 0.0))
 	return 0.0
 
 

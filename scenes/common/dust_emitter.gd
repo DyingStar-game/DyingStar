@@ -57,6 +57,10 @@ var _airless: bool = false
 var _gravity: float = 9.8
 ## The wind at the actor, world frame (m/s), read with the ground (Planet.wind_world_at); zero in calm.
 var _wind_world: Vector3 = Vector3.ZERO
+## A wind the owner adds to it (world frame, m/s), taken with the ground: the gusts ahead of a storm (village_gust.gd).
+var gust_world: Vector3 = Vector3.ZERO
+## Parameters of ground_dust.gdshader that this owner wants otherwise (set before the first puff).
+var look_parameters: Dictionary = {}
 var _ground_read_at: float = -INF  # seconds (ticks); -INF = read at the next puff
 
 
@@ -198,6 +202,8 @@ func _make_particles() -> GPUParticles3D:
 	var quad := QuadMesh.new()
 	var look := ShaderMaterial.new()
 	look.shader = _shader
+	for parameter: StringName in look_parameters:
+		look.set_shader_parameter(parameter, look_parameters[parameter])
 	quad.material = look
 	p.draw_pass_1 = quad
 	return p
@@ -247,4 +253,4 @@ func _configure() -> void:
 		process.set_shader_parameter(&"growth", _dust.air_growth)
 	# The wind in the particles' own frame (the anchor's, +Y up): a direction, small and safe in float.
 	process.set_shader_parameter(&"wind",
-			Vector3.ZERO if _airless else _particles.global_basis.inverse() * _wind_world)
+			Vector3.ZERO if _airless else _particles.global_basis.inverse() * (_wind_world + gust_world))

@@ -27,6 +27,14 @@ const SITES := [
 	["crack/wall_foot", "Canal du plateau : pied des parois"],
 	["crack/bed", "Canal du plateau : milieu du fond"],
 	["block/passage", "Plateau : passages entre les grands blocs"],
+	["hill", "Kopje"],
+	["hill/top", "Kopje : sommet"],
+	# "+landform": everywhere, and up onto that landform's rock but for its crests (a country's trees on its mountains).
+	["+massif", "Partout, et sur les massifs"],
+	# The slopes of an Earth-like massif that a wall stands over (scree_at).
+	["massif/scree", "Massif : éboulis sous les parois"],
+	# The ridges and the plain between them of a massif of wooded hills, where limestone towers stand (towers_at).
+	["massif/tower", "Massif : pitons de calcaire"],
 ]
 
 ## The landforms that tell a point's zone, each a script with two static functions:
@@ -37,7 +45,10 @@ const SITES := [
 const PackCanyonSite := preload("res://scenes/planet/nova/sites/pack_canyon_site.gd")
 const MassifSite := preload("res://scenes/planet/nova/sites/massif_site.gd")
 const CrackSite := preload("res://scenes/planet/nova/sites/crack_site.gd")
-const PROVIDERS := [PackCanyonSite, MassifSite, CrackSite]
+const PlainHillSite := preload("res://scenes/planet/nova/sites/plain_hill_site.gd")
+const PROVIDERS := [PackCanyonSite, MassifSite, CrackSite, PlainHillSite]
+## The sites with a rock of their own to stand on, and the landform that tells it (surface(state, up), lift_at).
+const CARRIERS := {"massif/slope": MassifSite, "massif/crest": MassifSite, "crack/wall_foot": CrackSite}
 
 ## The labels of SITES, in order (the Nova editor's list).
 static func labels() -> Array:
@@ -55,12 +66,21 @@ static func keeps(index: int, here: String) -> bool:
 	if want.begins_with("!"):
 		var off := want.substr(1)
 		return not (here == off or here.begins_with(off + "/"))
+	if want.begins_with("+"):
+		return here != want.substr(1) + "/crest"
+	if index == SCREE or index == TOWER:
+		return here == "massif/slope" or here == "massif/crest"
 	return want == "" or here == want or here.begins_with(want + "/")
 
 
-## Is site [param index] one kept OFF a landform ("!landform"): laid wherever that landform is not?
+## Is site [param index] laid where no landform is: one kept OFF a landform ("!landform"), or everywhere ("+landform")?
 static func is_exclusion(index: int) -> bool:
-	return id_of(index).begins_with("!")
+	return id_of(index).begins_with("!") or id_of(index).begins_with("+")
+
+
+## Is a layer of site [param index] laid on a massif's rock, high over the ground the chunk draws?
+static func climbs(index: int) -> bool:
+	return id_of(index).trim_prefix("+").begins_with("massif")
 
 
 ## The landforms reaching chunk ([param nside], [param ipix]): [[provider, state], ...] for lay_chunk ([] = none).
@@ -75,15 +95,31 @@ static func chunk_context(data: RefCounted, nside: int, ipix: int) -> Array:
 
 
 ## The rock an object of site [param here] stands on when that landform carries one (a massif's slopes and crests are
-## its fine mesh, high over the ground the chunk draws): Vector4(height over that ground (m), unit normal xyz), or
-## Vector4.ZERO to stand on the ground. Any thread.
+## its fine mesh, high over the ground the chunk draws; the foot of a canal's walls has its heap of fallen rock):
+## Vector4(height over that ground (m), unit normal xyz), or Vector4.ZERO to stand on the ground. Any thread.
 static func lift_at(context: Array, up: Vector3, here: String) -> Vector4:
-	if not (here == "massif/slope" or here == "massif/crest"):
-		return Vector4.ZERO
-	for entry: Array in context:
-		if entry[0] == MassifSite:
-			return MassifSite.surface(entry[1], up)
+	var carrier: GDScript = CARRIERS.get(here)
+	if carrier != null:
+		for entry: Array in context:
+			if entry[0] == carrier:
+				return carrier.surface(entry[1], up)
 	return Vector4.ZERO
+
+
+## How deep (m) the plateau's canals of [param context] go under its rim, 0 without any. Any thread.
+static func canal_depth_m(context: Array) -> float:
+	for entry: Array in context:
+		if entry[0] == CrackSite:
+			return entry[1][0].crack_depth_m
+	return 0.0
+
+
+## Whether a canal of the plateau reaches the chunk of [param context]. Any thread.
+static func has_canal(context: Array) -> bool:
+	for entry: Array in context:
+		if entry[0] == CrackSite:
+			return entry[1][3]
+	return false
 
 
 ## The massif's wall under a piece reaching [param reach] (m), [param from] the rock at [param up] (lift_at):
@@ -93,6 +129,38 @@ static func wall_at(context: Array, up: Vector3, reach: float, from: Vector4) ->
 		if entry[0] == MassifSite:
 			return MassifSite.wall(entry[1], up, reach, from)
 	return []
+
+
+## The massif's rock over the plain (m) at [param up], as a mesh of that [param pitch] (m) draws it, 0 without one. Any thread.
+static func rock_at(context: Array, up: Vector3, pitch: float) -> float:
+	for entry: Array in context:
+		if entry[0] == MassifSite:
+			return MassifSite.height(entry[1], up, pitch)
+	return 0.0
+
+
+## The site of the layers of fallen rock.
+const SCREE := 16
+
+
+## How much fallen rock lies at [param up], on a ground [param altitude_m] (m) high under the massif: 0 to 1. Any thread.
+static func scree_at(context: Array, up: Vector3, altitude_m: float) -> float:
+	for entry: Array in context:
+		if entry[0] == MassifSite:
+			return MassifSite.scree(entry[1], up, altitude_m)
+	return 0.0
+
+
+## The site of the limestone towers.
+const TOWER := 17
+
+
+## How many limestone towers stand at [param up]: 0 to 1. Any thread.
+static func towers_at(context: Array, up: Vector3) -> float:
+	for entry: Array in context:
+		if entry[0] == MassifSite:
+			return MassifSite.towers(entry[1], up)
+	return 0.0
 
 
 ## The site at unit [param up] and [param altitude_m] among the landforms of [param context] (chunk_context): the

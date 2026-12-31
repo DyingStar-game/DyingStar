@@ -7,9 +7,11 @@ extends RefCounted
 ## longitudes and latitudes, and [TeleportGround] turns the chosen one into a position, on the
 ## server, against real terrain.
 ##
-## Two sources, and the split matters:
+## Three sources, and the split matters:
 ##   POI       — read from `<body>_poi.json`, the QGIS export. ⚠️ There are 27 POI in the whole game
 ##               and all of them are on tarsis_3; the other eighteen files are empty stubs.
+##   SIGHT     — the beautiful places of a body, picked by hand (BodySights): Tarsis IV's jungle, falls,
+##               coast… Nova lists the same file.
 ##   DERIVED   — computed for ANY body. Without these, eighteen bodies out of nineteen would offer an
 ##               empty list and could only be reached by typing coordinates.
 ##
@@ -17,9 +19,10 @@ extends RefCounted
 ## (the villages are networked props now), and reading an 8 KB JSON costs nothing.
 
 const POI_DIR: String = "res://assets/qgis/export"
-## The list's headings (translation keys): the stations, the POI without a known type, each POI type
-## (POI_TYPE_GROUPS), the computed points, in that order.
+## The list's headings (translation keys): the stations, the beautiful places, the POI without a known type,
+## each POI type (POI_TYPE_GROUPS), the computed points, in that order.
 const GROUP_STATIONS: String = "%%TELEPORT_GROUP_STATIONS"
+const GROUP_SIGHTS: String = "%%TELEPORT_GROUP_SIGHTS"
 const GROUP_POI: String = "%%TELEPORT_GROUP_POI"
 const GROUP_COMPUTED: String = "%%TELEPORT_GROUP_COMPUTED"
 ## A POI's heading by its "poi_type" in the POI file: the raw types were shown to the player, in
@@ -104,11 +107,12 @@ static func body_mark(row: Dictionary) -> String:
 	return MARK_GIANT if bool(row.get("is_giant", false)) else MARK_PLANET
 
 
-## Everywhere you can go on [param planet_name]: the stations orbiting it, its POI, then the derived
-## points.
+## Everywhere you can go on [param planet_name]: the stations orbiting it, its beautiful places, its POI,
+## then the derived points.
 static func destinations(planet_name: String) -> Array[TeleportDestination]:
 	var out: Array[TeleportDestination] = []
 	out.append_array(station_destinations(planet_name))
+	out.append_array(sight_destinations(planet_name))
 	out.append_array(poi_destinations(planet_name))
 	out.append_array(derived_destinations(planet_name))
 	return out
@@ -134,6 +138,25 @@ static func station_destination(site: StationSite, planet_name: String,
 	var dest := TeleportDestination.to_station(site, planet_name, detail)
 	dest.group = GROUP_STATIONS
 	return dest
+
+
+## The beautiful places of [param planet_name] ([BodySights]), each at the spot one stands to see it. None
+## while the map served is an older one than they were picked on: their relief is not there.
+static func sight_destinations(planet_name: String) -> Array[TeleportDestination]:
+	var out: Array[TeleportDestination] = []
+	if not BodySights.fit_map(planet_name):
+		return out
+	var locale: String = TranslationServer.get_locale()
+	for sight: Dictionary in BodySights.of(planet_name):
+		var spot: Dictionary = BodySights.landing(sight)
+		var dest := TeleportDestination.new(
+				BodySights.text(sight, "name", locale), planet_name,
+				float(spot.get("lon", 0.0)), float(spot.get("lat", 0.0)),
+				GROUND_CLEARANCE_M, TeleportDestination.Height.GROUND, TeleportDestination.Kind.SIGHT,
+				BodySights.text(sight, "note", locale))
+		dest.group = GROUP_SIGHTS
+		out.append(dest)
+	return out
 
 
 ## POI exported from QGIS. Empty — and that is normal, not a failure — for eighteen of the nineteen
@@ -198,8 +221,8 @@ static func derived_destinations(planet_name: String) -> Array[TeleportDestinati
 	return out
 
 
-## [param list] by heading, as [[heading, destinations], …]: the stations first, then the POI types in
-## alphabetical order, the computed points last; each heading's destinations in natural order (F0003
+## [param list] by heading, as [[heading, destinations], …]: the stations first, the beautiful places, then
+## the POI types in alphabetical order, the computed points last; each heading's destinations in natural order (F0003
 ## before F0004, city_2 before city_11). The list came in file order, which read as no order at all.
 static func grouped(list: Array[TeleportDestination]) -> Array:
 	var by_group: Dictionary = {}
@@ -222,16 +245,19 @@ static func grouped(list: Array[TeleportDestination]) -> Array:
 	return out
 
 
-## Where [param heading] goes in the list: stations, untyped POI, the POI types, computed points.
+## Where [param heading] goes in the list: stations, beautiful places, untyped POI, the POI types, computed
+## points.
 static func _group_rank(heading: String) -> int:
 	match heading:
 		GROUP_STATIONS:
 			return 0
-		GROUP_POI:
+		GROUP_SIGHTS:
 			return 1
+		GROUP_POI:
+			return 2
 		GROUP_COMPUTED:
-			return 3
-	return 2
+			return 4
+	return 3
 
 
 ## Case-insensitive substring match over the label AND the detail line, so "mining" finds the villages

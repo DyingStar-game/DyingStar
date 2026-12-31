@@ -1,0 +1,21 @@
+{
+ "nom": "laiche_0",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 0.97,
+ "rayon_h": 0.67,
+ "triangles": [
+  1344,
+  20,
+  6,
+  4
+ ],
+ "pres": true,
+ "niveaux": [
+  5.0,
+  14.0,
+  40.0,
+  160.0
+ ],
+ "ombre": 14.0
+}

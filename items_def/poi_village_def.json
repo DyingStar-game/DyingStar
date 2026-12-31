@@ -25,7 +25,12 @@
 				"scenename",
 				"alarm",
 				"alarm_since",
-				"dust_light"
+				"dust_light",
+				"crowd_seed",
+				"crowd_size",
+				"crowd_cap",
+				"crowd_rules",
+				"crowd_held"
 			]
 		}
 	]

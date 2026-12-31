@@ -174,6 +174,13 @@ func take_spent_us() -> Vector2i:
 	return spent
 
 
+## Does the grid in use still lie under [param ground_point] (planet-local)? Coming down from orbit at 15 km/s the
+## camera leaves it long before the next one is built, and a grid laid at another place of the planet knows nothing
+## of the ground here: its plane passed over the camera and the whole sky filled with dust (2026-12-23).
+func holds(ground_point: Vector3) -> bool:
+	return ready and _along_ground(ground_point, anchor) <= half()
+
+
 ## Is a grid being built (rows still to fill) right now?
 func is_building() -> bool:
 	if _task >= 0 or _colour_row >= 0:

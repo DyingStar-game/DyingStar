@@ -25,6 +25,10 @@ extends VehicleNetPart
 ## frame, x127). Worn in real time by the weather (CharpyWeathering), never by a field repair; a workshop's
 ## repair clears it. Versions 1 to 3 read as no sand.
 ##
+## Version 5 adds "frame": the shape the body was crushed into (CharpyFrame), there from the first blow strong enough to
+## bend it (CharpyCrash). Such a blow leaves its dent flat, as a scar: the frame moves the metal, the scar takes the paint.
+## Versions 1 to 4 read as a frame never bent.
+##
 ## A blow of E joules pushes the metal in by E / crush force, capped at max_dent_m, and takes E /
 ## zone_energy_j of the zone's health. The crush force is crush_force_n for a contact REFERENCE_WIDTH_M
 ## wide, scaled by how wide the contact really was (the geometric mean of its two extents): a pole,
@@ -37,7 +41,7 @@ extends VehicleNetPart
 ## gone.
 
 const KEY := "damage"
-const VERSION := 4
+const VERSION := 5
 ## Dents kept per vehicle: past it, the two closest of a part merge.
 const MAX_DENTS := 16
 ## Numbers per dent on the wire (version 1: 9, version 2: 11).
@@ -81,14 +85,17 @@ var _touched: bool = false  # hit or repaired since spawned: from then on the ke
 var _sent: Variant = null
 var _sand: float = 0.0  # 0..1, worn by the wind's sand (the wire keeps it to the percent)
 var _sand_from: Vector3 = Vector3.ZERO  # the side it came from (unit, vehicle frame), weighted by what it wore
+var _frame: CharpyFrame = null  # the shape the body was crushed into (null: never)
+var _frame_wire: Dictionary = {}  # the same as it is sent
 
 
 ## SERVER: a blow of [param energy_j] J on [param zone] at [param local] (m, vehicle frame), the metal
 ## pushed along [param push] (vehicle frame, towards the inside). [param contact], all in the vehicle frame
 ## and optional: "major" / "minor" (m, the contact's extents), "axis" (unit vector along major), "slide"
 ## (m/s, the other body's velocity along the surface) and "closing_ms" (as CharpyWatch measures them).
-## Without them the blow meets crush_force_n and leaves a round dent. Returns the dent depth (m), 0 = none.
-func hit(zone: String, energy_j: float, local: Vector3, push: Vector3, contact: Dictionary = {}) -> float:
+## Without them the blow meets crush_force_n and leaves a round dent. [param framed]: the frame took this blow (bend), the
+## dent is only its scar. Returns the dent depth (m), 0 = none.
+func hit(zone: String, energy_j: float, local: Vector3, push: Vector3, contact: Dictionary = {}, framed: bool = false) -> float:
 	if energy_j <= 0.0:
 		return 0.0
 	var part := wear(zone, energy_j)
@@ -112,6 +119,8 @@ func hit(zone: String, energy_j: float, local: Vector3, push: Vector3, contact: 
 		along = minf(maxf(along, across * (1.0 + slide.length() / closing)), across * MAX_ASPECT_PCT / 100.0)
 	var dir := push.normalized() if push.length_squared() > 1e-8 else Vector3.ZERO
 	var dent := _quantise(part, local, dir, across, depth, axis, along / across)
+	if framed:
+		dent[8] = 0
 	var near := _dent_within(dent, 0.5)
 	if near >= 0:
 		_dents[near] = _merge(_dents[near], dent)
@@ -120,6 +129,23 @@ func hit(zone: String, energy_j: float, local: Vector3, push: Vector3, contact: 
 		if _dents.size() > MAX_DENTS:
 			_merge_closest()
 	return depth
+
+
+## SERVER: a blow crushed the body into [param shape].
+func bend(shape: CharpyFrame) -> void:
+	_set_frame(shape)
+	_touched = true
+	changes += 1
+
+
+## The shape the body was crushed into, or null when nothing ever bent it.
+func frame() -> CharpyFrame:
+	return _frame
+
+
+func _set_frame(shape: CharpyFrame) -> void:
+	_frame = shape
+	_frame_wire = shape.to_wire() if shape != null else {}
 
 
 ## SERVER: [param energy_j] J taken by [param zone]'s health alone, no dent (a wheel, a part with no
@@ -140,6 +166,7 @@ func repair() -> void:
 	_parts = PackedStringArray()
 	_hp = PackedInt32Array()
 	_dents.clear()
+	_set_frame(null)
 	_sand = 0.0
 	_sand_from = Vector3.ZERO
 	_touched = true
@@ -186,7 +213,7 @@ func _sand_value() -> Array:
 ## the zone's health back up by [param health_step] (0..1), never past [param ceiling] (a field repair is
 ## not a new part); the dent nearest [param local], if it is within [param reach_m] of its edge, less deep
 ## by [param dent_step_m] (m), flat once shallower than min_dent_m -- its scar stays (the paint is not
-## mended). Returns whether anything changed.
+## mended). The frame bent there is straightened as much, over a reach_m wider. Returns whether anything changed.
 func mend(zone: String, local: Vector3, health_step: float, ceiling: float, dent_step_m: float,
 		reach_m: float) -> bool:
 	var changed := false
@@ -209,6 +236,12 @@ func mend(zone: String, local: Vector3, health_step: float, ceiling: float, dent
 			dent[8] = 0  # flat: the scar is what is left
 		_dents[nearest] = dent
 		changed = true
+	if _frame != null:
+		var rest := _frame.rest_of(local)
+		var gone := _frame.at(rest).length()
+		if gone > min_dent_m:
+			_set_frame(_frame.straightened(rest, 2.0 * reach_m, clampf(dent_step_m / gone, 0.0, 1.0)))
+			changed = true
 	if changed:
 		_touched = true
 		changes += 1
@@ -241,7 +274,7 @@ func zones() -> PackedStringArray:
 
 ## Whether the vehicle carries any damage.
 func is_damaged() -> bool:
-	return not _dents.is_empty() or _sand_value()[0] > 0 			or Array(_hp).any(func(hp: int) -> bool: return hp < FULL_HP)
+	return not _dents.is_empty() or _frame != null or _sand_value()[0] > 0 			or Array(_hp).any(func(hp: int) -> bool: return hp < FULL_HP)
 
 
 ## The dents, decoded: {zone, position (m, vehicle frame), push (unit vector), radius (m), depth (m)}.
@@ -281,7 +314,7 @@ func read(data: Dictionary) -> void:
 		return
 	var value: Dictionary = data[KEY]
 	var version := int(value.get("v", 0))
-	if version not in [1, 2, 3, VERSION] or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
+	if version < 1 or version > VERSION or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
 			or not (value.get("dents") is Array) or (value.parts as Array).size() != (value.hp as Array).size():
 		return
 	var size := DENT_SIZE if version >= 3 else (DENT_SIZE_V2 if version == 2 else DENT_SIZE_V1)
@@ -305,8 +338,12 @@ func read(data: Dictionary) -> void:
 	var sand_in: Array = [0, 0, 0, 0]
 	if value.get("sand") is Array and (value.sand as Array).size() == 4:
 		sand_in = [clampi(int(value.sand[0]), 0, 100), int(value.sand[1]), int(value.sand[2]), int(value.sand[3])]
-	if _touched and parts == _parts and hp == _hp and dents_in == _dents and sand_in == _sand_value():
+	var frame_in: Dictionary = value.frame if value.get("frame") is Dictionary else {}
+	var same_frame: bool = frame_in.get("d", "") == _frame_wire.get("d", "")
+	if _touched and parts == _parts and hp == _hp and dents_in == _dents and sand_in == _sand_value() and same_frame:
 		return
+	if not same_frame:
+		_set_frame(CharpyFrame.from_wire(frame_in))
 	_parts = parts
 	_hp = hp
 	_dents = dents_in
@@ -321,7 +358,10 @@ func _value() -> Dictionary:
 	var dents_out: Array = []
 	for d in _dents:
 		dents_out.append(Array(d))
-	return {"v": VERSION, "parts": Array(_parts), "hp": Array(_hp), "dents": dents_out, "sand": _sand_value()}
+	var value := {"v": VERSION, "parts": Array(_parts), "hp": Array(_hp), "dents": dents_out, "sand": _sand_value()}
+	if _frame != null:
+		value["frame"] = _frame_wire
+	return value
 
 
 func _part_index(zone: String) -> int:

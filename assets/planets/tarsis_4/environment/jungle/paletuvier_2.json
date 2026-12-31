@@ -1,0 +1,21 @@
+{
+ "nom": "paletuvier_2",
+ "etage": "sous_etage",
+ "tronc": true,
+ "hauteur": 14.94,
+ "rayon_h": 4.69,
+ "triangles": [
+  75532,
+  25364,
+  6016,
+  2034
+ ],
+ "pres": true,
+ "niveaux": [
+  11.0,
+  34.0,
+  120.0,
+  700.0
+ ],
+ "ombre": 110.0
+}

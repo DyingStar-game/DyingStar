@@ -604,6 +604,8 @@ static func _mesh(source: ArrayMesh, origin: Vector3, placements: Array[CavePlac
             surface_map[surface_index] = output.get_surface_count()
             output.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, output_arrays, [], {}, flags)
             output.surface_set_material(output.get_surface_count() - 1, result.surface_get_material(surface_index))
+            # The name says what a surface is (PlanetChunk.SEA_SURFACE: the level sea's material is set by it).
+            output.surface_set_name(output.get_surface_count() - 1, result.surface_get_name(surface_index))
         for key in result.get_meta_list():
             output.set_meta(key, result.get_meta(key))
         # How many of the chunk's triangles the openings clipped (debug_cave_chunks reads it).

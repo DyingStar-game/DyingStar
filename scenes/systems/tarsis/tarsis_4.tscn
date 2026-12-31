@@ -6,12 +6,18 @@
 [ext_resource type="Script" uid="uid://cq77afru14v7i" path="res://scenes/planet/planet_terrain.gd" id="3_phf8n"]
 [ext_resource type="Script" uid="uid://div808554lq5w" path="res://scenes/planet/debug_chunk_exporter.gd" id="5_kj4sl"]
 [ext_resource type="Resource" path="res://scenes/planet/atmospheres/tarsis_4.tres" id="atmosphere"]
+[ext_resource type="Script" uid="uid://bhohmuj47rl2d" path="res://scenes/planet/weather/weather_phenomena.gd" id="script_phenomena"]
+[ext_resource type="Resource" path="res://scenes/planet/climates/tarsis_4_weather.tres" id="weather_tarsis4"]
 
 [sub_resource type="Resource" id="PlanetData_tarsis4"]
 script = ExtResource("2_g41ha")
 planet_name = "tarsis_4"
 atmosphere_profile = ExtResource("atmosphere")
 surface_gravity = 9.04
+sea_surface = true
+sea_shore_band_m = 1.8
+shore_profile = true
+shore_dune_m = 12.0
 chunk_export_depth = 6
 terrain_material = ExtResource("3_gfsuo")
 max_quadtree_depth = 13
@@ -37,6 +43,7 @@ planet_data = SubResource("PlanetData_tarsis4")
 map_color = Color(0.28, 0.52, 0.7, 1)
 display_name = "Gaea - Tarsis IV"
 map_radius_km = 5875.0
+weather_source = ExtResource("weather_tarsis4")
 rotation_period_hours = 24.0
 axial_tilt_deg = 23.5
 orbit_periapsis_au = 0.637
@@ -58,3 +65,6 @@ editor_goto_z = 3676289
 
 [node name="DebugChunkExporter" type="Node" parent="PlanetTerrain" unique_id=2134744641]
 script = ExtResource("5_kj4sl")
+
+[node name="WeatherPhenomena" type="Node3D" parent="."]
+script = ExtResource("script_phenomena")

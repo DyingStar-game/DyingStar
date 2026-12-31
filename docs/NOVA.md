@@ -209,6 +209,8 @@ treizième flou de la texture, et un mélange large des projections y laissait d
   texture porte en plus celles du sol. Le même rocher scanné sert donc toutes les roches du jeu.
 - **Distance de vue** (réglage du scatter) : 0 = 120 fois la taille de l'objet ; une valeur courte permet une
   couche dense de petits débris autour du joueur sans coût au loin.
+- **Arrête joueurs et véhicules** (réglage du scatter, coché par défaut) : les gros objets de la couche sont solides.
+  Décoché, on marche et on roule sur le sol qu'elle recouvre : pour un tapis de petites pierres d'un seul modèle large.
 - Un GLB d'un seul maillage est pris tel quel (normales, tangentes, niveaux de détail) ; seules les scènes
   de plusieurs maillages sont reconstruites (`NovaScatter.load_mesh`).
 - Mesuré dans la vue jeu avec quatre couches de roches scannées et procédurales : 114 à 120 images par

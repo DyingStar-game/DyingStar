@@ -20,6 +20,13 @@ uniform float own_share = 1.0;
 // Raw corundum (NovaScatter.raw_material): tint is then the plateau's tone, and the rock has the two tints its walls make of it
 // (corundum_rock.gdshaderinc: light, deep), from one piece and one facet to the next.
 uniform bool raw_corundum = false;
+// Raw corundum made of fallen stones, whose vertex colours tell their edges (red: 1 an edge, 0.5 a face, 0 a notch), the number of
+// each (green) and how much of the sky it sees (blue).
+uniform bool raw_stones = false;
+// The day that comes to them through the rock and off the wall above, as under them (corundum_rock.gdshaderinc: COR_GLOW, glow;
+// terrain_biome.tres: the star's light).
+const vec3 STONES_GLOW = vec3(1.0, 0.89, 0.69) * (2.0 * 0.16 * 0.5);
+global uniform float nova_evening_here;
 uniform vec3 detail_mean = vec3(0.5);
 uniform float detail_tile_m = 3.0;
 uniform float detail_normal_strength = 1.0;
@@ -34,6 +41,8 @@ varying vec3 l_nrm;
 varying vec3 axis_x;
 varying vec3 axis_y;
 varying vec3 axis_z;
+varying vec2 stone;       // edge -1..1, sky seen
+varying flat float shade;  // the stone's own, 0..1
 
 // Fade in: a rock grows out of the ground over the last FADE_BAND of the distance it is drawn to, instead of
 // being there at once. Growing costs nothing (no transparency, no dither) and its shadow grows with it.
@@ -42,6 +51,7 @@ varying vec3 axis_z;
 // NovaScatter.FADE_CELL_M and a rest, so the differences are exact: the camera (PlanetTerrain, each frame),
 // the chunk's centre (per node), and the rock's place in its chunk (INSTANCE_CUSTOM).
 global uniform vec3 nova_cam_cell;
+global uniform vec4 wet_ground;  // wet_ground.gdshaderinc
 global uniform vec3 nova_cam_rest;
 instance uniform vec3 fade_cell;
 instance uniform vec3 fade_rest;
@@ -160,6 +170,8 @@ void vertex() {
 	}
 	VERTEX *= grown;
 	l_nrm = NORMAL;
+	stone = vec2(2.0 * COLOR.r - 1.0, COLOR.b);
+	shade = raw_stones ? g_hash(floor(INSTANCE_CUSTOM.xyz * 16.0) + 61.0 * floor(COLOR.g * 255.0 + 0.5)) : 0.5;
 	axis_x = normalize(MODELVIEW_MATRIX[0].xyz);
 	axis_y = normalize(MODELVIEW_MATRIX[1].xyz);
 	axis_z = normalize(MODELVIEW_MATRIX[2].xyz);
@@ -189,10 +201,17 @@ void fragment() {
 	if (raw_corundum) {
 		vec3 tone = tint * ground_ratio;
 		vec3 facet = floor(normalize(l_nrm) * 3.0 + 0.5);
-		float t = clamp(0.15 + 0.45 * g_hash(facet + 5.0) + 0.5 * (g_noise(l_pos * 0.9, 4096.0) - 0.5), 0.0, 1.0);
+		float t = 0.15 + 0.45 * g_hash(facet + 5.0) + 0.5 * (g_noise(l_pos * 0.9, 4096.0) - 0.5);
+		t = clamp(raw_stones ? t + 0.55 * (shade - 0.45) : t, 0.0, 1.0);
 		ALBEDO = mix(pow(max(tone, vec3(0.0)), vec3(1.4)) * 0.5, tone * 0.72, t) * mix(vec3(1.0), grain / detail_mean, 0.6);
 	}
 	AO = orm.r;
+	if (raw_stones) {
+		// Worn or freshly broken pale along its edges, dark in its notches and between its neighbours.
+		ALBEDO *= (1.0 + 0.35 * smoothstep(0.1, 0.9, stone.x)) * (1.0 - 0.45 * smoothstep(0.1, 0.9, -stone.x)) * mix(0.55, 1.0, stone.y);
+		AO *= stone.y;
+		EMISSION = ALBEDO * STONES_GLOW * (1.0 - nova_evening_here);
+	}
 	// The foot of the rock in the ground's look. The conditions hold for a whole rock (a uniform and a flat
 	// varying): the reads below keep their implicit derivatives.
 	if (fringe_on && fringe_band > 0.0) {
@@ -224,6 +243,9 @@ void fragment() {
 	}
 	AO_LIGHT_AFFECT = 0.5;
 	ROUGHNESS = clamp(orm.g * roughness_scale, 0.04, 1.0);
+	// soaked by the rain (CloudSky)
+	ALBEDO *= mix(vec3(1.0), 0.60 + 0.28 * ALBEDO, wet_ground.x);
+	ROUGHNESS = mix(ROUGHNESS, min(ROUGHNESS, 0.40), wet_ground.x * 0.85);
 	METALLIC = 0.0;
 	// The model's baked relief, then the grain's relief over it (its three projections, turned from the
 	// model's axes to the view's).

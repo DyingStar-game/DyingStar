@@ -32,6 +32,7 @@ func _surfaces(model: Node) -> Array:
 # A colour of ours the mirrors' double was not given: seen in a mirror, we were someone else.
 func test_the_mirrors_double_gets_every_colour_of_ours() -> void:
 	const SHADERS := "res://assets/_universe/characters/human/shaders/"
+	const APART := [&"eye_colour", &"garment_dye"]  # on the head, on the body: never on one mesh, they may share a slot
 	var slots: Dictionary = {}
 	for file in DirAccess.get_files_at(SHADERS):
 		if not file.get_extension() in ["gdshader", "gdshaderinc"]:
@@ -41,7 +42,8 @@ func test_the_mirrors_double_gets_every_colour_of_ours() -> void:
 			var parameter := StringName(found.get_string(1))
 			var slot: int = int(found.get_string(2))
 			assert_true(MirrorDouble.INSTANCE_PARAMETERS.has(parameter), "%s (%s)" % [parameter, file])
-			assert_eq(slots.get(slot, parameter), parameter, "one colour a slot (%d)" % slot)
+			var before: StringName = slots.get(slot, parameter)
+			assert_true(before == parameter or (before in APART and parameter in APART), "one colour a slot (%d)" % slot)
 			assert_lt(slot, 16, "an instance has 16 of them")
 			slots[slot] = parameter
 	assert_gt(slots.size(), 12)

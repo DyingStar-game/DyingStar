@@ -264,6 +264,186 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "babble_f01_01.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_01.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_02.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_02.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_03.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_03.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_04.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_04.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_05.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_05.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_06.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_06.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_07.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_07.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_08.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_08.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_09.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_09.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_10.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_10.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_11.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_11.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_12.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_12.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_13.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_13.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_14.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_14.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_15.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_15.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_16.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_16.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_m02_01.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_01.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "babble_m02_02.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_02.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "babble_m02_03.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_03.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "babble_m02_04.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_04.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
 			"asset": "button.mp3",
 			"path": "res://assets/_universe/audio/sfx/ui/button.mp3",
 			"author": "RescopicSound",
@@ -415,6 +595,96 @@
 			"id": "111043432687874048",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crowd_gasp_001.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_gasp_001.ogg",
+			"author": "ShangusBurger",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/ShangusBurger/sounds/763875/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_murmur_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/crowd_murmur_001.ogg",
+			"author": "eguobyte",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/360703/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_panic_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/crowd_panic_001.ogg",
+			"author": "IENBA",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/IENBA/sounds/491405/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_run_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/crowd_run_001.ogg",
+			"author": "craigsmith",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/craigsmith/sounds/480677/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_001.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_001.ogg",
+			"author": "Klangkobold",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Klangkobold/sounds/547964/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_002.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_002.ogg",
+			"author": "DarkNightPrincess",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/DarkNightPrincess/sounds/625318/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_003.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_003.ogg",
+			"author": "tonsil5",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/tonsil5/sounds/416543/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_004.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_004.ogg",
+			"author": "Reitanna",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Reitanna/sounds/241573/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_006.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_006.ogg",
+			"author": "Jerome_Walter_Bigoli_Bang",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Jerome_Walter_Bigoli_Bang/sounds/795434/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_008.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_008.ogg",
+			"author": "Jerome_Walter_Bigoli_Bang",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Jerome_Walter_Bigoli_Bang/sounds/795434/",
+			"license": "CC0"
 		},
 		{
 			"asset": "dispenser-delivery.ogg",
@@ -1715,11 +1985,128 @@
 	],
 	"models": [
 		{
+			"asset": "acacia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "acacia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "acacia_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "acacia_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "acacia_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "acacia_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "acacia_grove_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_grove_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "acacia_grove_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_grove_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "acacia_grove_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/acacia_grove_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "administration.png",
 			"path": "res://assets/textures/map_markers/administration.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "alpine_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "alpine_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "alpine_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "alpine_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/alpine_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -1731,6 +2118,168 @@
 			"id": "111043432687874048",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "araucaria_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/araucaria_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "araucaria_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/araucaria_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "arbrisseau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/arbrisseau_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
 		},
 		{
 			"asset": "ares_logo_decal_*",
@@ -1765,6 +2314,42 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "badamier_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/badamier_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "badamier_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/badamier_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "bananier_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/bananier_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "bananier_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/bananier_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -1823,6 +2408,195 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "beach_creeper_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_creeper_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_creeper_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_creeper_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_creeper_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_creeper_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_creeper_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_creeper_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_creeper_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_creeper_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_creeper_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_creeper_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_rocks_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_rocks_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_1.glb",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_rocks_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_rocks_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_rocks_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_2.glb",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_rocks_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_rocks_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_rocks_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_3.glb",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_rocks_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/beach_rocks_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_sand_damp_*",
+			"path": "res://assets/planets/tarsis_4/environment/coast/ground/beach_sand_damp_albedo.png",
+			"author": "Dimitrios Savva",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/damp_beach_sand",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_sand_damp_*",
+			"path": "res://assets/planets/tarsis_4/environment/coast/ground/beach_sand_damp_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_sand_dry_*",
+			"path": "res://assets/planets/tarsis_4/environment/coast/ground/beach_sand_dry_albedo.png",
+			"author": "Charlotte Baglioni",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "beach_sand_dry_*",
+			"path": "res://assets/planets/tarsis_4/environment/coast/ground/beach_sand_dry_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_sand_shells_*",
+			"path": "res://assets/planets/tarsis_4/environment/coast/ground/beach_sand_shells_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beach_sand_shells_*",
+			"path": "res://assets/planets/tarsis_4/environment/coast/ground/beach_sand_shells_albedo.png",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/shell_floor_01",
+			"license": "CC0"
+		},
+		{
 			"asset": "Beacon.glb",
 			"path": "res://assets/_universe/structures/industrial/vehicle_lift/common/beacon/Beacon.glb",
 			"author": "The_Moye",
@@ -1850,11 +2624,110 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "bouleau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/bouleau_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "bouleau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/bouleau_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "box.glb",
 			"path": "res://assets/_universe/props/containers/box.glb",
 			"author": "Irong",
 			"source": "Discord",
 			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "buisson_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/buisson_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "buisson_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/buisson_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "buisson_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/buisson_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canopee_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/canopee_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canopee_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/canopee_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canopee_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/canopee_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canopee_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/canopee_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canopee_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/canopee_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canopee_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/canopee_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2021,6 +2894,33 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "chene_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/chene_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "chene_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/chene_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "chene_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/chene_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "ChrisR.01.glb",
 			"path": "res://assets/_universe/props/furniture/CommemorativeBust/ChrisR.01.glb",
 			"author": "Lyr_Cor",
@@ -2030,11 +2930,191 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "cimes_basses_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_basses_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cimes_basses_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_basses_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cimes_basses_normale.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_basses_normale.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cimes_basses_normale.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_basses_normale.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cimes_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cimes_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cimes_normale.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/cimes_normale.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cimes_normale.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/cimes_normale.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "cinema.png",
 			"path": "res://assets/textures/map_markers/cinema.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cockpit_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/cockpit_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "coconut_palm_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_1.glb",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "coconut_palm_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "coconut_palm_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_2.glb",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "coconut_palm_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "coconut_palm_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_3.glb",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "coconut_palm_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "coconut_palm_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_4.glb",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "coconut_palm_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/coconut_palm_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2122,6 +3202,87 @@
 		{
 			"asset": "corundum_gem_pile_01.glb",
 			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_pile_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_1.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_2.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_3.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_4.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_5.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_6.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_stones_1.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_stones_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_stones_2.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_stones_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_stones_3.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_stones_3.glb",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",
@@ -2417,6 +3578,33 @@
 			"license": "CC0 1.0"
 		},
 		{
+			"asset": "dome_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/dome_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dome_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/dome_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dome_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/dome_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "door.png",
 			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/door.png",
 			"author": "WarpZone",
@@ -2426,11 +3614,209 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "driftwood_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "driftwood_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_1.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "driftwood_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_1.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "driftwood_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "driftwood_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_2.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "driftwood_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_2.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "driftwood_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "driftwood_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_3.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "driftwood_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/driftwood_3.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
 			"asset": "driving_school.png",
 			"path": "res://assets/textures/map_markers/driving_school.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_branch_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dry_branch_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_branch_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dry_branch_1.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "dry_branch_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dry_branch_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_branch_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dry_branch_2.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "dry_branch_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dry_branch_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_branch_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dry_branch_3.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "dry_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dry_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/dry_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dune_grass_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dune_grass_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dune_grass_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dune_grass_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dune_grass_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/dune_grass_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2611,6 +3997,42 @@
 			"author": "The_Moye",
 			"source": "Discord",
 			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "epicea_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/epicea_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "epicea_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/epicea_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "erable_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/erable_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "erable_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/erable_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2867,6 +4289,168 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "feuilles_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_0.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "feuilles_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "feuilles_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/feuilles_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
 			"asset": "fire_station.png",
 			"path": "res://assets/textures/map_markers/fire_station.png",
 			"author": "WarpZone",
@@ -2881,6 +4465,672 @@
 			"author": "Tarcellos",
 			"source": "Discord",
 			"id": "571991741763158016",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fleurs_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fleurs_0.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fleurs_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fleurs_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fleurs_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fleurs_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_couleur.webp",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/Bark001",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_couleur.webp",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/LeafSet024",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_couleur.webp",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/list?category=Bark",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_couleur.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_couleur.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_couleur.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_nte.webp",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/Bark001",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_nte.webp",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/LeafSet024",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_nte.webp",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/list?category=Bark",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_nte.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_nte.webp",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_nte.webp",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_roc.png",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/Bark001",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_roc.png",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/LeafSet024",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_roc.png",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/list?category=Bark",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/flore_roc.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/flore_roc.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "flore_roc.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flore_roc.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "flottant_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flottant_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flottant_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flottant_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flottant_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/flottant_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fond_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/fond_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fond_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/fond_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -2930,6 +5180,60 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "fougere_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fougere_0.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fougere_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/fougere_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fougere_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fougere_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fougere_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/fougere_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fougere_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/fougere_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fougere_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/fougere_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "furn_danger_light.glb",
 			"path": "res://assets/_universe/props/furniture/furn_danger_light.glb",
 			"author": "Irong",
@@ -2966,11 +5270,65 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "geant_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/geant_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "geant_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/geant_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "generic.png",
 			"path": "res://assets/textures/mission_categories/generic.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "granite_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "granite_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "granite_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "granite_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/granite_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -3083,6 +5441,132 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "heliconia_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/heliconia_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "hetre_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/hetre_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hetre_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/hetre_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "horizon_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/horizon_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "horizon_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/horizon_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "horizon_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/horizon_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "horizon_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/horizon_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "human_bank.res",
 			"path": "res://assets/_universe/characters/human/human_bank.res",
 			"author": "Ava-256 (faces' mean, the main ways they differ and age, eyes' surroundings, nose bridges, smiles: measured on its 3D faces)",
@@ -3182,6 +5666,294 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "jeune_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jeune_0.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jeune_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jeune_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jeune_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jeune_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jeune_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jeune_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/jungle_vues_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jungle_vues_couleur.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_couleur.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_couleur.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Dimitrios Savva, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/palm_tree_bark",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/jungle_vues_ndl.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/jungle_vues_ndl.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/root_cluster_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dry_branches_medium_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/coast_rocks_05",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "jungle_vues_ndl.png",
+			"path": "res://assets/planets/tarsis_4/environment/coast/jungle_vues_ndl.png",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/sand_rocks_small_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "karst_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "karst_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "karst_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "karst_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/karst_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "Kiosk.glb",
 			"path": "res://assets/_universe/structures/industrial/vehicle_lift/common/kiosk/Kiosk.glb",
 			"author": "The_Moye",
@@ -3191,11 +5963,173 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "kopje_amas_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_amas_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_amas_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_amas_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_amas_03.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_amas_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_03.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_04.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_bloc_05.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_bloc_05.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_colonnes_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_colonnes_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_colosse_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_colosse_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "kopje_dalles_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/kopje_dalles_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "laboratory.png",
 			"path": "res://assets/textures/map_markers/laboratory.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "laiche_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/laiche_0.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "laiche_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/laiche_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "laiche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/laiche_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limestone_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/limestone_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -3270,6 +6204,195 @@
 			"id": "",
 			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
 			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_1.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_2.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_3.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_4.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_4.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_5.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_5.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_rock_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_6.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_6.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_rock_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_rock_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "marsh_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_stone_albedo.jpg",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_stone_albedo.jpg",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "marsh_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/marsh/marsh_stone_albedo.jpg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "massif_cliff_band_01.glb",
@@ -3956,6 +7079,42 @@
 			"license": "CC0-1.0"
 		},
 		{
+			"asset": "mesa_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mesa_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mesa_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mesa_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/mesa_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "metal_iron_041A_4K_*",
 			"path": "res://assets_blender/_universe/_shared/materials/metals/metal_iron_041A_4K_Color.jpg",
 			"author": "CC0 Textures",
@@ -4123,6 +7282,15 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mort_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/mort_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -4307,6 +7475,60 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "nenuphar_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/nenuphar_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "nenuphar_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/nenuphar_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "old_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "old_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "old_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "old_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/old_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "orbit_colours.webp",
 			"path": "res://assets/planets/tarsis_3/environment/orbit/orbit_colours.webp",
 			"author": "Hugo Lisoir",
@@ -4334,6 +7556,51 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "paletuvier_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/paletuvier_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "paletuvier_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/paletuvier_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "paletuvier_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/paletuvier_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "palmier_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/palmier_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "palmier_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/palmier_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "parking.png",
 			"path": "res://assets/textures/map_markers/parking.png",
 			"author": "WarpZone",
@@ -4352,11 +7619,119 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "patches.png",
+			"path": "res://assets/planets/tarsis_4/weather/patches.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "path_asphalt.tres",
 			"path": "res://assets/_universe/environment/terrain/path_asphalt.tres",
 			"author": "ddurieux",
 			"source": "Discord",
 			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "pin_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/pin_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_aiguille_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_aiguille_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_aiguille_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_aiguille_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_dent_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_dent_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_dent_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_dent_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_jumeaux_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_jumeaux_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_mur_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_mur_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_mur_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_mur_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_tour_01.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_tour_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_tour_02.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_tour_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "piton_tour_03.glb",
+			"path": "res://assets/planets/tarsis_4/environment/karst/piton_tour_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -4424,11 +7799,65 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "racines_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/racines_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "racines_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/racines_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "racines_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/racines_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "racines_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/racines_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "radar.png",
 			"path": "res://assets/textures/map_markers/radar.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "radeau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/radeau_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "radeau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/radeau_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -4503,6 +7932,438 @@
 			"id": "238210426100383744",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rideau_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/rideau_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rideau_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/rideau_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_1.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_2.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_3.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_4.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_5.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_boulder_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_boulder_6.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Dimitrios Savva",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/damp_beach_sand",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_cobble_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_cobble_c.png",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_silt_*",
+			"path": "res://assets/planets/tarsis_4/rivers/river_silt_c.png",
+			"author": "Dimitrios Savva",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/damp_beach_sand",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stone_*",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stone_albedo.jpg",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_1.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_2.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "river_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/river/river_stones_3.glb",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0"
 		},
 		{
 			"asset": "rocky_block_01.glb",
@@ -4847,11 +8708,290 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "savanna_grass_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/savanna_grass_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "savanna_grass_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/savanna_grass_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "savanna_grass_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/savanna_grass_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "savanna_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/savanna_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "school.png",
 			"path": "res://assets/textures/map_markers/school.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_4.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_5.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_block_6.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_block_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_stones_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_stones_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_stones_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_stones_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "scree_stones_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/scree/scree_stones_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_grape_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_grape_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_grape_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_grape_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_grape_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_grape_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_grape_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_3.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_grape_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_grape_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_grape_3.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/jacaranda_tree",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_shell_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_shell_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_shell_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_shell_1.glb",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_shell_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_shell_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_shell_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_shell_2.glb",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_shell_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_shell_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_shell_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_shell_3.glb",
+			"author": "Kuutti Siitonen",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/lambis_shell",
+			"license": "CC0"
+		},
+		{
+			"asset": "sea_wrack_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_wrack_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sea_wrack_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/coast/sea_wrack_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "season.png",
+			"path": "res://assets/planets/tarsis_4/weather/season.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -4863,6 +9003,42 @@
 			"id": "",
 			"url": "https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter",
 			"license": "Apache-2.0"
+		},
+		{
+			"asset": "shield_height.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_height.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "shield_mask.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_mask.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "shield_normal.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_normal.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "shield_relief.res",
+			"path": "res://assets/_universe/environment/terrain/dm_earth/shield_relief.res",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "shop.png",
@@ -4919,6 +9095,114 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "souche_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "souche_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/souche_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/souche_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "souche_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/souche_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "souche_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/souche_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "spaceship.png",
 			"path": "res://assets/textures/map_markers/spaceship.png",
 			"author": "WarpZone",
@@ -4942,6 +9226,267 @@
 			"author": "Irong",
 			"source": "Discord",
 			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/tapis_0.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_0.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_0.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/tapis_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_1.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/periwinkle_plant",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/tapis_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Jenelle van Heerden, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dead_tree_trunk_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/potted_plant_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/anthurium_botany_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/calathea_orbifolia_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/fern_02",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/tapis_2.glb",
+			"author": "Rob Tuytel, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/pachira_aquatica_01",
+			"license": "CC0"
+		},
+		{
+			"asset": "tapis_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/tapis_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "teintes.png",
+			"path": "res://assets/planets/tarsis_4/environment/temperate/teintes.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -5054,6 +9599,51 @@
 			"license": "CC0 1.0"
 		},
 		{
+			"asset": "tex_ground_sand_055_*",
+			"path": "res://assets/_universe/_shared/materials/mat_ground_sand_055/tex_ground_sand_055_albedo.png",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/Ground055S",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "tex_kopje_granite_albedo.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_granite_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_kopje_granite_normal.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_granite_normal.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_kopje_lichens.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_lichens.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_kopje_paroi.png",
+			"path": "res://assets/planets/tarsis_4/environment/kopjes/tex_kopje_paroi.png",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0 1.0"
+		},
+		{
 			"asset": "tex_mountain_bedrock_*",
 			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_mountain_ground/tex_mountain_bedrock_albedo.png",
 			"author": "Hugo Lisoir",
@@ -5108,6 +9698,24 @@
 			"license": "CC0 1.0"
 		},
 		{
+			"asset": "tex_sand_aerial_beach_01_*",
+			"path": "res://assets/_universe/_shared/materials/mat_sand_aerial_beach_01/tex_sand_aerial_beach_01_albedo.png",
+			"author": "Rob Tuytel",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/aerial_beach_01",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "tex_sand_damp_beach_02_*",
+			"path": "res://assets/_universe/_shared/materials/mat_sand_damp_beach_02/tex_sand_damp_beach_02_albedo.png",
+			"author": "Dimitrios Savva",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/damp_beach_sand_02",
+			"license": "CC0 1.0"
+		},
+		{
 			"asset": "tex_sand_ripple_*",
 			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_albedo.png",
 			"author": "Hugo Lisoir",
@@ -5131,6 +9739,33 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "touffe_1.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/touffe_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "touffe_2.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/touffe_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "touffe_3.glb",
+			"path": "res://assets/planets/tarsis_4/environment/jungle/touffe_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},

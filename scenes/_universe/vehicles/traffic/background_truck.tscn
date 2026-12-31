@@ -1,0 +1,67 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://scenes/_universe/vehicles/traffic/background_truck_mesh.res" id="1_exx67"]
+
+[node name="BackgroundTruck" type="Node3D" unique_id=222691868]
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=485968144]
+visibility_range_end = 700.0
+mesh = ExtResource("1_exx67")
+metadata/paint_surface = 1
+
+[node name="HatchFLHatchNumber" type="Label3D" parent="." unique_id=603217842]
+transform = Transform3D(0, 0, -1, 0, 0.9999999999999998, 0, 1, 0, 0, -0.8564411459779923, 0.013939169291920628, 0.3219446213066558)
+visibility_range_end = 40.0
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "1"
+font_size = 31
+outline_size = 0
+
+[node name="HatchFRHatchNumber" type="Label3D" parent="." unique_id=22037884]
+transform = Transform3D(0, 0, 1, 0, 0.9999999999999998, 0, -1, 0, 0, 0.8531472278942337, 0.013939169291920628, -0.23078405331708007)
+visibility_range_end = 40.0
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "2"
+font_size = 31
+outline_size = 0
+
+[node name="HatchRLHatchNumber" type="Label3D" parent="." unique_id=1934133753]
+transform = Transform3D(0, 0, -1, 0, 0.9999999999999998, 0, 1, 0, 0, -0.8564411459779923, 0.013939169291920628, 1.0219446369528722)
+visibility_range_end = 40.0
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "3"
+font_size = 31
+outline_size = 0
+
+[node name="HatchRRHatchNumber" type="Label3D" parent="." unique_id=2112776675]
+transform = Transform3D(0, 0, 1, 0, 0.9999999999999998, 0, -1, 0, 0, 0.8531472278942337, 0.013939169291920628, 0.46921593327187283)
+visibility_range_end = 40.0
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "4"
+font_size = 31
+outline_size = 0
+
+[node name="PlateRearIdFrameTruck" type="Label3D" parent="." unique_id=124512664 groups=["prop_id_label"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.17481422699231944, 2.0639999999999996)
+visibility_range_end = 40.0
+pixel_size = 0.0015
+double_sided = false
+modulate = Color(0.79537547, 0.7962044, 0.8426672, 1)
+text = "ARES-TRUCK-XXXXXXXX"
+outline_size = 0
+
+[node name="PlateRearIdOwnerTruck" type="Label3D" parent="." unique_id=23651295 groups=["prop_owner_label"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.23081422699231943, 2.0639999999999996)
+visibility_range_end = 40.0
+pixel_size = 0.001
+double_sided = false
+modulate = Color(0.79537547, 0.7962044, 0.8426672, 1)
+outline_size = 0

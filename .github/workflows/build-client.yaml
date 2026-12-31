@@ -137,8 +137,13 @@ jobs:
       # The import of the last develop build (.godot/imported, and the filesystem cache without which Godot
       # would not notice a changed .import whose source did not change): Godot then reimports only what
       # changed, ~10-20 s instead of a full import. A tag (prod release) or cold_import imports from scratch.
-      - name: Restore the Godot import cache
+      - name: Godot import from the local cache
+        id: local-import
         if: github.ref_type != 'tag' && !inputs.cold_import
+        run: tools/ci/local_cache.sh import-restore
+
+      - name: Restore the Godot import cache
+        if: github.ref_type != 'tag' && !inputs.cold_import && steps.local-import.outputs.hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -147,52 +152,9 @@ jobs:
           key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
           restore-keys: godot-imported-${{ env.GODOT_RELEASE }}-
 
-      - name: Set up .NET 10.0
-        uses: actions/setup-dotnet@v4
-        env:
-          # The self-hosted ARC runner runs as an unprivileged user and cannot
-          # write to the default /usr/share/dotnet. Install into a writable dir.
-          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Cache Godot binary
-        id: cache-godot
-        uses: actions/cache@v4
-        with:
-          path: ~/godot
-          key: godot-${{ env.GODOT_RELEASE }}-mono-linux
-
-      - name: Install Godot
-        if: steps.cache-godot.outputs.cache-hit != 'true'
-        run: |
-          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
-          mkdir -p ~/godot
-          wget -q -O /tmp/godot.zip \
-            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64.zip"
-          unzip /tmp/godot.zip -d ~/godot
-          rm /tmp/godot.zip
-          chmod +x ~/godot/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux.x86_64
-
-      - name: Cache export templates
-        id: cache-templates
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/godot/export_templates
-          key: godot-templates-${{ env.GODOT_RELEASE }}-mono-double
-
-      - name: Install export templates
-        if: steps.cache-templates.outputs.cache-hit != 'true'
-        run: |
-          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
-          wget -q -O /tmp/templates.tpz \
-            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_export_templates.tpz"
-          unzip /tmp/templates.tpz -d /tmp/godot-templates
-          rm /tmp/templates.tpz
-          TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono.double"
-          mkdir -p "$TEMPLATES_DIR"
-          mv /tmp/godot-templates/templates/* "$TEMPLATES_DIR/"
-          rm -rf /tmp/godot-templates
+      # Godot, the export templates and .NET: from the runner's local cache when it has one
+      - name: Set up the engine
+        uses: ./.github/actions/setup-engine
 
       - name: Get current date for planet cache key
         id: date
@@ -248,7 +210,12 @@ jobs:
 
       # The image the export runs in (tools/ci/bake), as a `docker save` archive: the runner's Docker
       # daemon starts empty at every job, and building the image took 1 to 14 min (its apt-get).
+      - name: Export bake image from the local cache
+        id: local-bake
+        run: tools/ci/local_cache.sh bake-restore "$RUNNER_TEMP/export-bake-image.tar" "export-bake-${{ hashFiles('tools/ci/bake/Dockerfile') }}"
+
       - name: Cache the export bake image
+        if: steps.local-bake.outputs.hit != 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/export-bake-image.tar
@@ -282,8 +249,22 @@ jobs:
 
       # Saved by the Linux leg only (the Windows one imports the same files), and never from a pull request:
       # its ~1-1.5 GB would push develop's out of the repository's 10 GB of cache.
-      - name: Save the Godot import cache
+      # Without it the next build reimports nearly every texture and 3D scene, cache or not
+      - name: Adapt the Godot import cache to the next checkout
         if: github.event_name != 'pull_request' && github.ref_type != 'tag' && matrix.os_name == 'linux'
+        run: python3 tools/ci/import_cache_md5.py
+
+      - name: Save the Godot import in the local cache
+        id: save-import
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag' && matrix.os_name == 'linux'
+        run: tools/ci/local_cache.sh import-save
+
+      - name: Save the export bake image in the local cache
+        if: github.event_name != 'pull_request' && matrix.os_name == 'linux'
+        run: tools/ci/local_cache.sh bake-save "$RUNNER_TEMP/export-bake-image.tar" "export-bake-${{ hashFiles('tools/ci/bake/Dockerfile') }}"
+
+      - name: Save the Godot import cache
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag' && matrix.os_name == 'linux' && steps.save-import.outputs.hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -356,15 +337,18 @@ jobs:
             > "${{ matrix.build_dir }}/version.json"
           cat "${{ matrix.build_dir }}/version.json"
 
+      # Not on a pull request, which only checks that the export works: nobody downloads its ~3 GB archives.
       - name: Create build zip
+        if: github.event_name != 'pull_request'
         run: tools/ci/zip_build.sh "${{ matrix.build_dir }}" "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip"
 
       - name: Upload build artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_name }}.zip
-          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+          retention-days: 7
 
   deploy-testing:
     name: Deploy to testing server
