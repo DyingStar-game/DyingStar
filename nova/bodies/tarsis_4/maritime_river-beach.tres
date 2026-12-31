@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/albedo_texture": "res://assets/_universe/_shared/materials/mat_ground_sand_055/tex_ground_sand_055_albedo.png",
+"ground/normal_texture": "res://assets/_universe/_shared/materials/mat_ground_sand_055/tex_ground_sand_055_normal.png",
+"ground/orh_texture": "res://assets/_universe/_shared/materials/mat_ground_sand_055/tex_ground_sand_055_orh.png",
+"ground/tile_m": 6.0,
+"ground/detail_tile_m": 1.5,
+"ground/texture_strength": 0.85,
+"ground/texture_gain": 0.94,
+"ground/normal_strength": 1.0,
+"ground/roughness": 1.0,
+"ground/roughness_offset": 0.35,
+"ground/tint": Color(1, 0.94, 0.85, 1),
+"ground/own_color": 1.0,
+"ground/hex_tiling": true,
+"ground/parallax_cm": 1.5,
+"ground/macro_strength": 0.25,
+"ground/macro_size_m": 500.0,
+"ground/layer2_share": 0.5,
+"ground/layer2_patch_m": 250.0,
+"ground/layer2_albedo": "res://assets/_universe/_shared/materials/mat_sand_damp_beach_02/tex_sand_damp_beach_02_albedo.png",
+"ground/layer2_normal": "res://assets/_universe/_shared/materials/mat_sand_damp_beach_02/tex_sand_damp_beach_02_normal.png",
+"ground/layer2_orh": "res://assets/_universe/_shared/materials/mat_sand_damp_beach_02/tex_sand_damp_beach_02_orh.png",
+"ground/layer2_tile_m": 1.87,
+"ground/layer2_gain": 0.9,
+"ground/layer2_tint": Color(0.93, 0.86, 0.76, 1),
+"ground/layer2_roughness": -0.45,
+"ground/layer2_wet_bias": 1.0,
+"ground/layer3_share": 0.4,
+"ground/layer3_patch_m": 700.0,
+"ground/layer3_albedo": "res://assets/_universe/_shared/materials/mat_sand_aerial_beach_01/tex_sand_aerial_beach_01_albedo.png",
+"ground/layer3_normal": "res://assets/_universe/_shared/materials/mat_sand_aerial_beach_01/tex_sand_aerial_beach_01_normal.png",
+"ground/layer3_orh": "res://assets/_universe/_shared/materials/mat_sand_aerial_beach_01/tex_sand_aerial_beach_01_orh.png",
+"ground/layer3_tile_m": 30.0,
+"ground/layer3_gain": 1.2,
+"ground/layer3_tint": Color(1, 0.94, 0.85, 1),
+"ground/layer3_roughness": 0.3,
+"ground/grain_strength": 1.0,
+"ground/grain_tile_cm": 20.0,
+"ground/sparkle_strength": 0.8,
+"ground/sparkle_density": 0.15,
+"ground/wet_band_m": 0.5,
+"ground/wet_darkening": 0.5,
+"ground/wet_roughness": 0.45
+}
+note = "Plage de tarsis_4. Sable sec fin : ambientCG Ground055S, a sa taille reelle (1,5 m) pres du joueur (motif fin), motif de 6 m au loin pour que les rides se lisent encore a 30 m. Couleur propre 1 : la teinte creme (1 ; 0,975 ; 0,93) remplace l'orange de la roche du biome ; gain 2,75. Rugosite +0,35 : la carte du scan (0,56) donnait un sable sec luisant, il est mat (0,97). Grain fin commun (20 cm, force 1) et scintillement discret (0,8, densite 0,15). Bande d'humidite de 0,5 m (de hauteur) au-dessus du niveau de la mer du corps (_default.tres) : clarte 0,7 et rugosite 0,45 au bas de la bande ; 0,5 m = jet de rive d'une plage plate par houle d'un metre (Stockdon 2006 : environ 0,4 m) et remontee capillaire d'un sable fin (0,1 a 0,3 m), soit environ 180 m de sable mouille sur la pente de 0,28 % de la plage de la Cite (23/11/2026 au soir ; avant : 3 m, choisi sur les images trop sombres quand la mer etait a -110,5 m, qui mouillait tout le premier kilometre). Sable humide (Poly Haven damp_beach_sand_02, 1,87 m) : suit la bande (1) sur sa moitie basse, teinte brune (0,93 ; 0,86 ; 0,76), rugosite -0,45, gain 2,3. Rides vues d'avion (Poly Haven aerial_beach_01, 30 m) en plaques de 700 m : gain 3,1, rugosite +0,3. Relief simule 1,5 cm. 29/11/2026 (look AgX de l'equipe, #577) : gains 2,75 / 2,3 / 3,1 -> 0,94 / 0,9 / 1,2 (les textures sont grises, moyenne lineaire 0,47 : l'albedo du sable sec depassait 1 et etait ecrete, gris-blanc et sans rides sous AgX ; maintenant environ 0,45 en luminance, le haut du sable de quartz sec), teinte (1 ; 0,94 ; 0,85) aussi sur la troisieme matiere, clarte trempee 0,7 -> 0,5 (sable mouille environ la moitie du sec)."

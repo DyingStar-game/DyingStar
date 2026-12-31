@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cdln5qtqnb3dp"
+path="res://.godot/imported/sea_smaller.glsl-94861b015db8d7dd8794fca64b70eec8.res"
+
+[deps]
+
+source_file="res://scenes/planet/sea/sea_smaller.glsl"
+dest_files=["res://.godot/imported/sea_smaller.glsl-94861b015db8d7dd8794fca64b70eec8.res"]
+
+[params]
+

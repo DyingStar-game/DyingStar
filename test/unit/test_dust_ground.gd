@@ -171,3 +171,13 @@ func test_a_whole_grid_on_a_worker_is_the_same_grid() -> void:
 	assert_eq(worker._colours.get_data(), here._colours.get_data(), "the same colours")
 	assert_eq(worker.top_m, here.top_m)
 	assert_false(worker.is_building())
+
+
+## A grid laid elsewhere on the planet, or left behind by a descent from orbit, is not read any more.
+func test_a_grid_left_behind_is_not_held() -> void:
+	var g := DustGround.new()
+	assert_false(g.holds(ANCHOR), "nothing laid yet")
+	_build(g, ANCHOR, _smooth)
+	assert_true(g.holds(ANCHOR + g.east * (DustGround.REBUILD_M * 2.0)), "a little ahead of the next grid: still its ground")
+	assert_false(g.holds(ANCHOR + g.east * (g.half() + 50.0)), "past its edge")
+	assert_false(g.holds(-ANCHOR), "on the other side of the planet, right under its middle")

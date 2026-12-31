@@ -20,6 +20,29 @@ small damage **state**; every client redraws the same dents from it. Nothing is 
 Materials: **CharpyMaterial** gives every library material six physical numbers from its family
 (`mat_<family>_<what>`), refined by an optional `physical` block of its `material.json`.
 
+## A body crushed by a hard blow
+
+Under 5 kJ (10 km/h for a truck) a blow leaves a dent, as above. Past it the vehicle's body itself gives way:
+
+1. **CharpyWatch** calls `charpy_struck` at the first tick of the contact, not once the blow is over.
+2. **CharpyCrash** (server) looks at what stands in front of the body with rays, and has **CharpyFrameSim** (C#, a worker
+   thread, 12 to 16 ms) work the blow out **once**, on a lattice of points over the body. Each sheet resists as its
+   material says (**CharpyMaterial**), and what is hit gives way as its own says.
+3. The shape found (**CharpyFrame**, whole millimetres, about 2 KB) goes into the `damage` key, version 5: it is
+   replicated and saved with the rest. **No client works a crash out, it reads the shape.** `damage` has a channel of its
+   own in `vehicle_def.json`, here and in horizonserver: Horizon sends a channel whole each time one of its keys changes,
+   so beside the odometer the wreck waits up to a second, and beside the bumps its 2 KB go out with every one.
+4. **VehicleFrame** moves what belongs to the body, with the same code on both sides: collisions (cut where the metal goes
+   hollow), wheels, seats, lamps, doors. A door pulled too far leaves its hinges.
+5. **CharpyMetal** (clients, worker threads) folds, creases and tears the drawn sheet; **VehicleScraps** throws the torn
+   doors and the glass. Those are scenery of each client: nobody can pick them up.
+
+Without the C# assembly, a hard blow leaves a dent as before.
+
+A ship's crash (`scenes/planet/nova/nova_crash*.gd`) is a set piece, not a player's ship: its way is known from where it
+touches down, so every blow is worked out during the approach (**CharpyReel**) and only played after. Nothing in the game
+starts one yet: `test/charpy/ship_film.tscn` and `test/water/water_bench.tscn` do.
+
 ## Making a prop damageable
 
 1. Add a `Node` named exactly `CharpyBody` with `scenes/common/charpy/charpy_body.gd` under the prop's root, beside
@@ -81,3 +104,5 @@ detachable parts left out of the health are the room kept for them.
 - Alt+T ▸ Admin: the Charpy hammer (key 3: click = a blow on the aimed body, wheel = km/h, Shift+wheel = shape),
   repair the nearest vehicle or object, sandblast the nearest vehicle or object (+10 %).
 - `test/charpy/crash_test.tscn`: the crash-test bench (wall, ramp, launcher, measurement log).
+- `test/charpy/crash_film.tscn`: the same eight crashes of a truck, filmed; `crash_cost.tscn` times them;
+  `ship_film.tscn`: a ship on flat ground, or in the trees (`SHIP_FOREST=1`).

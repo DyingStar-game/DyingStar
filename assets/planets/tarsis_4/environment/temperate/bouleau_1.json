@@ -1,0 +1,21 @@
+{
+ "nom": "bouleau_1",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 21.89,
+ "rayon_h": 6.13,
+ "triangles": [
+  33130,
+  9568,
+  2606,
+  888
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 11.128,
+  "rayon_h": 6.253,
+  "centre": 10.933
+ }
+}

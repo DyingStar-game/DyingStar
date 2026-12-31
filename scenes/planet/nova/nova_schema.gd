@@ -7,7 +7,7 @@ class_name NovaSchema
 ## The dock builds its widgets from this table; the runtime reads defaults from it.
 
 ## Number of scatter layers each variant has (s1 … sN).
-const SCATTER_SLOTS := 12
+const SCATTER_SLOTS := 14
 
 ## Value kinds.
 const T_FLOAT := "float"
@@ -19,8 +19,166 @@ const T_TEXTURE := "texture"
 const T_MESHES := "meshes"
 ## A colour (RGB, no alpha), white = no change.
 const T_COLOR := "color"
+## A resource path to a Material, or to a shader (.gdshader) drawn with its defaults.
+const T_MATERIAL := "material"
 ## One choice among named ones, stored as its number (0 = the first): the row's 8th field lists the names.
 const T_ENUM := "enum"
+
+## Settings of the whole body, stored in its "_default" file and the same for every variant:
+## [key, kind, default, min, max, label, help].
+const BODY := [
+	["body/sea_level_m", T_FLOAT, 0.0, -12000.0, 12000.0, "Niveau de la mer (m)",
+		"Altitude de la mer du corps au-dessus de son rayon. Réglée ici, elle remplace PlanetData.water_level "
+		+ "pour la session (non réglée : celle de la planète). Le sol se mouille au-dessus d'elle, sur la bande "
+		+ "d'humidité de chaque type de zone, aussitôt ; la surface de la mer (PlanetData.sea_surface) n'y "
+		+ "passe qu'au rechargement du corps : elle est cuite dans le terrain."],
+	["body/sea_material", T_MATERIAL, "", 0, 0, "Matière de la mer",
+		"Matière (.tres) ou shader (.gdshader) de la surface de la mer, de près (corps avec PlanetData.sea_surface). "
+		+ "Vide = celle de la planète, sinon la mer de base (sea_surface.tres). Changée sans reconstruire le "
+		+ "terrain : c'est le point d'échange du banc d'essai de l'eau. Un shader doit inclure "
+		+ "terrain_far_light.gdshaderinc (indices 0 à 8) pour se montrer de loin."],
+	["body/sea_material_far", T_MATERIAL, "", 0, 0, "Matière de la mer de loin",
+		"Matière ou shader de la mer sur les chunks vus de loin : au-delà de « Distance de la mer de loin » et sur "
+		+ "la couche céleste (au-delà d'environ 200 km d'altitude, où aucune lumière Godot ne les atteint). Doit "
+		+ "être opaque et s'éclairer elle-même. Vide = PlanetData.sea_material_far, sinon la mer de base "
+		+ "(sea_surface.tres), jamais celle de près, qui peut être transparente."],
+	["body/sea_far_distance_m", T_FLOAT, 20000.0, 0.0, 45000.0, "Distance de la mer de loin (m)",
+		"Au-delà de cette distance de la caméra (le point le plus proche du chunk), la mer d'un chunk prend la "
+		+ "matière de loin. Une eau transparente (réfraction) lit l'air dans la table de la perspective "
+		+ "aérienne, qui s'arrête à 50 km : la garder en dessous. Elle se fond dans la mer de loin de 60 à 90 % "
+		+ "de cette distance. 0 = matière de près partout sauf sur la couche céleste."],
+	["body/sea_wind_mps", T_FLOAT, -1.0, -1.0, 30.0, "Vent sur la mer (m/s)",
+		"Vitesse du vent qui ride la mer (pentes de Cox et Munk : reflet du soleil plus large et plus pâle "
+		+ "quand le vent forcit). -1 = le vent de la météo là où est la caméra ; sinon cette vitesse, dans la "
+		+ "direction de la météo. Il fait aussi les vagues (« Vagues de la mer ») et l'écume."],
+	["body/sea_absorption_r", T_FLOAT, 0.35, 0.0, 5.0, "Absorption de l'eau, rouge (1/m)",
+		"Part de la lumière rouge que l'eau avale par mètre (loi de Beer-Lambert). Eau de mer claire : 0,3 "
+		+ "à 0,45. Plus haut = le fond disparaît plus vite, l'eau tire vers le bleu-vert."],
+	["body/sea_absorption_g", T_FLOAT, 0.06, 0.0, 5.0, "Absorption de l'eau, vert (1/m)",
+		"Comme le rouge, en vert. Eau claire : 0,06 ; une eau côtière chargée d'algues : 0,1 à 0,3."],
+	["body/sea_absorption_b", T_FLOAT, 0.015, 0.0, 5.0, "Absorption de l'eau, bleu (1/m)",
+		"Comme le rouge, en bleu. Eau claire : 0,01 à 0,02 : le bleu traverse des dizaines de mètres."],
+	["body/sea_backscatter_m", T_FLOAT, 0.003, 0.0, 0.2, "Diffusion de l'eau (1/m)",
+		"Lumière que l'eau renvoie vers le haut par mètre, en bleu (le vert et le rouge moins, comme une eau "
+		+ "pure). C'est la couleur propre de l'eau profonde : 0,003 = bleu marine d'océan ouvert ; plus haut = "
+		+ "plus claire, laiteuse."],
+	["body/sea_waves", T_ENUM, 4, 0, 4, "Vagues de la mer",
+		"Technique des vagues (banc d'essai, étape 3), toutes avec la même optique et le même vent. Aucune = la mer "
+		+ "de l'étape 2 (rides en bruit). Gerstner = une somme de vagues calculées dans le shader, la hauteur exacte "
+		+ "aussi sur le processeur (flottaison). FFT précalculée = des tuiles de vagues calculées au chargement, qui "
+		+ "bouclent dans le temps (de la mémoire vidéo, rien par image). FFT GPU = les mêmes tuiles recalculées à "
+		+ "chaque image par le processeur graphique (Forward+ seulement ; sinon Gerstner). Une fois par image = les vagues "
+		+ "de Gerstner, exactes, leur écume et toutes les petites vagues calculées une seule fois par image autour de la "
+		+ "caméra, puis lues par les pixels (Forward+ ; sinon Gerstner). Changée sans reconstruire.",
+		["Aucune", "Gerstner", "FFT précalculée", "FFT GPU", "Une fois par image"]],
+	["body/sea_wave_quality", T_ENUM, 1, 0, 2, "Qualité des vagues",
+		"Basse / moyenne / haute : nombre de vagues en relief (24, 44, 56, et la houle), taille des tuiles FFT (précalculée 64, "
+		+ "64, 128 ; GPU 64, 128, 256), finesse du maillage déplacé près de la caméra. Ce qu'une qualité ne dessine "
+		+ "pas reste dans le reflet statistique : la mer garde sa brillance, elle perd du détail.",
+		["Basse", "Moyenne", "Haute"]],
+	["body/sea_fetch_km", T_FLOAT, 200.0, 5.0, 2000.0, "Fetch du vent (km)",
+		"Distance sur laquelle le vent a soufflé sur l'eau (spectre JONSWAP) : court = mer jeune, vagues courtes et "
+		+ "creuses ; long = mer formée, houle plus longue. Au-delà d'environ 500 km la mer est pleinement formée."],
+	["body/sea_wave_chop", T_FLOAT, 0.8, 0.0, 1.5, "Crêtes des vagues",
+		"Déplacement horizontal des vagues : 0 = vagues rondes (sinus), 0,8 = crêtes pointues et creux larges "
+		+ "comme en mer. Limité pour que les crêtes ne se retournent pas."],
+	["body/sea_near_mesh", T_BOOL, true, 0, 0, "Vagues en relief près de la caméra",
+		"Un maillage fin autour de la caméra (2 km) que les vagues soulèvent vraiment : les crêtes cachent la mer "
+		+ "derrière elles, la ligne d'horizon n'est plus plate de près. Décoché : vagues dessinées en normales "
+		+ "seulement (moins cher)."],
+	["body/sea_foam", T_BOOL, true, 0, 0, "Écume",
+		"Moutons blancs là où les crêtes se replient (le jacobien des vagues), en écume fraîche (albédo 0,7), sur la "
+		+ "part de la mer qui rend la lumière moyenne des moutons mesurée par Koepke (0,22 sur la couverture de "
+		+ "Monahan) : 0,09 % de la mer à 7 m/s, 1,2 % à 15 m/s ; de loin, la même part en statistique."],
+	# Ocean step 5: the shore (docs/SEA.md, Shore). Every one changed without rebuilding.
+	["body/sea_shallow_waves", T_BOOL, true, 0, 0, "Vagues limitées par leur longueur d'onde",
+		"En eau peu profonde, chaque vague est limitée selon sa propre longueur d'onde (spectre TMA : une vague ne "
+		+ "sent le fond qu'en dessous d'environ la moitié de sa longueur ; le déferlement ne retient que celles qui le "
+		+ "sentent) : les rides de quelques centimètres vivent sur 2 cm d'eau, la houle non. Décoché : l'ancien "
+		+ "plafond de l'étape 4 (hauteur < 0,78 x fond pour toutes les vagues ensemble : aucune ride sur la pellicule)."],
+	["body/sea_fine_ripples", T_BOOL, true, 0, 0, "Rides fines près de la caméra",
+		"Rides plus courtes que la plus petite vague dessinée (12 et 3 cm, vagues de capillarité), là où un pixel les "
+		+ "voit : elles prennent leur part des pentes statistiques du vent. Elles vivent sur une pellicule d'eau et "
+		+ "brisent le reflet de près. Décoché : comme à l'étape 4."],
+	["body/sea_sky_blur", T_BOOL, true, 0, 0, "Reflet du ciel flouté par les pentes",
+		"Le ciel reflété est lu dans une table (le ciel de l'atmosphère et la poussière du vent, vus de la mer sous la "
+		+ "caméra, refaite à chaque image) floutée selon les pentes que les vagues dessinées ne portent pas : une mer "
+		+ "ridée ne reflète plus le ciel comme un miroir parfait, et un rayon renvoyé sous l'horizon repart au-dessus "
+		+ "(la vague suivante). Moins cher que la marche du ciel par pixel. Décoché : miroir parfait (étape 4)."],
+	["body/sea_shore", T_ENUM, 1, 0, 2, "Vagues du rivage",
+		"Ce que font les vagues là où elles sentent le fond. Analytiques = des vagues de rivage calculées : crêtes "
+		+ "le long des lignes de profondeur (réfractées vers la côte), plus lentes et plus hautes en approchant, qui "
+		+ "déferlent à 0,78 x le fond et deviennent des rouleaux d'écume. Spectrales = les vagues de la mer elles-mêmes, "
+		+ "grossies par le haut-fond et aiguisées, qui déferlent là où une crête dépasse le fond (sans tourner vers la "
+		+ "côte ni ralentir). Aucune = l'étape 4. Il faut des vagues (« Vagues de la mer »).",
+		["Aucune", "Analytiques", "Spectrales"]],
+	["body/sea_swash", T_BOOL, true, 0, 0, "Jet de rive et sable mouillé",
+		"La ligne d'eau monte et descend sur la plage (niveau d'infragravité et jet de chaque vague, selon la pente du "
+		+ "rivage et la houle : Stockdon 2006), une lame d'eau mince avec son bord d'écume ; derrière elle le sable "
+		+ "reste brillant quelques secondes puis humide jusqu'à la laisse de la mer du moment, avec de fines lignes "
+		+ "d'écume au sommet de chaque jet. Remplace la bande humide fixe de la plage. Technique de près A seulement."],
+	["body/sea_caustics", T_BOOL, true, 0, 0, "Caustiques sur le fond",
+		"La lumière du soleil concentrée sur le fond par les vagues (réseau de lignes claires qui bouge), dans l'eau "
+		+ "peu profonde, calculée à partir des mêmes vagues. Technique de près A seulement."],
+	["body/sea_surf_irregular", T_BOOL, true, 0, 0, "Déferlement irrégulier",
+		"Étape 6 : chaque vague du rivage a sa propre hauteur et son propre écart avec la suivante, sa crête casse par "
+		+ "endroits sur sa longueur (là où elle ne déferle pas, elle continue en simple houle), et le sable n'est remué "
+		+ "que derrière les fronts qui déferlent, par nappes qui dérivent (l'eau reste claire entre elles). Sur une plage "
+		+ "calculée (« Plage calculée au rivage »), les vagues avancent sur sa vraie distance au rivage. Décoché : le "
+		+ "rivage de l'étape 5 (rouleaux réguliers, eau trouble uniforme). Changé sans reconstruire."],
+	# Ocean step 6: the beach computed in the game (ShoreProfile, docs/SEA.md, Computed beach). Baked into the
+	# terrain (mesh, collision, every height): seen once the view is started again. Only on a body whose PlanetData
+	# opts in (shore_profile); unset here = the planet's own values (PlanetData.shore_*).
+	["body/shore_profile", T_BOOL, true, 0, 0, "Plage calculée au rivage",
+		"Le sol exporté est corrigé en plage sur une bande de part et d'autre de la ligne d'eau (courbe 0 m) : vers la "
+		+ "mer un profil d'équilibre de Dean (1 m de fond à 30 m environ, 2,2 m à 100 m), vers la terre un estran en "
+		+ "pente jusqu'à une berme, puis une arrière-plage qui redescend doucement vers le sol exporté. La ligne d'eau "
+		+ "ne bouge pas ; rien sur une côte déjà raide (falaises). Seulement sur un corps dont PlanetData.shore_profile "
+		+ "est coché. Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_face_slope_pct", T_FLOAT, 5.0, 1.0, 15.0, "Pente de l'estran (%)",
+		"Pente de la plage entre la ligne d'eau et la berme (sable fin : 3 à 7 %). C'est aussi la pente du fond juste "
+		+ "sous l'eau. Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_berm_m", T_FLOAT, 1.8, 0.3, 4.0, "Hauteur de la berme (m)",
+		"Hauteur du haut de plage (la berme, où s'arrêtent les plus hautes vagues) au-dessus de la mer calme : 1,5 à "
+		+ "2 m. Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_back_slope_pct", T_FLOAT, 0.5, 0.0, 3.0, "Pente de l'arrière-plage (%)",
+		"Derrière la berme, le sol redescend de cette pente vers la terre jusqu'à retrouver le sol exporté (0 = haut "
+		+ "de plage plat). Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_dean_a", T_FLOAT, 0.11, 0.05, 0.25, "Profil de Dean : A (m^1/3)",
+		"Raideur du fond sous l'eau, profondeur = A x distance^(2/3) : 0,10 à 0,12 pour un sable fin à moyen, plus pour "
+		+ "un sable grossier (fond plus raide). Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_closure_m", T_FLOAT, 3.0, 0.5, 10.0, "Profondeur de raccord (m)",
+		"Le profil de Dean ne descend pas plus bas que cette profondeur ; au-delà, le fond exporté reprend là où il est "
+		+ "plus profond. Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_land_band_m", T_FLOAT, 400.0, 50.0, 2000.0, "Largeur côté terre (m)",
+		"Distance de la ligne d'eau jusqu'où la plage peut modifier le sol exporté, vers la terre (fondu sur ses "
+		+ "derniers 30 %). Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_sea_band_m", T_FLOAT, 3000.0, 100.0, 8000.0, "Largeur côté mer (m)",
+		"Distance de la ligne d'eau jusqu'où le profil de Dean peut creuser le fond exporté, vers le large (fondu sur "
+		+ "ses derniers 30 %). Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_steep_pct", T_FLOAT, 1.5, 0.3, 10.0, "Côte raide laissée telle quelle (%)",
+		"Là où le sol exporté est plus raide que cette pente (falaises, côtes rocheuses), la plage n'est pas posée "
+		+ "(fondu de 0,7 à 1,3 fois cette pente). Cuit dans le terrain : visible après avoir relancé la vue."],
+	["body/shore_fine_mesh", T_BOOL, true, 0, 0, "Maillage plus fin au rivage",
+		"Les chunks les plus fins qui tiennent la ligne d'eau sont coupés une fois de plus (11,5 m entre les sommets "
+		+ "au lieu de 23 m) et leur collision a deux fois plus de sommets : l'estran et la berme ont assez de sommets "
+		+ "pour se voir. Cuit dans le terrain : visible après avoir relancé la vue."],
+]
+
+## The body settings of the shore profile and the PlanetData property each one replaces for the session (NovaBody
+## .shore_overrides; a key ending in "_pct" is a percentage of the property's tan).
+const SHORE_KEYS := {
+	"body/shore_profile": "shore_profile",
+	"body/shore_face_slope_pct": "shore_face_slope",
+	"body/shore_berm_m": "shore_berm_m",
+	"body/shore_back_slope_pct": "shore_back_slope",
+	"body/shore_dean_a": "shore_dean_a",
+	"body/shore_closure_m": "shore_closure_m",
+	"body/shore_land_band_m": "shore_land_band_m",
+	"body/shore_sea_band_m": "shore_sea_band_m",
+	"body/shore_steep_pct": "shore_steep_slope",
+	"body/shore_fine_mesh": "shore_fine_mesh",
+}
 
 ## Ground settings: [key, kind, default, min, max, label, help].
 const GROUND := [
@@ -62,10 +220,19 @@ const GROUND := [
 	["ground/night_share", T_FLOAT, 0.0, 0.0, 1.0, "Couleur du soir : force",
 		"Une pierre caméléon (corindon au chrome et au vanadium) change de couleur quand la lumière rougit : 0 = la "
 		+ "même du matin au soir, 1 = les teintes ci-dessous quand l'étoile se couche, et toute la nuit."],
+	["ground/night_glow", T_FLOAT, 0.0, 0.0, 1.0, "Lueur de nuit",
+		"La lumière que ce sol rend de lui-même la nuit, dans ses couleurs du soir (le chrome du corindon). 0 = aucune. "
+		+ "Sous la mer de poussière la nuit est noire : 0,1 laisse deviner le sol, 0,3 l'éclaire franchement."],
 	["ground/night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : matière",
 		"Remplace la « Teinte de la matière » le soir et la nuit (voir la force ci-dessus)."],
 	["ground/layer2_night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : seconde matière",
 		"Remplace la teinte de la seconde matière le soir et la nuit."],
+	["ground/layer3_night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : troisième matière",
+		"Remplace la teinte de la troisième matière le soir et la nuit."],
+	["ground/far_color", T_COLOR, Color(0.0, 0.0, 0.0), 0, 0, "Couleur vue d'orbite",
+		"Un morceau de terrain ne porte que quatre sols : vu d'orbite, où il est immense, un cinquième n'a plus que la "
+		+ "couleur de son milieu. Celle-ci la remplace, pour qu'il se fonde dans ses voisins. Noir = celle du milieu. "
+		+ "Demande un relief (min < max). Cuit dans le terrain : visible après avoir relancé la vue."],
 	["ground/transition_m", T_FLOAT, 150.0, 0.0, 600.0, "Largeur des transitions (m)",
 		"Distance sur laquelle ce sol se mêle à ses voisins, de part et d'autre de la frontière, et sur "
 		+ "laquelle ses rochers débordent chez eux. 0 = au plus net que permet le maillage. "
@@ -81,6 +248,13 @@ const GROUND := [
 		+ "fondues aux bords, en suivant leur hauteur : plus de répétition visible, sans flou. Remplace "
 		+ "l'anti-répétition. Garder un grand motif (15 à 25 m) pour les grandes formes vues de loin et "
 		+ "un motif fin de près (3 m) pour le détail aux pieds."],
+	["ground/ripples", T_FLOAT, 0.0, 0.0, 1.0, "Rides de vent",
+		"Pour un sable : la première matière (son vent souffle vers le bas de l'image) est posée à plat dans le sens du "
+		+ "vent de la latitude, à trois tailles à la fois : le « Motif fin de près », la « Taille d'un motif », et de "
+		+ "loin huit fois cette taille. 0 = la pose ordinaire, 1 = des rides franches."],
+	["ground/overcast_shade", T_FLOAT, 0.0, 0.0, 1.0, "Modelé sous la mer de poussière",
+		"Sous la mer de poussière rien ne fait d'ombre et la lumière vient de partout : les pentes tournées vers "
+		+ "l'étoile sont éclaircies, les autres assombries. 0 = aucun modelé. Sans effet au soleil."],
 	["ground/parallax_cm", T_FLOAT, 0.0, 0.0, 40.0, "Relief simulé de près (cm)",
 		"Profondeur du relief que la texture simule près de la caméra (parallaxe en escalier, jusqu'à 30 m) : "
 		+ "pierres et fissures se masquent quand on bouge. 0 = aucun. Demande l'image occlusion / rugosité / "
@@ -107,6 +281,9 @@ const GROUND := [
 		"Couleur multipliée à la seconde matière (par exemple plus brune pour un sable humide). Blanc = aucune."],
 	["ground/layer2_roughness", T_FLOAT, 0.0, -1.0, 1.0, "Seconde matière : écart de rugosité",
 		"Ajouté à la rugosité de la seconde matière : négatif = plus brillante, positif = plus mate. 0 = la sienne."],
+	["ground/layer2_wet_bias", T_FLOAT, 0.0, 0.0, 1.0, "Seconde matière : suit l'humidité",
+		"0 = ses plages sont placées par le bruit seul ; 1 = elle couvre d'abord le sol mouillé (le bas de la "
+		+ "bande d'humidité), avec un bord bruité. Sa part du sol règle jusqu'où elle monte."],
 	["ground/layer3_share", T_FLOAT, 0.0, 0.0, 1.0, "Troisième matière : part du sol",
 		"Part du sol couverte par une troisième matière (graviers, poussière…), par plages, par-dessus les "
 		+ "deux premières. 0 = aucune."],
@@ -182,6 +359,13 @@ const GROUND := [
 		"Poussière dorée dans les fissures refermées de la roche. 0 = aucune."],
 	["ground/corundum_clarity", T_FLOAT, 0.8, 0.0, 1.0, "Corindon : limpidité",
 		"Combien l'œil voit de plans clairs et sombres sous la surface. 0 = roche opaque."],
+	["ground/wet_band_m", T_FLOAT, 0.0, 0.0, 200.0, "Humidité : hauteur de la bande (m)",
+		"Au-dessus du niveau de la mer du corps (réglage du corps), hauteur sur laquelle le sol passe de trempé "
+		+ "à sec : plus sombre, plus saturé et plus brillant en bas. 0 = jamais mouillé."],
+	["ground/wet_darkening", T_FLOAT, 0.65, 0.2, 1.0, "Humidité : clarté trempée",
+		"Part de la clarté que garde le sol trempé (un sable mouillé renvoie 0,6 à 0,7 de la lumière du sec)."],
+	["ground/wet_roughness", T_FLOAT, 0.3, 0.02, 1.0, "Humidité : rugosité trempée",
+		"Rugosité du sol trempé, au bas de la bande : l'eau entre les grains le rend lisse et brillant."],
 	["ground/relief_min_m", T_FLOAT, 0.0, -20.0, 0.0, "Relief : creux (m)",
 		"Le sol ondule entre ce creux et la bosse ci-dessous (vrai relief : maillage et collision). "
 		+ "Aplani sur les routes, nivelé sous les bâtiments. Creux = bosse = 0 : le relief du biome. "
@@ -223,10 +407,36 @@ const SCATTER := [
 		"0 = pas de minimum. Sinon la couche est faite de morceaux de falaise : posés seulement sur les parois d'un massif "
 		+ "plus raides que cet angle, couchés contre la roche (l'avant du modèle, +X, vers le haut de la pente). "
 		+ "À régler avec « Où » = Massif."],
+	["shore_min_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance min à la mer (m)",
+		"0 = sans minimum. Sinon rien n'est posé plus près de l'eau que cette distance (ni dans l'eau). Seulement sur un "
+		+ "corps qui a une plage calculée (PlanetData.shore_profile)."],
+	["shore_max_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance max à la mer (m)",
+		"0 = sans maximum. Sinon rien n'est posé plus loin dans les terres : laisse de mer, plantes de haut de plage."],
+	["bank_min_m", T_FLOAT, 0.0, -200.0, 500.0, "Distance min à une rivière (m)",
+		"Avec « Distance max à une rivière » : à partir de combien de mètres du bord de l'eau la couche est posée. "
+		+ "Sous 0 = dans le lit (gros blocs, galets)."],
+	["bank_max_m", T_FLOAT, 0.0, -200.0, 500.0, "Distance max à une rivière (m)",
+		"0 = la couche n'a rien à voir avec les rivières (elle n'est alors jamais posée dans l'eau). Sinon elle n'est posée "
+		+ "que le long des rivières, jusqu'à cette distance du bord. Réglée dans « Sol hors zone », elle vaut pour toutes "
+		+ "les rivières du corps, quel que soit le biome traversé."],
+	["bank_coarse", T_FLOAT, 0.0, -1.0, 3.0, "Rives de galets ou de limon",
+		"0 = toutes les rives. Au-dessus = seulement les rives au moins aussi caillouteuses (0,3 rivière large et lente, "
+		+ "1 torrent). Sous 0 = seulement les rives de limon, au plus aussi caillouteuses que cette valeur sans son signe. "
+		+ "2 = seulement les rives des marais, 3 = seulement celles des lacs, où aucune autre couche de rive ne pousse."],
+	["bank_face_m", T_FLOAT, 0.0, -1.0, 10.0, "Face à l'eau d'un marais (m)",
+		"0 = l'objet reste où il est tiré, tourné au hasard, posé sur le sol ; sous 0 = de même, mais il flotte sur l'eau. "
+		+ "Au-dessus, il glisse jusqu'à cette distance de l'eau, à la hauteur de la rive, "
+		+ "son avant (+X) tourné vers l'eau : les racines et les arbres modelés sur la rive (1,2 m pour ceux de Tarsis IV)."],
 	["clump_m", T_FLOAT, 0.0, 0.0, 5000.0, "Taille des amas (m)",
 		"0 = semis uniforme. Sinon les objets se regroupent en amas de cette taille, séparés par du sol dégagé."],
 	["clump_share", T_FLOAT, 0.35, 0.05, 1.0, "Part du sol en amas",
 		"Part du terrain couverte par les amas. Petit = quelques amas isolés ; 1 = partout."],
+	["spill_m", T_FLOAT, 0.0, 0.0, 5000.0, "Débord sur les voisins (m)",
+		"0 = la couche s'éclaircit à la lisière sur la largeur de transition du sol. Sinon elle s'éclaircit sur cette largeur-là, plus "
+		+ "loin chez les voisins : les arbres épars entre une forêt et une prairie."],
+	["clump_of", T_INT, 0, 0, 12, "Mêmes amas que la couche",
+		"0 = ses propres amas. Sinon le numéro d'une autre couche de la variante : celle-ci suit ses amas et ses clairières "
+		+ "(même « Taille des amas » et même « Part du sol » à régler). Pour les étages d'une même forêt."],
 	["like_ground", T_BOOL, true, 0, 0, "Teinte de la roche",
 		"L'objet prend la couleur de la roche de sa zone : un modèle sans texture porte aussi celles du sol, "
 		+ "un modèle texturé (roche scannée ou sculptée) garde les siennes. Décoche pour ne rien changer au modèle."],
@@ -237,7 +447,7 @@ const SCATTER := [
 	["view_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance de vue (m)",
 		"Au-delà, la couche n'est ni posée ni dessinée. 0 = automatique (120 fois la taille de l'objet). "
 		+ "Une valeur courte permet une couche dense de petits débris autour du joueur."],
-	["site", T_ENUM, 0, 0, 12, "Où",
+	["site", T_ENUM, 0, 0, 17, "Où",
 		"Partout = la couche est posée sur toute la variante, fonds de canyon compris. Sinon elle n'est posée que dans "
 		+ "ce relief, ou dans une de ses zones : Canyon = tout son fond (talus, replats, lit) ; pied des parois = "
 		+ "cônes d'éboulis, talus, replats et bord du lit contre les parois (blocs tombés, sable) ; milieu du lit = "
@@ -247,11 +457,15 @@ const SCATTER := [
 		+ "Mountain (rien n'y paraît, sa roche le recouvre) ; Massif : pied des parois = la bande où le massif sort "
 		+ "de la plaine (gros blocs, éboulis) ; pentes et arêtes = posée sur la roche du massif, sur ses pentes ou sur "
 		+ "ses arêtes et sommets. Canal du plateau = les canaux du corindon : pied des parois (à moins de 34 m) ou "
-		+ "milieu du fond. Liste : nova_sites.gd.",
+		+ "milieu du fond. Kopje = les tertres rocheux d'une plaine sèche (savane, steppe) ; sommet = leur dos. "
+		+ "Partout, et sur les massifs = les arbres du pays montent sur leurs pentes, jusqu'à la limite des arbres. "
+		+ "Éboulis = les pierres tombées au pied des parois d'un massif (Tarsis IV). Pitons = les tours de calcaire d'un massif "
+		+ "de collines boisées, avec leurs plantes. Liste : nova_sites.gd.",
 		["Partout", "Canyon", "Canyon : pied des parois", "Canyon : milieu du lit", "Hors des canyons", "Massif",
 				"Massif : pied des parois", "Massif : pentes", "Massif : arêtes et sommets", "Canal du plateau",
 				"Canal du plateau : pied des parois", "Canal du plateau : milieu du fond",
-				"Plateau : passages entre les grands blocs"]],
+				"Plateau : passages entre les grands blocs", "Kopje", "Kopje : sommet", "Partout, et sur les massifs",
+				"Massif : éboulis sous les parois", "Massif : pitons de calcaire"]],
 	["seed", T_INT, 0, 0, 999999, "Graine",
 		"Change la disposition sans changer la densité. Même graine = mêmes positions pour tous."],
 ]
@@ -262,9 +476,54 @@ static func scatter_key(slot: int, field: String) -> String:
 	return "scatter/s%d/%s" % [slot, field]
 
 
+## The grass (GrassField): true blades drawn round the camera by the graphics card, on every kind of zone that turns it on.
+## Changed without rebuilding the terrain.
+const GRASS := [
+	["grass/enabled", T_BOOL, false, 0, 0, "Herbe",
+		"De vrais brins d'herbe autour de la caméra, calculés à chaque image par la carte graphique (rien en mémoire, rien sur le "
+		+ "réseau : la même prairie pour tous les joueurs). Il faut Forward+."],
+	["grass/height_m", T_FLOAT, 0.7, 0.05, 2.5, "Hauteur (m)", "Hauteur des plus grands brins, sans les épis."],
+	["grass/spread", T_FLOAT, 0.45, 0.0, 0.95, "Écart de hauteur", "0 = une pelouse tondue ; plus haut = des brins de toutes les tailles."],
+	["grass/width_mm", T_FLOAT, 7.0, 1.0, 40.0, "Largeur d'un brin (mm)", "Herbe fine de savane : 5 à 7 ; prairie grasse : 8 à 12."],
+	["grass/density", T_FLOAT, 0.9, 0.0, 1.0, "Densité", "Part des 500 places par mètre carré qui portent un brin. Moins = moins cher."],
+	["grass/tufts", T_FLOAT, 0.6, 0.0, 1.0, "Touffes",
+		"0 = un tapis égal ; 0,9 = des touffes, chacune sa hauteur et sa pose ; 1 = des mottes séparées, comme en steppe."],
+	["grass/bare", T_FLOAT, 0.2, 0.0, 1.0, "Sol nu", "Part du sol laissée nue, par taches."],
+	["grass/patch_m", T_FLOAT, 12.0, 1.0, 200.0, "Taille des taches (m)", "Taille des endroits drus et des endroits maigres ou nus."],
+	["grass/lean_deg", T_FLOAT, 28.0, 0.0, 85.0, "Pose penchée (°)", "De combien un brin retombe sans vent."],
+	["grass/stiffness", T_FLOAT, 1.0, 0.3, 5.0, "Raideur", "Plus haut = le vent la plie moins."],
+	["grass/dry", T_FLOAT, 0.3, 0.0, 1.0, "Part d'herbe sèche", "Brins et touffes secs, et pointes sèches des brins verts."],
+	["grass/ears", T_FLOAT, 0.03, 0.0, 0.5, "Épis", "Part des brins qui sont une tige avec son épi."],
+	["grass/flowers", T_FLOAT, 0.0, 0.0, 0.5, "Fleurs", "Part des brins qui sont une fleur (par plages)."],
+	["grass/clear_of", T_INT, 0, 0, 12, "Clairières de la couche",
+		"0 = l'herbe pousse partout. Sinon le numéro d'une couche d'objets en amas de la même zone (les arbres) : l'herbe est drue "
+		+ "dans ses clairières et rare sous elle."],
+	["grass/under_trees", T_FLOAT, 0.12, 0.0, 1.0, "Herbe sous les arbres",
+		"Avec « Clairières de la couche » : part de l'herbe qui reste sous les arbres."],
+	["grass/sea_m", T_FLOAT, 1.5, -100.0, 500.0, "Au-dessus de la mer (m)", "Pas d'herbe plus bas que cette hauteur au-dessus de la mer."],
+	["grass/shore_min_m", T_FLOAT, 0.0, 0.0, 5000.0, "Distance min à la mer (m)", "Pas d'herbe plus près du rivage. 0 = pas de limite."],
+	["grass/shore_max_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance max à la mer (m)",
+		"Pas d'herbe plus loin du rivage : une herbe de dune. Le sol garde alors son sable entre les touffes. 0 = pas de limite."],
+	["grass/root_color", T_COLOR, Color(0.24, 0.27, 0.10), 0, 0, "Couleur du pied", "Couleur des brins près du sol."],
+	["grass/tip_color", T_COLOR, Color(0.46, 0.55, 0.21), 0, 0, "Couleur des pointes", "Couleur des brins vers le haut."],
+	["grass/dry_color", T_COLOR, Color(0.70, 0.60, 0.34), 0, 0, "Couleur sèche", "Couleur des brins secs et des pointes sèches."],
+	["grass/ear_color", T_COLOR, Color(0.74, 0.65, 0.42), 0, 0, "Couleur des épis", "Couleur des épis."],
+	["grass/flower_color", T_COLOR, Color(0.9, 0.85, 0.95), 0, 0, "Couleur des fleurs", "Couleur des pétales."],
+	["grass/through", T_FLOAT, 0.55, 0.0, 1.0, "Lumière à travers",
+		"Lumière que les brins laissent passer : l'herbe qui s'allume à contre-jour."],
+	["grass/gloss", T_FLOAT, 0.5, 0.0, 1.0, "Brillance", "Reflet du soleil sur les brins."],
+]
+
+
 ## The schema row of [param key] ([key, kind, default, min, max, label, help]), or [] when unknown.
 static func field(key: String) -> Array:
 	for f: Array in GROUND:
+		if f[0] == key:
+			return f
+	for f: Array in BODY:
+		if f[0] == key:
+			return f
+	for f: Array in GRASS:
 		if f[0] == key:
 			return f
 	if key.begins_with("scatter/s"):
@@ -305,7 +564,7 @@ static func coerce(key: String, value: Variant) -> Variant:
 			return clampi(int(value), int(f[3]), int(f[4]))
 		T_BOOL:
 			return bool(value)
-		T_TEXTURE:
+		T_TEXTURE, T_MATERIAL:
 			return str(value) if value != null else ""
 		T_COLOR:
 			return _color(value)

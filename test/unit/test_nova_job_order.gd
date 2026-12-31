@@ -69,3 +69,14 @@ func test_a_chunk_is_not_asked_for_the_layers_of_the_variants_it_lacks() -> void
 	assert_true(terrain._nova_can_stand(mi, 0))
 	assert_false(terrain._nova_can_stand(mi, 1), "no such ground round the chunk")
 	assert_true(terrain._nova_can_stand(mi, 2), "a landform's layer crosses every ground")
+
+
+func test_layers_of_few_cells_are_laid_together() -> void:
+	var many := PlanetTerrain.NOVA_JOB_CELLS
+	var cells := PackedInt64Array([64, many, 256, 0, many + 1, 16])
+	var views := PackedFloat32Array([1500.0, 75.0, 230.0, 16000.0, 70.0, 230.0])
+	var jobs := PlanetTerrain.nova_job_layers(PackedInt32Array([0, 1, 2, 3, 4, 5]), cells, views)
+	assert_eq(jobs, [PackedInt32Array([3, 0, 2, 5]), PackedInt32Array([1]), PackedInt32Array([4])] as Array[PackedInt32Array],
+			"the few together, the farthest seen first; what looks at many cells by itself")
+	assert_eq(PlanetTerrain.nova_job_layers(PackedInt32Array([2]), cells, views), [PackedInt32Array([2])] as Array[PackedInt32Array])
+	assert_eq(PlanetTerrain.nova_job_layers(PackedInt32Array(), cells, views).size(), 0, "nothing owed, nothing laid")

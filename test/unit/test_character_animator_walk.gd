@@ -12,6 +12,7 @@ class Body:
 	var locomotion_sample: Dictionary = {}
 	var datapad_raised: bool = false
 	var floating: bool = false
+	var swimming: int = 0
 	var emote_key: String = ""
 	var vault_key: String = ""
 

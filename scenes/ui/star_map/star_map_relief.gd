@@ -800,7 +800,7 @@ static func _manifest(body_key: String) -> Dictionary:
 	if known != null:
 		return known
 	var out: Dictionary = {}
-	var path: String = "%s/%s_chunks/manifest.json" % [EXPORT_ROOT, body_key]
+	var path: String = PlanetData.manifest_path("%s/%s_chunks" % [EXPORT_ROOT, body_key], _cached_version(body_key))
 	if FileAccess.file_exists(path):
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if typeof(parsed) == TYPE_DICTIONARY:

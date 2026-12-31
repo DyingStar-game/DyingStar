@@ -163,11 +163,67 @@ func test_an_unpublished_tile_is_absent_once_its_map_is_known() -> void:
 	assert_eq(pack.tile_state(32, 0), ModifierPack.TILE_ABSENT, "a level the pack has not")
 
 
+## Overwrites the cached file of a tile with bytes that are no tile.
+func _damage(pack: RemoteModifierPack, nside: int, ipix: int) -> void:
+	var f := FileAccess.open(pack.source.tile_cache_path(nside, ipix), FileAccess.WRITE)
+	f.store_string("not a tile, only something of its size")
+	f.close()
+
+
+func test_a_damaged_tile_comes_back_from_the_service() -> void:
+	_publish()
+	var pack := _open()
+	assert_true(pack.source.fetch_now(64, 100))
+	_damage(pack, 64, 100)
+	assert_true(pack.read_tile(64, 100).is_empty())
+	assert_eq(pack.tile_state(64, 100), ModifierPack.TILE_PENDING, "dropped, so asked for again")
+	assert_true(pack.source.fetch_now(64, 100))
+	assert_false(pack.read_tile(64, 100).is_empty())
+
+
+func test_a_floor_tile_that_could_not_be_read_is_not_remembered_as_bare_ground() -> void:
+	_publish()
+	var pack := _open()
+	var data := PlanetData.new()
+	data._modifier_pack = pack
+	data._modifier_pack_tried = true
+	var kept := FileAccess.get_file_as_bytes(pack.source.tile_cache_path(1, 3))
+	_damage(pack, 1, 3)
+	data.climb_reset()
+	assert_eq(data.populate_zones_at(16, 3 * 256).size(), 0, "nothing to read")
+	assert_gt(data.climb_count(), 0, "the mesh built with it is provisional: never cached")
+	AtomicFile.write_buffer(pack.source.tile_cache_path(1, 3), kept)
+	data.climb_reset()
+	assert_eq(data.populate_zones_at(16, 3 * 256).size(), 1, "the zone is back as soon as its tile is")
+	assert_eq(data.climb_count(), 0)
+
+
 func test_no_manifest_no_pack() -> void:
 	_publish("modifiers", false)
 	var src := _source()
 	assert_true(src.open_planet(BASE, BODY))
 	assert_false(RemoteModifierPack.new().open_source(src))
+
+
+## A body whose modifiers are the pack of the test.
+class BodyOfPack extends PlanetData:
+	var pack: RemoteModifierPack = null
+
+	func get_modifier_pack() -> Variant:
+		return pack
+
+
+func test_a_trip_reads_the_tile_an_earlier_run_left_on_disk() -> void:
+	# Its presence map is not in memory after a restart, and the pack reads no tile without it: the trip to a
+	# mountain ended 770 m under its rock (29/12).
+	_publish()
+	assert_true(_open().source.fetch_now(64, 100), "an earlier run")
+	var data := BodyOfPack.new()
+	data.export_nside = 64
+	data.pack = _open()
+	assert_true(data.pack.read_tile(64, 100).is_empty(), "on disk, and not read")
+	TeleportGround.ensure_tile(data, HEALPix.pix2vec_nest(64, 100))
+	assert_false(data.pack.read_tile(64, 100).is_empty(), "the traveller's ground is the real one")
 
 
 func test_an_elevation_body_is_not_a_modifier_pack() -> void:

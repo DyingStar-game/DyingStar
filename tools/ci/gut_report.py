@@ -9,12 +9,16 @@ Fails (exit 1) when:
   - the XML is missing or unreadable (the engine died during the run);
   - any test failed;
   - the console output shows a test script that failed to load;
-  - no test ran at all.
+  - no test ran at all;
+  - a script named by --expect is in none of the reports.
+
+A run split over several processes (run_gut_parallel.py) gives one --xml and one --log each: they are
+judged together, and one missing report fails the run.
 
 Writes a Markdown summary (failures, scripts not loaded, slowest scripts) to --summary, which the
 workflow points at $GITHUB_STEP_SUMMARY.
 
-Usage: gut_report.py --xml results.xml --log gut.log [--summary out.md]
+Usage: gut_report.py --xml results.xml --log gut.log [--xml … --log …] [--expect script…] [--summary out.md]
 Python 3 standard library only.
 """
 
@@ -62,15 +66,30 @@ def read_not_loaded(log_path):
         return None
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--xml", required=True)
-    parser.add_argument("--log", required=True)
-    parser.add_argument("--summary")
-    args = parser.parse_args()
+def read_all(xml_paths):
+    """read_results over every report, as one run; None as soon as one is unreadable."""
+    reports = [read_results(path) for path in xml_paths]
+    if None in reports:
+        return None
+    return (sum(r[0] for r in reports), sum(r[1] for r in reports), sum(r[2] for r in reports),
+            [case for r in reports for case in r[3]], [entry for r in reports for entry in r[4]])
 
-    results = read_results(args.xml)
-    not_loaded = read_not_loaded(args.log)
+
+def read_all_not_loaded(log_paths):
+    found = [read_not_loaded(path) for path in log_paths]
+    return None if None in found else sorted({path for paths in found for path in paths})
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--xml", required=True, action="append")
+    parser.add_argument("--log", required=True, action="append")
+    parser.add_argument("--expect", nargs="+", default=[], help="scripts that must be in the reports")
+    parser.add_argument("--summary")
+    args = parser.parse_args(argv)
+
+    results = read_all(args.xml)
+    not_loaded = read_all_not_loaded(args.log)
     lines = ["## GUT"]
     ok = results is not None and not_loaded is not None
     if results is None:
@@ -90,6 +109,15 @@ def main():
                 first = first.replace("|", "\\|")
                 lines.append(f"| `{script}` | `{case}` | {first} |")
                 print(f"::error title=GUT {script}::{case}: {first}")
+        # What did not load is told below, by its own name
+        ran = {name for _time, name in times} | {path.removeprefix("res://") for path in not_loaded or []}
+        never_ran = sorted(set(args.expect) - ran)
+        if never_ran:
+            ok = False
+            lines += ["", "### Test scripts in no report (never ran)", ""]
+            lines += [f"- `{path}`" for path in never_ran]
+            for path in never_ran:
+                print(f"::error title=GUT script not run::{path} is in no report: none of its tests ran")
         times.sort(reverse=True)
         lines += ["", f"### Slowest {SLOWEST} scripts (time in their tests; before_all is not counted)", "",
                   "| s | Script |", "|---:|---|"]

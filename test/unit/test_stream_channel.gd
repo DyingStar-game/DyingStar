@@ -142,3 +142,52 @@ func test_two_threads_resolving_at_once_fetch_the_manifest_once() -> void:
 	assert_eq(calls[0], 1, "the second caller must take the first's manifest")
 	assert_eq(got[0].get("tarsis_3.lines", {}).get("data_version"), "b")
 	assert_eq(got[1].get("tarsis_3.lines", {}).get("data_version"), "b")
+
+
+func test_two_tile_services_live_side_by_side() -> void:
+	# A body with a tile override reads another service than the rest of the process: each service
+	# keeps its manifest, and a body is described by the one it was resolved on.
+	var calls := {}
+	var serve := func(base: String, planets: Dictionary) -> Callable:
+		var body := JSON.stringify({"planets": planets}).to_utf8_buffer()
+		return func(u: String) -> Array:
+			calls[base] = int(calls.get(base, 0)) + 1
+			return [200, body] if u.begins_with(base) else [404, PackedByteArray()]
+	var local: Callable = serve.call("http://local", {"alpha": {"data_version": "L"}})
+	var team: Callable = serve.call("http://team", {"alpha": {"data_version": "T"},
+			"beta": {"data_version": "B"}})
+	assert_eq(StreamChannel.resolve("http://local", local, "alpha").size(), 1)
+	assert_eq(StreamChannel.resolve("http://team", team, "beta").size(), 2)
+	for _i in 3:
+		StreamChannel.resolve("http://local", local, "alpha")
+		StreamChannel.resolve("http://team", team, "beta")
+	assert_eq(calls, {"http://local": 1, "http://team": 1}, "one request per service")
+	assert_eq(StreamChannel.entry_for("alpha").get("data_version"), "L")
+	assert_eq(StreamChannel.entry_for("beta").get("data_version"), "B")
+	assert_ne(StreamChannel.fingerprint("alpha"), StreamChannel.fingerprint("beta"))
+	assert_string_contains(StreamChannel.fingerprint("beta"), "corps=2")
+
+
+func test_the_version_served_is_known_once_a_manifest_was_read() -> void:
+	assert_eq(StreamChannel.version_of("beta"), "", "nothing read, and nothing asked")
+	StreamChannel.resolve("http://h", _manifest({"alpha": {"data_version": "a"}, "beta": {"data_version": "b"}}), "alpha")
+	assert_eq(StreamChannel.version_of("beta"), "b", "one manifest tells every body's")
+	assert_eq(StreamChannel.version_of("gamma"), "", "not published on this channel")
+
+
+func test_an_override_is_looked_up_by_the_base_body_name() -> void:
+	var cfg := ConfigFile.new()
+	assert_eq(cfg.parse('[tarsis_4]\ntiles_url="http://127.0.0.1:8085"\nchannel="unstable"\n'
+			+ '[tarsis_5]\nchannel=" "\n[tarsis_6]\nchannel="prod"\n'), OK)
+	var table := StreamChannel.parse_overrides(cfg)
+	assert_eq(table.keys(), ["tarsis_4", "tarsis_6"], "a section with blank keys only is dropped")
+	var want := {"tiles_url": "http://127.0.0.1:8085", "channel": "unstable"}
+	for body: String in ["tarsis_4", "tarsis_4.mod", "tarsis_4.lines"]:
+		assert_eq(StreamChannel.lookup(body, table), want, body)
+	assert_eq(StreamChannel.lookup("tarsis_6", table), {"channel": "prod"})
+	assert_eq(StreamChannel.lookup("tarsis_3", table), {})
+	assert_eq(StreamChannel.lookup("tarsis_3", {}), {})
+
+
+func test_no_body_has_no_override() -> void:
+	assert_eq(StreamChannel.override_for(""), {})

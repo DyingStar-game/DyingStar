@@ -1,0 +1,14 @@
+{
+ "nom": "arbrisseau_1",
+ "etage": "sous_etage",
+ "tronc": true,
+ "hauteur": 3.19,
+ "rayon_h": 1.77,
+ "triangles": [
+  15997,
+  4597,
+  1146,
+  288
+ ],
+ "pres": true
+}

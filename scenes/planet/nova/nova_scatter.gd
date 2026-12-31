@@ -31,6 +31,16 @@ const COLLISION_DEBUG := preload("res://scenes/planet/nova/nova_scatter_collisio
 const NovaSites := preload("res://scenes/planet/nova/nova_sites.gd")
 const NovaLay := preload("res://scenes/planet/nova/nova_lay.gd")
 const NovaWind := preload("res://scenes/planet/nova/nova_wind.gd")
+## The jungle's plants (Tarsis 4): a model with its figures beside it (the workshop's flore.py) is laid like any other, and
+## drawn by the graphics card's own sorting (FoliageField) instead of a MultiMesh a block (build_node).
+const Foliage := preload("res://scenes/planet/nova/foliage/foliage_library.gd")
+const Cyclone := preload("res://scenes/planet/weather/cyclone.gd")
+const FoliageField := preload("res://scenes/planet/nova/foliage/foliage_field.gd")
+const FoliageBlock := preload("res://scenes/planet/nova/foliage/foliage_block.gd")
+## A plant keeps clear of a road or a wall by its trunk, not by its crown (m, at most).
+const PLANT_REACH_M := 2.0
+## The plants that grow on a great model, its cliffs and its top (KarstTower): laid with it, on the server too.
+const KarstTower := preload("res://scenes/planet/nova/karst_tower.gd")
 ## A layer of a canyon (sites "canyon…"): its rubble is the rock of its walls (canyon_rock.gdshaderinc), in the tone of the
 ## ground they are cut in.
 const CANYON_TINT_META := &"nova_canyon_tint"
@@ -39,6 +49,20 @@ const CANAL_TINT_META := &"nova_canal_tint"
 ## A massif layer's dressed model (sites "massif…"): made in the massif's rock colour (MASSIF_ROCK), each block then
 ## takes only part of the ground's hue, as the massif's rock does (dm_massif.gdshader), and a hue of its own.
 const MASSIF_TINT_META := &"nova_massif_tint"
+## A plant seen from farther than this (m) stands on no top or crest of a massif, that is where the rock this far (m) around it
+## lies lower, on the average, by more than this (m): its trunk too thin to be drawn, its crown hung in the air.
+const AFAR_VIEW_M := 4000.0
+const AFAR_GROUND_M := 120.0
+const AFAR_FALL_M := 6.0
+## A plant reaching farther than this (m) from its middle is a grove: it lies on the plane of the slope, which the rock leaves by
+## no more than this share of that reach.
+const GROVE_REACH_M := 40.0
+const GROVE_GAP_SHARE := 0.12
+## A piece of the far carpet on a massif: its crowns may stand so far (a share of half its side) over the rock, no more, and it
+## lies this much (m) lower than on the plain, and lower still once cut: its edge shows that its trees have no trunks.
+const SHEET_GAP_SHARE := 0.13
+const SHEET_SINK_M := 12.0
+const SHEET_CUT_SINK_M := 22.0
 ## A massif layer's block: where its first object stands (m, planet frame).
 const MASSIF_AT_META := &"nova_massif_at"
 ## The massif's rock as its fine mesh draws it at mid-height (dm_massif.gdshader, linear).
@@ -55,6 +79,8 @@ const WALL_MIN_M := 60.0
 const WALL_GAP_SHARE := 0.2
 ## How far (rad, in all) a massif piece's heading strays from straight up the slope.
 const MASSIF_YAW_SPREAD := 0.5
+## The same for what faces a marsh's water ("bank_face"), rad.
+const BANK_YAW_SPREAD := 0.4
 ## The same for a piece of cliff: neighbours of one wall line up into one band.
 const WALL_YAW_SPREAD := 0.2
 ## load_mesh's meshes by path, in the game ([mesh or null]); guarded: the scatter's layers are read on a worker.
@@ -77,6 +103,11 @@ const BLOCK_M := 200.0
 const SHORT_VIEW_M := 100.0
 const SHORT_BLOCK_M := 100.0
 const MAX_BLOCKS := 8
+## The engine gives a whole MultiMesh one level of detail, that of its nearest side: the block of the stones' carpets the camera
+## stands on (Tarsis 4's screes, 475 carpets of 10 000 triangles) was drawn at its finest to its far end. A block of more
+## triangles than this at its finest is cut in cells this wide (m), each with its own level and its own place in the view.
+const HEAVY_TRIANGLES := 500000
+const HEAVY_CELL_M := 46.0
 ## The rocks' fade in (nova_rock.gdshader) measures distances in the planet's frame, positions split in whole
 ## cells of this size and a rest: both parts are exact in the shader's single floats.
 const FADE_CELL_M := 1024.0
@@ -228,6 +259,46 @@ static func clump_weight(layer_seed: int, face: int, fx: float, fy: float, cells
 	return smoothstep(1.0 - share - CLUMP_SOFT, 1.0 - share + CLUMP_SOFT, noise)
 
 
+## Which of the nine points of a piece of the far carpet (sheet_cover's) lie in the clumps its layer follows: the clearings of a forest
+## are open from afar too. It stands at unit [param up], cell position ([param fx], [param fy]) of [param face] at level [param nside],
+## turned by [param yaw]; [param half]: half its side, as an angle; the clumps as clump_weight takes them.
+static func clump_cover(d: Dictionary, face: int, fx: float, fy: float, up: Vector3, yaw: float, half: float) -> int:
+	var nside: int = d.nside
+	# The cells' own axes on the ground there, and the piece's among them.
+	var ex := HEALPix._face_xy_to_vec(face, fx + 0.5, fy, nside) - HEALPix._face_xy_to_vec(face, fx - 0.5, fy, nside)
+	var ey := HEALPix._face_xy_to_vec(face, fx, fy + 0.5, nside) - HEALPix._face_xy_to_vec(face, fx, fy - 0.5, nside)
+	var xx := ex.dot(ex)
+	var yy := ey.dot(ey)
+	var xy := ex.dot(ey)
+	var det := xx * yy - xy * xy
+	var frame := _basis_on(up, yaw)
+	var ax := (frame.x.dot(ex) * yy - frame.x.dot(ey) * xy) / det * half
+	var ay := (frame.x.dot(ey) * xx - frame.x.dot(ex) * xy) / det * half
+	var bx := (frame.z.dot(ex) * yy - frame.z.dot(ey) * xy) / det * half
+	var by := (frame.z.dot(ey) * xx - frame.z.dot(ex) * xy) / det * half
+	var out := 0
+	for i in 9:
+		@warning_ignore("integer_division")
+		var v := i / 3 - 1
+		var u := i % 3 - 1
+		out |= int(clump_weight(d.clump_seed, face, fx + u * ax + v * bx, fy + u * ay + v * by, d.clump_cells, d.clump_share) >= 0.5) << i
+	return out
+
+
+## The clumps layer [param slot] of variant [param v] stands in, for what grows between them (GrassField): {seed, share, m: their size,
+## cell_m: its cells'}. Empty when it has none.
+static func clumps_of(body: NovaBody, v: Dictionary, slot: int) -> Dictionary:
+	var id: int = v.id
+	var size := float(body.resolve(id, NovaSchema.scatter_key(slot, "clump_m"))) if slot > 0 else 0.0
+	if size <= 0.0 or not bool(body.resolve(id, NovaSchema.scatter_key(slot, "enabled"))):
+		return {}
+	var follows := int(body.resolve(id, NovaSchema.scatter_key(slot, "clump_of")))
+	var of := follows if follows > 0 else slot
+	return {"seed": _layer_seed(str(v.key), int(body.resolve(id, NovaSchema.scatter_key(of, "seed"))), of), "m": size,
+			"share": float(body.resolve(id, NovaSchema.scatter_key(slot, "clump_share"))),
+			"cell_m": float(body.resolve(id, NovaSchema.scatter_key(slot, "cell_m")))}
+
+
 ## The Graphics option a scatter layer's view distance follows (DrawRange): its blocks are drawn, and laid
 ## (PlanetTerrain), that much farther or nearer.
 const VIEW_OPTION := "terrain_distance"
@@ -248,8 +319,10 @@ static var _cells_native_mutex := Mutex.new()
 ## CELL_ROW doubles each, within the blocks of [param mask] ([param blocks] × [param blocks] of them, bit
 ## bx + by × blocks; ALL_BLOCKS: all). The reference of NovaCellsNative.CellsInBlocks, which returns the same numbers
 ## bit for bit.
-static func cell_survivors(layer_seed: int, density: float, face: int, x0: int, y0: int, r: int,
-		clump_cells: int, clump_share: float, blocks: int = 1, mask: int = ALL_BLOCKS) -> PackedFloat64Array:
+## [param clump_seed]: the layer whose clumps are followed (-1: the layer's own).
+static func cell_survivors(layer_seed: int, density: float, face: int, x0: int, y0: int, r: int,  # gdlint: ignore=function-arguments-number
+		clump_cells: int, clump_share: float, blocks: int = 1, mask: int = ALL_BLOCKS, clump_seed: int = -1) -> PackedFloat64Array:
+	var clumps := clump_seed if clump_seed >= 0 else layer_seed
 	var out := PackedFloat64Array()
 	for cy in r:
 		@warning_ignore("integer_division")
@@ -267,7 +340,7 @@ static func cell_survivors(layer_seed: int, density: float, face: int, x0: int, 
 			var fx := float(ix) + unit(h, 1)
 			var fy := float(iy) + unit(h, 2)
 			var u_edge := unit(h, 6)
-			if clump_cells > 1 and u_edge >= clump_weight(layer_seed, face, fx, fy, clump_cells, clump_share):
+			if clump_cells > 1 and u_edge >= clump_weight(clumps, face, fx, fy, clump_cells, clump_share):
 				continue
 			out.append_array([cx, cy, fx, fy, unit(h, 3), unit(h, 4), unit(h, 5), u_edge, unit(h, 7), unit(h, 8),
 					unit(h, 9)])
@@ -275,19 +348,20 @@ static func cell_survivors(layer_seed: int, density: float, face: int, x0: int, 
 
 
 ## cell_survivors, from the C# twin when it is there (NativeScript: a stale assembly falls back).
-static func _survivors(layer_seed: int, density: float, face: int, x0: int, y0: int, r: int, clump_cells: int,
-		clump_share: float, blocks: int = 1, mask: int = ALL_BLOCKS) -> PackedFloat64Array:
+static func _survivors(layer_seed: int, density: float, face: int, x0: int, y0: int, r: int,  # gdlint: ignore=function-arguments-number
+		clump_cells: int, clump_share: float, blocks: int = 1, mask: int = ALL_BLOCKS, clump_seed: int = -1) -> PackedFloat64Array:
 	if native_cells:
 		_cells_native_mutex.lock()
 		if not _cells_native_tried:
 			_cells_native_tried = true
-			var script := NativeScript.load_usable("res://scenes/planet/native/NovaCellsNative.cs", ["CellsInBlocks"])
+			var script := NativeScript.load_usable("res://scenes/planet/native/NovaCellsNative.cs", ["CellsInBlocks", "CellsInClumps"])
 			_cells_native = script.new() if script != null else null
 		var native: Object = _cells_native
 		_cells_native_mutex.unlock()
 		if native != null:
-			return native.CellsInBlocks(layer_seed, density, face, x0, y0, r, clump_cells, clump_share, blocks, mask)
-	return cell_survivors(layer_seed, density, face, x0, y0, r, clump_cells, clump_share, blocks, mask)
+			return native.CellsInClumps(layer_seed, clump_seed if clump_seed >= 0 else layer_seed, density, face, x0, y0, r, clump_cells,
+					clump_share, blocks, mask)
+	return cell_survivors(layer_seed, density, face, x0, y0, r, clump_cells, clump_share, blocks, mask, clump_seed)
 
 
 ## The colour of variant [param id]'s rock as the ground wears it: towards the light tint of the rock
@@ -358,6 +432,17 @@ static func _wear_massif_rock(mmi: MultiMeshInstance3D, data: RefCounted, center
 	mmi.set_instance_shader_parameter("dm_tile_origin", center - zone.dm.Centre() * data.radius)
 	mmi.set_instance_shader_parameter("plaine_instance",
 			first.length() - data.radius - MountainRelief.dm_massif_surface(data, first.normalized()).x)
+
+
+## The blocks of [param mmi], models with a rock of their own to colour, take that of the Earth-like massif they lie on.
+static func _wear_earth_rock(mmi: MultiMeshInstance3D) -> void:
+	var planet := Planet.of(mmi)
+	if planet == null or planet.planet_data == null:
+		return
+	var first: Vector3 = mmi.get_meta(MASSIF_AT_META)
+	var zone: MountainRelief.Zone = MountainRelief.dm_massif_at(planet.planet_data, first.normalized())[1]
+	if zone != null and not zone.earth.is_empty():
+		MountainRelief.DM_EARTH.dress(mmi, zone.earth, zone.prm.seed)
 
 
 ## Dressed mesh [param m] of a massif layer: its rock surfaces take the massif's rock colour (MASSIF_ROCK) at variant
@@ -600,7 +685,7 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 		return PlanetChunk.nova_variant_in(tiles[tile], dir)
 	var candidates := {}
 	if nside >= en:
-		for tile in PlanetChunk.nova_tiles_within(data, nside, ipix, nova.max_transition_m()):
+		for tile in PlanetChunk.nova_tiles_within(data, nside, ipix, nova.max_spill_m()):
 			var covered := false
 			for z: Dictionary in PlanetChunk.nova_zones_of(data, en, tile):
 				candidates[nova.variant_id_for_zone(z)] = true
@@ -615,6 +700,8 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 	out["cut"] = cut
 	out["ground_at"] = cut.height
 	out["ground_radius"] = data.radius
+	if data.sea_surface:
+		out["sea_radius"] = data.radius + data.sea_level()
 	var clearance := NovaClearance.for_chunk(data, nside, ipix)
 	if clearance != null:
 		out["clearance"] = clearance
@@ -626,6 +713,10 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 		var c_dir := HEALPix.pix2vec_nest(nside, ipix)
 		if not data.shores_near(c_dir, 0.75 * data.radius * sqrt(PI / 3.0) / float(nside)).is_empty():
 			out["shore"] = data._shore_native
+	if data.shore_on():
+		out["shore_x"] = data.shore_distance_sampler()
+	if data.river_banks_near(nside, ipix):
+		out["river"] = data._river_native
 	var sites := NovaSites.chunk_context(data, nside, ipix)
 	if not sites.is_empty():
 		out["sites"] = sites
@@ -634,6 +725,20 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 	if said != null:
 		out["lay"] = said
 	return out
+
+
+## sheet_cover: all nine points, its corners and its middle; and what tells a piece's row from a plant's (its 13th number,
+## foliage_cull.glsl: no plant stands so far, m, from its chunk's middle).
+const SHEET_WHOLE := 511
+const SHEET_CROSS := 341
+const SHEET_MARK := 1.0e6
+
+
+## No plant stands nearer the sea than this (m), but those a layer keeps to the shore's belt; asked of those that stand on the drawn ground
+## lower than SEA_ASK_M over the sea. Without a shore profile: lower than PLANT_OVER_SEA_M over it.
+const PLANT_INLAND_M := 2.0
+const SEA_ASK_M := 30.0
+const PLANT_OVER_SEA_M := 0.3
 
 
 ## Everything a worker needs to lay one layer: plain values and loaded meshes, read-only.
@@ -658,6 +763,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 			var spans := PackedFloat32Array()  # how far from its cell's point: off-centre models, pieces moved up a slope
 			var up_slope := MASSIF_INTO_SLOPE if NovaSites.id_of(int(of.call("site"))).begins_with("massif") else 0.0
 			var solid_scales := PackedFloat32Array()  # from which scale each model collides (solid_scale)
+			var riders: Array = []  # what grows on each model (KarstTower.riders)
+			var sheets := PackedFloat32Array()  # half the side of a piece of the far carpet (m), 0 for all else
 			var shadows := PackedByteArray()  # whether each model casts a shadow (SHADOW_MIN_PROUD_M)
 			var view := 0.0
 			# Dressed in the ground's look: this variant's own copy of each model, so the same model stands
@@ -687,10 +794,16 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 							if m.surface_get_material(surface) == look:
 								m.surface_set_material(surface, massif_rock_material())
 				meshes.append(m)
+				riders.append(KarstTower.riders(str(p), m))
 				heights.append(maxf(m.get_aabb().size.y, 0.01))
-				reaches.append(maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5)
-				spans.append(span_of(m.get_aabb()) + reaches[-1] * up_slope)
-				solid_scales.append(solid_scale(m.get_aabb(), float(of.call("sink"))))
+				var plant := m.has_meta(Foliage.PLANT_META)
+				var reach := maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5
+				reaches.append(minf(reach, PLANT_REACH_M) if plant else reach)
+				spans.append(reaches[-1] if plant else span_of(m.get_aabb()) + reaches[-1] * up_slope)
+				var trunkless := plant and not Foliage.stops(m.get_meta(Foliage.PLANT_META))
+				var walked := plant and Foliage.walked_on(m.get_meta(Foliage.PLANT_META))
+				solid_scales.append(INF if trunkless else 0.0 if walked else solid_scale(m.get_aabb(), float(of.call("sink"))))
+				sheets.append(m.get_aabb().size.x * 0.5 if trunkless and Foliage.is_sheet(m.get_meta(Foliage.PLANT_META)) else 0.0)
 				shadows.append(int(proud_height(m.get_aabb(), float(of.call("scale_max")), float(of.call("sink")))
 						>= SHADOW_MIN_PROUD_M))
 				if not Engine.is_editor_hint():
@@ -700,23 +813,29 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				continue
 			var nside := scatter_nside(radius, float(of.call("cell_m")))
 			var cell_side := HEALPix.pixel_side_length(nside, radius)
+			var clumps_of := int(of.call("clump_of")) if int(of.call("clump_of")) > 0 else slot
 			out.append({
 				"variant": id,
 				"slot": slot,
-				"seed": mix32(int(of.call("seed")) * 131 + slot) ^ (str(v.key).hash() & _M32),
+				"seed": _layer_seed(str(v.key), int(of.call("seed")), slot),
 				"nside": nside,
 				# Clumps, in object cells a side (1 = no clumps).
 				"clump_cells": maxi(roundi(float(of.call("clump_m")) / cell_side), 1),
 				"clump_share": float(of.call("clump_share")),
+				# Whose clumps: its own, or another layer's of the variant -- the storeys of one forest share its clearings.
+				"clump_seed": _layer_seed(str(v.key), int(body.resolve(id, NovaSchema.scatter_key(clumps_of, "seed"))), clumps_of),
 				"cell_side_m": cell_side,
 				# How far the layer's farthest-seen model is drawn: beyond it the layer is not laid at all
 				# (PlanetTerrain lays a chunk's layers by its distance to the camera).
 				"view_m": view,
 				# The layer's own limit on how far it is drawn, 0 when its objects' sizes decide.
 				"view_limit": view_limit,
+				# Pieces of the far carpet that follow clumps: laid whole or cut along them (clump_cover), not drawn at random.
+				"carpet": float(of.call("clump_m")) > 0.0 and not sheets.has(0.0),
 				# How far the layer's objects spill over their variant's frontier, as an angle from the
-				# planet's centre: the width of the ground's own transition.
-				"spill": float(body.resolve(id, "ground/transition_m")) / radius,
+				# planet's centre: the width of the ground's own transition, or its own.
+				"spill": (float(of.call("spill_m")) if float(of.call("spill_m")) > 0.0
+						else float(body.resolve(id, "ground/transition_m"))) / radius,
 				"density": float(of.call("density")),
 				"scale_min": float(of.call("scale_min")),
 				"scale_max": float(of.call("scale_max")),
@@ -726,6 +845,14 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				# spaced (0 = anywhere in their cell, 1 = at its middle).
 				"wind_align": float(of.call("wind_align")),
 				"regular": float(of.call("regular")),
+				# Its distances to the sea, m (0 = no limit): PlanetData.shore_distance_sampler, asked by lay_chunk.
+				"shore_min": float(of.call("shore_min_m")),
+				"shore_max": float(of.call("shore_max_m")),
+				# Its distances to a river's edge, m (0 to 0: no such belt), and the banks it lies on (NovaSchema.SCATTER).
+				"bank_min": float(of.call("bank_min_m")),
+				"bank_max": float(of.call("bank_max_m")),
+				"bank_coarse": float(of.call("bank_coarse")),
+				"bank_face": float(of.call("bank_face_m")),
 				"cos_slope": cos(deg_to_rad(float(of.call("max_slope_deg")))),
 				# Over 0: pieces of cliff, laid against a massif's walls steeper than that only.
 				"wall_cos": cos(deg_to_rad(float(of.call("min_slope_deg")))) if float(of.call("min_slope_deg")) > 0.0 else 0.0,
@@ -734,17 +861,26 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				"reaches": reaches,
 				"spans": spans,
 				"solid_scales": solid_scales,
+				"riders": riders,
+				"sheets": sheets,
 				"shadows": shadows,
 				# The landform zone the layer is kept to (NovaSites.SITES' index; 0 = everywhere).
 				"site": int(of.call("site")),
 				# Kept to a massif or one of its zones: the only layers laid on the massif's rock (lay_chunk).
-				"on_massif": NovaSites.id_of(int(of.call("site"))).begins_with("massif"),
+				"on_massif": NovaSites.climbs(int(of.call("site"))),
 				# Kept to a landform in the body's own file (the ground outside any zone): the landform's layer
 				# on the whole body, whatever biome it crosses — set once, not in every biome.
-				"body_wide": int(of.call("site")) != 0 and not NovaSites.is_exclusion(int(of.call("site")))
-						and str(v.key) == NovaBody.DEFAULT_KEY,
+				# A layer of the rivers' banks set there likewise: every river of the body, on every ground.
+				"body_wide": ((int(of.call("site")) != 0 and not NovaSites.is_exclusion(int(of.call("site"))))
+						or float(of.call("bank_max_m")) != 0.0) and str(v.key) == NovaBody.DEFAULT_KEY,
 			})
+			out.append_array(KarstTower.tiers(out[-1]))
 	return out
+
+
+## The seed of layer [param slot] of variant [param key], from its setting [param seed_setting].
+static func _layer_seed(key: String, seed_setting: int, slot: int) -> int:
+	return mix32(seed_setting * 131 + slot) ^ (key.hash() & _M32)
 
 
 ## How far [param mesh] is drawn: the layer's own [param limit] when it sets one, else by the model's size.
@@ -780,7 +916,22 @@ static func load_mesh(path: String) -> Mesh:
 	return mesh
 
 
+## Lets go of every model read, with their materials and textures (Nova's view leaving a body): read again when named.
+static func forget_models() -> void:
+	Foliage.forget()
+	KarstTower.forget()
+	for kept: Array in [[_meshes_read, _meshes_mutex], [_shapes_made, _shapes_mutex]]:
+		(kept[1] as Mutex).lock()
+		(kept[0] as Dictionary).clear()
+		(kept[1] as Mutex).unlock()
+
+
 static func _read_mesh(path: String) -> Mesh:
+	# A plant is laid by its finest level alone, on the server as here: the same bounds, so the same places.
+	if Foliage.is_plant(path):
+		var plant := Foliage.plant(path)
+		if not plant.is_empty():
+			return plant.meshes[0]
 	var res := load(path)
 	if res is Mesh:
 		return res
@@ -896,10 +1047,10 @@ class Ground extends RefCounted:
 	var vid: PackedInt32Array
 	## The chunk's centre, planet-local.
 	var center: Vector3
-	## The cells drawn finer than the grid, a road's cutting or a building's pad (GradeRefine.build), a canyon's walls
-	## (CanyonBlocks.ground_of): [times halved per cell (0: not cut finer, GradeRefine.FINE_LEFT_OUT: cut finer, but the
-	## grid answers for it), where its points start, their heights over the body's radius (m), the quads' diagonals, that
-	## radius]. Empty: none.
+	## The cells drawn finer than the grid, a road's cutting or a building's pad (GradeRefine.build), dunes
+	## (DuneMesh.ground_of), a canyon's walls (CanyonBlocks.ground_of): [times halved per cell (0: not cut finer,
+	## GradeRefine.FINE_LEFT_OUT: cut finer, but the grid answers for it), where its points start, their heights over the
+	## body's radius (m), the quads' diagonals, that radius]. Empty: none.
 	var fine: Array
 
 	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3, p_fine: Array = []) -> void:
@@ -988,11 +1139,22 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 	var ground_radius := float(zones.get("ground_radius", 0.0))
 	var cut: GradeBed.CutGround = zones.get("cut")
 	var shore: RefCounted = zones.get("shore")
+	var sea_radius := float(zones.get("sea_radius", 0.0))
+	var river: RefCounted = zones.get("river")
+	var shore_x: Callable = zones.get("shore_x", Callable())
 	var fast := NovaLay.begin(zones, fxy, ground)
 	for layer in descs.size():
 		var d: Dictionary = descs[layer]
 		var mask: int = masks[layer] if layer < masks.size() else ALL_BLOCKS
 		if mask == 0 or not (present.has(d.variant) or bool(d.get("body_wide", false))):
+			continue
+		# A layer of the rivers' banks: only where there is a river.
+		var bank_min := float(d.get("bank_min", 0.0))
+		var bank_max := float(d.get("bank_max", 0.0))
+		var bank_coarse := float(d.get("bank_coarse", 0.0))
+		if bank_max != 0.0 and river == null:
+			continue
+		if int(d.get("site", 0)) in [NovaSites.SCREE, NovaSites.TOWER] and sites.is_empty():
 			continue
 		var cells := chunk_cells(nside, ipix, d.nside)
 		if cells.is_empty():
@@ -1003,6 +1165,8 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 		var blocks := layer_blocks(d, nside, ipix)
 		var slot := float(d.get("slot", 0))
 		var spans: PackedFloat32Array = d.get("spans", d.get("reaches", PackedFloat32Array()))
+		var carpet := bool(d.get("carpet", false)) and ground_radius > 0.0
+		var sheets: PackedFloat32Array = d.get("sheets", PackedFloat32Array())
 		var solid_from: PackedFloat32Array = d.get("solid_scales", PackedFloat32Array())
 		var model_count := (d.get("meshes", []) as Array).size()
 		if solid_from.size() != model_count:
@@ -1012,7 +1176,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			return {}
 		# The cells that hold an object at all (the layer's density, then its clumps: the open ground between
 		# two clumps is empty), in C# when it is there — the hash of every cell was most of the laying.
-		# NovaLay lays an ordinary layer whole, and leaves here the cells it cannot answer for.
+		# NovaLay lays most layers whole in C#, and leaves here the cells it cannot answer for.
 		var cell_rows := PackedFloat64Array()
 		if fast != null:
 			var left: Variant = fast.layer(d, layer, cells, blocks, mask, solid_only, out)
@@ -1020,8 +1184,8 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 				continue
 			cell_rows = left
 		else:
-			cell_rows = _survivors(d.seed, d.density, face, x0, y0, r, int(d.clump_cells), float(d.clump_share),
-					blocks, mask)
+			cell_rows = _survivors(d.seed, d.density, face, x0, y0, r, 1 if carpet else int(d.clump_cells), float(d.clump_share),
+					blocks, mask, int(d.get("clump_seed", -1)))
 		var last_cy := -1
 		for at in range(0, cell_rows.size(), CELL_ROW):
 			var cx := int(cell_rows[at])
@@ -1087,16 +1251,46 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 				n = up
 			if n.dot(up) < d.cos_slope:
 				continue
+			# Kept to a belt along the sea (metres from the waterline, not from the grid: the same at every level of detail
+			# and on the server), its two edges loosened object by object.
+			var belt_min := float(d.get("shore_min", 0.0))
+			var belt_max := float(d.get("shore_max", 0.0))
+			if belt_min > 0.0 or belt_max > 0.0:
+				var inland: float = shore_x.call(up) if shore_x.is_valid() else INF
+				if inland < belt_min * (0.8 + 0.4 * u_edge) or (belt_max > 0.0 and inland > belt_max * (0.7 + 0.6 * u_edge)):
+					continue
 			# Off a shore cliff's wall, sea side and fine edge (ShoreCliffNative.KeepOut).
 			if shore != null and bool(shore.KeepOut(up, float(d.reaches[mi]) * sc)):
+				continue
+			if bank_max != 0.0:
+				# Kept to a belt along the rivers (m from the water's edge, under 0 in the bed), its edges loosened object by
+				# object, and to the banks of cobbles or of silt.
+				var bank: Vector2 = river.Bank(up)
+				if bank.x < bank_min * (0.8 + 0.4 * u_edge) or bank.x > bank_max * (0.5 + 0.7 * u_edge) \
+						or bank.y < bank_coarse or (bank_coarse < 0.0 and bank.y > -bank_coarse) or (bank.y > 1.5 and absf(bank.y - bank_coarse) > 0.5):
+					continue
+			# Nothing else stands in a river: a plant by its foot, a rock by its whole width (RiverNetNative.Wet).
+			elif river != null and bool(river.Wet(up, minf(float(d.reaches[mi]) * sc, 6.0) + 0.6 + 2.0 * u_edge)):
 				continue
 			# A wide object: the ground under its whole footprint decides (asked last: a dozen samples).
 			var wide := not on_floor and ground_at.is_valid() and float(d.reaches[mi]) * sc >= FOOTPRINT_MIN_REACH_M
 			# Nothing on a road, under a building or in a village, and fewer and fewer objects toward them.
 			if clearance != null and u_keep >= clearance.share_for(up, spans[mi] * sc, u_keep):
 				continue
+			var sheet := sheets[mi] if mi < sheets.size() and ground_radius > 0.0 else 0.0
+			var cover := SHEET_WHOLE
+			if carpet:
+				cover = clump_cover(d, face, fx, fy, up, cell_rows[at + 5] * TAU, sheet * sc / ground_radius)
+				if cover == 0:
+					continue
 			if bool(d.get("body_wide", false)):
 				pass  # A landform's layer of the body's own file: on every ground the landform crosses.
+			elif variant_at.is_valid() and sheet > 0.0:
+				# A piece of the far carpet: laid as soon as a part of it lies in its variant, and cut along the frontier.
+				if present.size() > 1:
+					cover &= sheet_cover(variant_at, int(d.variant), up, cell_rows[at + 5] * TAU, sheet * sc / ground_radius)
+					if cover == 0:
+						continue
 			elif variant_at.is_valid():
 				# The zone at a point drawn within the layer's spill of the object: the same answer at
 				# every LOD, and the share of objects kept is the share of their variant around them —
@@ -1116,6 +1310,14 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			# i10 - i01 diagonal), not a smooth blend of the four corners: over a rolling ground the two
 			# differ by the cell's twist — 0.6 m on a 25 m cell of the red corundum's relief, more on
 			# the coarser levels — and the rocks stood in the air or in the ground.
+			var bank_face := float(d.get("bank_face", 0.0))
+			var on_marsh := bank_coarse > 1.0
+			var stand := PackedFloat64Array()  # on a marsh's own ground, or on its shore facing the water (RiverNetNative.Stand)
+			if on_marsh:
+				stand = river.Stand(up, bank_face)
+				if stand.is_empty():
+					continue
+				up = Vector3(stand[0], stand[1], stand[2])
 			var r00 := _radial(center, grid[i00])
 			var r10 := _radial(center, grid[i10])
 			var r01 := _radial(center, grid[i01])
@@ -1131,8 +1333,14 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var site := int(d.get("site", 0))
 			var uphill := Vector3.ZERO  # on a massif's rock: the way up its slope (the piece's +X turns to it)
 			var on_rock := false  # on a massif's rock: a block of its own (MASSIF_AT_META)
+			var along := Vector3.ZERO  # a limestone tower's long side
 			var wall_cos := float(d.get("wall_cos", 0.0))
 			if site != 0:
+				# Fallen rock: asked first, most points have none; fewer and fewer blocks towards its edges.
+				if site == NovaSites.SCREE and NovaSites.scree_at(sites, up, rad - sites_radius) <= u_edge:
+					continue
+				if site == NovaSites.TOWER and NovaSites.towers_at(sites, up) <= u_edge:
+					continue
 				var here := NovaSites.site_at(sites, up, rad - sites_radius)
 				if not NovaSites.keeps(site, here):
 					continue
@@ -1158,18 +1366,53 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					if not bool(d.get("on_massif", false)):
 						continue
 					var ln := Vector3(lift.y, lift.z, lift.w)
-					if ln.dot(up) < d.cos_slope:
+					if ln.dot(up) < d.cos_slope and sheet <= 0.0:
 						continue
 					rad += lift.x
 					n = ln
 					wide = false
-					uphill = -(ln - up * ln.dot(up))
-					if uphill.length_squared() > 1e-10:
-						uphill = uphill.normalized()
-					on_rock = true
+					var mesh_on: Mesh = d.meshes[mi]
+					if mesh_on.has_meta(Foliage.PLANT_META):
+						# A plant: as on the plain, its foot where it stands. A piece of the far carpet lies on the slope, cut where
+						# the rock falls from under it; so does a grove, whole or not at all.
+						if sheet > 0.0:
+							var lies := sheet_on_rock(sites, up, ground_radius, cell_rows[at + 5] * TAU, sheet * sc)
+							cover &= int(lies[2])
+							n = lies[1]
+							if cover == 0 or n.dot(up) < d.cos_slope:
+								continue
+							rad += float(lies[0]) - lift.x - (SHEET_SINK_M if int(lies[2]) == SHEET_WHOLE else SHEET_CUT_SINK_M)
+						elif float(d.view_m) >= AFAR_VIEW_M:
+							var half := 0.5 * maxf(mesh_on.get_aabb().size.x, mesh_on.get_aabb().size.z) * sc
+							if half > GROVE_REACH_M:
+								var under := NovaSites.wall_at(sites, up, half, lift)
+								if not under.is_empty():
+									if float(under[2]) > GROVE_GAP_SHARE * half:
+										continue
+									rad += float(under[0]) - lift.x
+									n = under[1]
+							elif stands_out(sites, up, ground_radius, lift.x):
+								continue
+					elif site == NovaSites.TOWER:  # upright, along the slope, its foot under the lowest ground round it
+						var foot := KarstTower.foot(sites, up, ground_radius, ln, mesh_on.get_aabb(), sc, cell_rows[at + 5])
+						if foot.is_empty():
+							continue
+						rad -= float(foot[0])
+						along = foot[1]
+					else:
+						# Its pieces reach into the slope; a block that fell there lies any way round.
+						if site != NovaSites.SCREE:
+							uphill = -(ln - up * ln.dot(up))
+							if uphill.length_squared() > 1e-10:
+								uphill = uphill.normalized()
+						on_rock = true
 			var reach := float(d.reaches[mi]) * sc
 			if not wide and not on_rock and not on_floor and cut != null and reach >= CUT_FOOTPRINT_MIN_REACH_M:
 				wide = cut.near(up, reach)
+			if on_marsh:
+				rad = stand[3]
+				n = up
+				wide = false
 			if wide:
 				var sunk := float(d.sink) * float(d.heights[mi]) * sc
 				var fit := footprint_fit(ground_at, up, ground_radius, reach)
@@ -1180,6 +1423,11 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 				# On a hump the middle stands over the footprint's mean ground: the object goes down with it
 				# (never up: in a hollow its middle is what hides the gap).
 				rad += minf(float(fit.drop), 0.0)
+			# No plant with its foot in the sea, told by the exported heights: the same at every level of detail and on the server.
+			if rad < sea_radius + SEA_ASK_M and belt_max <= 0.0 and (d.meshes[mi] as Mesh).has_meta(Foliage.PLANT_META):
+				var drowned: bool = shore_x.call(up) < PLANT_INLAND_M if shore_x.is_valid() else rad < sea_radius + PLANT_OVER_SEA_M
+				if drowned:
+					continue
 			var p := Vector3(float(up.x) * rad - float(center.x), float(up.y) * rad - float(center.y),
 					float(up.z) * rad - float(center.z))
 			# A piece on a massif's slope reaches into the mountain: a share of its length up the slope, so its high end
@@ -1190,10 +1438,15 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var mesh: Mesh = d.meshes[mi]
 			var wind_align := float(d.get("wind_align", 0.0))
 			var basis: Basis
-			if uphill != Vector3.ZERO:
+			if bank_face > 0.0:
+				basis = _basis_to_wind(axis, Vector3(stand[4], stand[5], stand[6]), (cell_rows[at + 5] - 0.5) * BANK_YAW_SPREAD) \
+						.scaled(Vector3.ONE * sc)
+			elif uphill != Vector3.ZERO:
 				# Its high end (+X, as Dying Mountain exports its pieces) up the mountain, within a few degrees.
 				var spread := MASSIF_YAW_SPREAD if wall_cos <= 0.0 else WALL_YAW_SPREAD
 				basis = _basis_to_wind(axis, uphill, (cell_rows[at + 5] - 0.5) * spread).scaled(Vector3.ONE * sc)
+			elif along != Vector3.ZERO:
+				basis = _basis_to_wind(axis, along, 0.0).scaled(Vector3.ONE * sc)
 			elif wind_align > 0.0:
 				basis = _basis_to_wind(axis, NovaWind.prevailing(up),
 						(cell_rows[at + 5] - 0.5) * TAU * (1.0 - wind_align)).scaled(Vector3.ONE * sc)
@@ -1204,11 +1457,16 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var key := [mesh, cx * blocks / r + (cy * blocks / r) * blocks, float(d.view_limit), layer]
 			if on_rock:
 				key.append(true)
+			var riders: Array = d.get("riders", [])
+			if mi < riders.size() and not (riders[mi] as Array).is_empty():
+				KarstTower.lay(riders[mi], Transform3D(basis, origin), up, key, slot, int(d.get("tier", -1)), solid_only, out)
+			if d.has("tier"):  # the plants of a piece another layer draws
+				continue
 			var rows: PackedFloat32Array = out.get(key, PackedFloat32Array())
 			rows.append_array([basis.x.x, basis.y.x, basis.z.x, origin.x,
 					basis.x.y, basis.y.y, basis.z.y, origin.y,
 					basis.x.z, basis.y.z, basis.z.z, origin.z,
-					origin.x, origin.y, origin.z, slot if sc >= solid_from[mi] else -slot])
+					SHEET_MARK + cover if sheet > 0.0 else origin.x, origin.y, origin.z, slot if sc >= solid_from[mi] else -slot])
 			out[key] = rows
 	return out
 
@@ -1331,7 +1589,7 @@ static func scene_shapes(path: String) -> Array:
 
 ## The colliding objects of a lay_chunk result, in the chunk's frame: one entry a shape of each
 ## ([method solid_shapes]): [[transform (the object's, scaled like it, times the shape's), shape, slot of its
-## layer, model], …].
+## layer, model, the wind it stands up to], …].
 static func solid_parts(laid: Dictionary) -> Array:
 	var out: Array = []
 	for key: Array in laid:
@@ -1345,8 +1603,13 @@ static func solid_parts(laid: Dictionary) -> Array:
 				shapes = solid_shapes(mesh)
 			var xform := row_transform(rows, at)
 			for part: Array in shapes:
-				out.append([xform * (part[1] as Transform3D), part[0], int(rows[at + 15]), mesh])
+				out.append([xform * (part[1] as Transform3D), part[0], int(rows[at + 15]), mesh, holds(mesh, xform.basis)])
 	return out
+
+
+## The sustained wind (m/s) the object of [param mesh] laid with [param axes] stands up to: a tree's own (Cyclone.hold), a rock any.
+static func holds(mesh: Mesh, axes: Basis) -> float:
+	return Cyclone.hold(axes) if mesh.has_meta(Foliage.PLANT_META) else INF
 
 
 ## The direction a cell's object at [param up] asks its variant at: a point of the disc of
@@ -1357,6 +1620,70 @@ static func _spilled(up: Vector3, u_spill_turn: float, u_spill_far: float, spill
 	var t1 := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 	var turn := u_spill_turn * TAU
 	return (up + (t1 * PortableMath.cosine(turn) + up.cross(t1) * PortableMath.sine(turn)) * (spill * sqrt(u_spill_far))).normalized()
+
+
+## Which of nine points of a piece of the far carpet (its corners, the middles of its sides, its own middle) lie in
+## [param variant]: a bit each, row by row along its own axes, x then z (foliage.gdshader cuts it between them). It stands
+## at unit [param up], turned by [param yaw]; [param half]: half its side, as an angle from the planet's centre.
+static func sheet_cover(variant_at: Callable, variant: int, up: Vector3, yaw: float, half: float) -> int:
+	var frame := _basis_on(up, yaw)
+	var inside := func(i: int) -> int:
+		@warning_ignore("integer_division")
+		var dir := (up + (frame.x * (i % 3 - 1) + frame.z * (i / 3 - 1)) * half).normalized()
+		return int(int(variant_at.call(dir)) == variant) << i
+	var out := 0
+	for i: int in [0, 2, 4, 6, 8]:
+		out |= int(inside.call(i))
+	if out == 0 or out == SHEET_CROSS:
+		return SHEET_WHOLE if out != 0 else 0
+	for i: int in [1, 3, 5, 7]:
+		out |= int(inside.call(i))
+	return out
+
+
+## Is unit [param up], where a massif's rock stands [param height] (m) over the plain, on a top or a crest of it (AFAR_FALL_M)?
+static func stands_out(sites: Array, up: Vector3, radius: float, height: float) -> bool:
+	var frame := _basis_on(up, 0.0)
+	var ring := 0.0
+	for i in 6:
+		var to := (frame.x * PortableMath.cosine(i * TAU / 6.0) + frame.z * PortableMath.sine(i * TAU / 6.0)) * (AFAR_GROUND_M / radius)
+		ring += NovaSites.rock_at(sites, (up + to).normalized(), AFAR_GROUND_M / 8.0) / 6.0
+	return ring < height - AFAR_FALL_M
+
+
+## How a piece of the far carpet lies on a massif's rock: [its middle's height over the plain (m), its normal, which of its nine
+## points have the rock close under them (sheet_cover's bits)]. It stands at unit [param up], turned by [param yaw]; [param half]:
+## half its side (m). The plane follows the slope, at the height that leaves the fewest points in the air or under the rock.
+static func sheet_on_rock(sites: Array, up: Vector3, radius: float, yaw: float, half: float) -> Array:
+	var pitch := half / 8.0
+	var frame := _basis_on(up, yaw)
+	var far := 0.6 * half
+	var fall := Vector3.ZERO
+	for way: Vector3 in [frame.x, frame.z]:
+		var to := way * (far / radius)
+		fall += way * ((NovaSites.rock_at(sites, (up + to).normalized(), pitch)
+				- NovaSites.rock_at(sites, (up - to).normalized(), pitch)) / (2.0 * far))
+	var normal := (up - fall).normalized()
+	frame = _basis_on(normal, yaw)
+	var over := PackedFloat64Array()  # each point: the rock over the plane laid at the plain's height
+	for i in 9:
+		@warning_ignore("integer_division")
+		var to := (frame.x * (i % 3 - 1) + frame.z * (i / 3 - 1)) * half
+		over.append(NovaSites.rock_at(sites, (up + to / radius).normalized(), pitch) - to.dot(up))
+	var gap := SHEET_GAP_SHARE * half
+	var most := 0
+	var height := over[4]
+	for j: int in [4, 0, 1, 2, 3, 5, 6, 7, 8]:
+		var near := 0
+		for h in over:
+			near += int(absf(over[j] - h) <= gap)
+		if near > most:
+			most = near
+			height = over[j]
+	var cover := 0
+	for i in 9:
+		cover |= int(height - over[i] <= gap) << i
+	return [height, normal, cover]
 
 
 ## Distance from the planet centre of a chunk-local vertex, in doubles (a float32 sum would be 0.5 m off).
@@ -1391,6 +1718,17 @@ static func _basis_to_wind(up: Vector3, wind: Vector3, off: float) -> Basis:
 ## now, for the fade in, which set_view_mult moves when the option does.
 static func build_node(key: Array, rows: PackedFloat32Array, layers: int, center := Vector3.ZERO,
 		mult := 1.0, shadow := true) -> MultiMeshInstance3D:
+	if (key[0] as Mesh).has_meta(Foliage.PLANT_META) and not Engine.is_editor_hint() and FoliageField.usable():
+		return FoliageBlock.make((key[0] as Mesh).get_meta(Foliage.PLANT_META), rows, view_of(key[0], key[2]), layers, mult)
+	if (key[0] as Mesh).has_meta(Foliage.PLANT_META):
+		Foliage.dressed(Foliage.plant((key[0] as Mesh).get_meta(Foliage.PLANT_META)), true)
+	if (key.size() > 4 or (key[0] as Mesh).has_meta(KarstTower.TOWER_META)) and not Engine.is_editor_hint():
+		var cells := heavy_cells(key[0], rows, center)
+		if cells.size() > 1:
+			var whole := MultiMeshInstance3D.new()  # draws nothing itself
+			for cell in cells:
+				whole.add_child(build_node(key, cell, layers, center, mult, shadow))
+			return whole
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
@@ -1415,11 +1753,60 @@ static func build_node(key: Array, rows: PackedFloat32Array, layers: int, center
 	set_view_mult(mmi, mult)
 	if not Engine.is_editor_hint():
 		COLLISION_DEBUG.on_block(mmi, rows)
+	# The great stones of the rivers: the water runs round them (RiverWater).
+	if str((key[0] as Mesh).get_meta(&"nova_path", "")).get_file().begins_with("river_boulder"):
+		mmi.add_to_group(&"river_stones")
+		mmi.set_meta(&"river_stones", _river_stones((key[0] as Mesh).get_aabb(), rows, center))
 	if (key[0] as Mesh).has_meta(BASE_TINT_META):
 		mmi.ready.connect(_tint_block.bind(mmi, center), CONNECT_ONE_SHOT)
 	if key.size() > 4:
 		mmi.set_meta(MASSIF_AT_META, center + Vector3(rows[3], rows[7], rows[11]))
+		if not (key[0] as Mesh).has_meta(BASE_TINT_META):
+			mmi.ready.connect(_wear_earth_rock.bind(mmi), CONNECT_ONE_SHOT)
 	return mmi
+
+
+## [param rows] of a block of [param mesh] cut in cells HEAVY_CELL_M wide on the ground of a chunk centred at [param center], if
+## the block is heavy (HEAVY_TRIANGLES); else, or if it is no wider than one, [param rows] alone.
+static func heavy_cells(mesh: Mesh, rows: PackedFloat32Array, center: Vector3) -> Array[PackedFloat32Array]:
+	var out: Array[PackedFloat32Array] = [rows]
+	if mesh.has_meta(KarstTower.TOWER_META):  # each tower a node: its own level of detail, its own culling
+		out.clear()
+		for at in range(0, rows.size(), ROW):
+			out.append(rows.slice(at, at + ROW))
+		return out
+	var solid := mesh as ArrayMesh
+	if solid == null or solid.get_surface_count() == 0 \
+			or solid.surface_get_array_index_len(0) / 3.0 * rows.size() / ROW < HEAVY_TRIANGLES:
+		return out
+	var up := center.normalized() if not center.is_zero_approx() else Vector3.UP
+	var east := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized() / HEAVY_CELL_M
+	var north := up.cross(east)
+	var cells := {}
+	for at in range(0, rows.size(), ROW):
+		var p := Vector3(rows[at + 3], rows[at + 7], rows[at + 11])
+		var cell := Vector2i(floori(p.dot(east)), floori(p.dot(north)))
+		if not cells.has(cell):
+			cells[cell] = PackedInt32Array()
+		cells[cell].append(at)
+	out.clear()
+	for places: PackedInt32Array in cells.values():
+		var some := PackedFloat32Array()
+		for at in places:
+			some.append_array(rows.slice(at, at + ROW))
+		out.append(some)
+	return out
+
+
+## The stones of a block for the water's simulation (RiverFlow.stones): where they stand, their radius, their top.
+static func _river_stones(aabb: AABB, rows: PackedFloat32Array, center: Vector3) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	for at in range(0, rows.size(), ROW):
+		var t := row_transform(rows, at)
+		var pos := center + t.origin
+		var top := (center + t * (aabb.get_center() + Vector3(0.0, aabb.size.y * 0.5, 0.0))).length()
+		out.append_array([pos.x, pos.y, pos.z, (aabb.size.x + aabb.size.z) * 0.25 * t.basis.x.length(), top])
+	return out
 
 
 ## The rocks of block [param mmi] (a chunk centred at [param center], planet frame) in the colour of the ground
@@ -1534,6 +1921,12 @@ static func grown_at(ms: float) -> float:
 ## The fade in of block node [param mmi] (build_node) for the view distance option's multiplier [param mult]:
 ## the rocks grow in over the same distance their node is drawn to.
 static func set_view_mult(mmi: GeometryInstance3D, mult: float) -> void:
+	if mmi.has_method(&"set_view_mult"):  # a block of plants (FoliageBlock)
+		mmi.call(&"set_view_mult", mult)
+		return
+	for cell in mmi.get_children():  # a heavy block's cells (heavy_cells)
+		if cell is GeometryInstance3D and cell.has_meta(&"nova_view"):
+			set_view_mult(cell, mult)
 	mmi.set_instance_shader_parameter("fade_end_m", float(mmi.get_meta(&"nova_view", 0.0)) * mult)
 
 

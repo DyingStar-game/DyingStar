@@ -20,6 +20,8 @@ const BLOW_VISIBILITY_FULL_M: float = 400.0
 const BLOW_POWER: float = 1.5
 ## A storm's dust_tau is spread over this column (m) from the ground: its extinction near the eye.
 const STORM_COLUMN_M: float = 1000.0
+## Under this (1/m: 1 % of veil over 10 km) a density gliding to its target is on it.
+const DENSITY_LANDED: float = 1e-6
 ## What the blown dust reflects at most (its brightest channel), and the colour it takes when the
 ## ground under the observer has none to give (a pale ochre, the corundum plains).
 const BLOW_ALBEDO_MAX: float = 0.92
@@ -88,7 +90,13 @@ var _walls_read_at: float = -INF
 ## takes the colour of the ground under each point, from the grids (DustGround.colour_texture).
 var _dust_colour_target: Color = BLOW_FALLBACK_COLOUR
 var _dust_colour: ColourGlide = ColourGlide.new()
+## The layers' densities (1/m), glided every frame to what the weather was last read to give (REFRESH_S), like the
+## storm's light: laid at once, the haze switched on and off in half-second steps in flight. The far dust leaves the
+## dust devils out: a hundred metres of whirl at the eye powdered the whole plain, 6 km out (2026-12-23).
 var _dust_density: float = 0.0
+var _dust_target: float = 0.0
+var _far_weather: float = 0.0
+var _far_target: float = 0.0
 ## The far dust's density as drawn, before the eye's height: it follows the weather's over FAR_EASE_S, and goes to 0 while
 ## the far grid is not under the eye (far_ground_cover).
 var _far_density: float = 0.0
@@ -122,6 +130,8 @@ var _readers: Dictionary = {}  # DustGround or &"eye" -> [CaveGround (null: the 
 var _far_scroll: Vector3 = Vector3.ZERO
 ## client.ini debug_no_dust_layer: the layer off (its cost and its look).
 var _no_dust_layer: bool = ClientConfig.get_bool("debug_no_dust_layer", false)
+## The forest round the eye holds its ground (its share of the dust not lifted): no dust blows from under trees.
+const FoliageField := preload("res://scenes/planet/nova/foliage/foliage_field.gd")
 ## client.ini `debug_storm_tau=<optical depth>`: a storm's dust at the eye whatever the weather (-1: the
 ## weather's), to look at the world in a storm on a stack whose weather is calm. This client only: the server's
 ## weather, the alarms and the forces are untouched.
@@ -161,9 +171,13 @@ func update(renderer: AtmosphereRenderer, planet: Planet, observer_world_pos: Ve
 	# horizon every ~20 s while the wind hovered at the lift threshold (2026-11-25). The gusts show in
 	# the streaks that stream past (the noise), not in the layer's density.
 	var wind_mean: float = float(sample.get("wind_mean_speed_m_s", sample.get("wind_speed_m_s", 0.0)))
-	var lifted: float = DustLift.ground_lift(wind_mean, float(sample.get("lift_threshold_m_s", 0.0)))
-	_dust_density = 0.0 if _no_dust_layer \
-			else density_for(lifted, renderer.dust_sea.storm_tau(sample))
+	var bare: float = 0.0 if _no_dust_layer else 1.0 - FoliageField.forest
+	var storm: float = 0.0 if _no_dust_layer else renderer.dust_sea.storm_tau(sample)
+	_dust_target = _density_of(wind_mean, sample, bare, storm)
+	_far_target = _dust_target
+	if sample.has("devil_dust_tau"):
+		_far_target = _density_of(WeatherRelief.wind_without_devils(sample), sample, bare,
+				storm - float(sample["devil_dust_tau"]))
 	_dust_wind = planet.wind_world_at(observer_world_pos)
 	var ground_dir: Vector3 = planet.local_dir_of(observer_world_pos)
 	_dust_colour_target = GroundLook.colour_at(planet.planet_data, ground_dir, BLOW_FALLBACK_COLOUR) \
@@ -183,6 +197,19 @@ func update(renderer: AtmosphereRenderer, planet: Planet, observer_world_pos: Ve
 	renderer.set_dust_param(&"dust_far_height", FAR_HEIGHT_M)
 	renderer.set_dust_param(&"dust_lamp_gain", LAMP_GAIN)
 	renderer.set_dust_param(&"dust_far_noise_scale", FAR_NOISE_SCALE)
+
+
+## A layer's density under a mean wind of [param wind_ms] in [param sample], over a ground whose share [param bare]
+## no forest holds, with [param storm] optical depths of a storm's dust.
+static func _density_of(wind_ms: float, sample: Dictionary, bare: float, storm: float) -> float:
+	return density_for(DustLift.ground_lift(wind_ms, float(sample.get("lift_threshold_m_s", 0.0))) * bare, storm)
+
+
+## [param density] (1/m) after [param delta] more seconds gliding to [param target], laid on it once there: a layer
+## the wind left costs nothing again.
+static func glide_density(density: float, target: float, delta: float) -> float:
+	var next: float = DustLight.glide_tau(density, target, delta)
+	return target if absf(next - target) < DENSITY_LANDED else next
 
 
 ## The light the dust walls near [param observer_world_pos] leave (DustLight.wall_light), the eye
@@ -228,7 +255,11 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 	if camera != null:
 		_eye_height_m = height
 	ClientPerf.scope_end("dust:eye", tok)
-	if _dust_density <= 0.0 or camera == null or _eye_height_m > DUST_CEILING_M:
+	var reached: bool = camera != null and _eye_height_m <= DUST_CEILING_M
+	# Over the ceiling the weather is not read: coming back down, the dust rises from nothing.
+	_dust_density = glide_density(_dust_density, _dust_target, delta) if reached else 0.0
+	_far_weather = glide_density(_far_weather, _far_target, delta) if reached else 0.0
+	if maxf(_dust_density, _far_weather) <= 0.0:
 		if _dust_sent:
 			renderer.set_dust_param(&"dust_density", 0.0)
 			renderer.set_dust_param(&"dust_far_density", 0.0)
@@ -297,7 +328,7 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 func _push_far(renderer: AtmosphereRenderer, cam_planet: Vector3, height: float, share: float, delta: float) -> void:
 	var cover: float = far_ground_cover((cam_planet - _far_ground.anchor), _far_ground.up, _far_ground.half()) \
 			if _far_ground.ready else 0.0
-	_far_density = lerpf(_dust_density * FAR_SHARE * cover, _far_density, exp(-delta / FAR_EASE_S))
+	_far_density = lerpf(_far_weather * FAR_SHARE * cover, _far_density, exp(-delta / FAR_EASE_S))
 	renderer.set_dust_param(&"dust_far_density", _far_density * far_layer_share(height))
 	renderer.set_dust_param(&"dust_far_range", FAR_RANGE_M + maxf(height, 0.0))
 	renderer.set_dust_param(&"dust_far_start", lerpf(0.0, NEAR_LAYER_RANGE_M * 0.7, share))
@@ -342,15 +373,18 @@ func _lay_grounds(renderer: AtmosphereRenderer, planet: Planet, ground_point: Ve
 	var far_radius: Callable = _reader(_far_ground, data, not _far_ground.is_building())
 	_lay_grid(renderer, _far_ground, "dust_far_ground", ground_point, cam_planet, far_radius, FAR_BUDGET_MS, colour,
 			source)
-	if _far_ground.ready:
-		# The far grid's highest ground over the ground under the camera: where the far dust ends going up.
-		var under_far: float = (ground_point - _far_ground.anchor).dot(_far_ground.up)
-		renderer.set_dust_param(&"dust_far_ground_lift", maxf(0.0, _far_ground.top_m - under_far))
-	if _ground.ready:
-		# How far the near grid's highest ground stands over the ground under the camera: the layer
-		# reaches that much higher than the flat test says (a hill ahead holds dust over the eye's level).
-		var under_cam: float = (ground_point - _ground.anchor).dot(_ground.up)
-		renderer.set_dust_param(&"dust_ground_lift", maxf(0.0, _ground.top_m - under_cam))
+	# The far grid's highest ground over the ground under the camera: where the far dust ends going up.
+	renderer.set_dust_param(&"dust_far_ground_lift", _lift_over(_far_ground, ground_point))
+	# How far the near grid's highest ground stands over the ground under the camera: the layer
+	# reaches that much higher than the flat test says (a hill ahead holds dust over the eye's level).
+	renderer.set_dust_param(&"dust_ground_lift", _lift_over(_ground, ground_point))
+
+
+## How far (m) the highest ground of [param grid] stands over [param ground_point]; 0 once the camera has left it.
+static func _lift_over(grid: DustGround, ground_point: Vector3) -> float:
+	if not grid.holds(ground_point):
+		return 0.0
+	return maxf(0.0, grid.top_m - (ground_point - grid.anchor).dot(grid.up))
 
 
 ## How [param key] (a ground grid, or the eye) reads the ground: through its reader, a new one every
@@ -381,8 +415,10 @@ static func _lay_grid(renderer: AtmosphereRenderer, grid: DustGround, prefix: St
 		renderer.set_dust_param(prefix + "_north", grid.north)
 		renderer.set_dust_param(prefix + "_up", grid.up)
 		renderer.set_dust_param(prefix + "_half", grid.half())
-		renderer.set_dust_param(prefix + "_on", 1)
-	if grid.ready:
+	# A grid the camera has left tells nothing of the ground here: the flat plane under the camera until the next one.
+	var under: bool = grid.holds(ground_point)
+	renderer.set_dust_param(prefix + "_on", 1 if under else 0)
+	if under:
 		renderer.set_dust_param(prefix + "_cam", cam_planet - grid.anchor)
 
 

@@ -1,0 +1,21 @@
+{
+ "nom": "pin_1",
+ "etage": "canopee",
+ "tronc": true,
+ "hauteur": 30.82,
+ "rayon_h": 11.34,
+ "triangles": [
+  34060,
+  8512,
+  1976,
+  806
+ ],
+ "pres": true,
+ "vue": {
+  "grille": 8,
+  "px": 256,
+  "rayon": 15.606,
+  "rayon_h": 11.567,
+  "centre": 15.386
+ }
+}

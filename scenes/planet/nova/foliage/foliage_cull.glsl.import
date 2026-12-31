@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://4ivodo4vb1p2"
+path="res://.godot/imported/foliage_cull.glsl-526e19c03728f41945f69f91042c095b.res"
+
+[deps]
+
+source_file="res://scenes/planet/nova/foliage/foliage_cull.glsl"
+dest_files=["res://.godot/imported/foliage_cull.glsl-526e19c03728f41945f69f91042c095b.res"]
+
+[params]
+

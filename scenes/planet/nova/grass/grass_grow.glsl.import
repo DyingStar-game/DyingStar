@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://drd14k4fk6q1"
+path="res://.godot/imported/grass_grow.glsl-d3d7793bd556b682a55b8cddd50a819e.res"
+
+[deps]
+
+source_file="res://scenes/planet/nova/grass/grass_grow.glsl"
+dest_files=["res://.godot/imported/grass_grow.glsl-d3d7793bd556b682a55b8cddd50a819e.res"]
+
+[params]
+

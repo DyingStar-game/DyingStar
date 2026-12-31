@@ -134,7 +134,7 @@ func test_a_scene_attached_to_the_vehicle_dents_too() -> void:
 	assert_not_null(flatbed, "the truck carries its flatbed")
 	if flatbed == null:
 		return
-	var targets: Array[MeshInstance3D] = truck._dent_targets()
+	var targets: Array[MeshInstance3D] = truck.dent_targets()
 	var on_flatbed := targets.filter(func(mi: MeshInstance3D) -> bool: return flatbed.is_ancestor_of(mi))
 	assert_gt(on_flatbed.size(), 0, "its meshes are dent targets")
 	for mi in targets:

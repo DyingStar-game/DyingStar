@@ -267,7 +267,8 @@ func assemble_plan(plan: Dictionary) -> Node3D:
     entrance.name = "Entrance"
     entrance.transform = placement.surface_transform()
     group.add_child(entrance)
-    if not _terrain.is_server:
+    var library := placement.profile.asset_library
+    if not _terrain.is_server and not (library != null and library.dressed_by_cliff):
         CaveGroundCover.apply(entrance, _terrain.planet_data, placement.surface_direction())
     if not _terrain.is_server and Globals.is_stargrot_explorer():
         # Authoring lights are excluded from normal gameplay: production caves use the game's lighting.

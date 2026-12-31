@@ -369,6 +369,8 @@ var floating: bool = false
 ## vertical axis, the brake while there is motion left to cancel). Every client hears it on every avatar
 ## (EvaThrusterSound); the owner also predicts it from its own keys, so the hiss starts with the press.
 var thrusting: bool = false
+## Replicated STATE, owned by the server: in deep water, 1 afloat and still, 2 swimming; 0 out of it, or on their feet in it (Swimmer).
+var swimming: int = 0
 ## Shared belt attachment point (a BoneAttachment3D on the puppet's hip bone, created by CharacterAnimator):
 ## any tool holsters onto it with its own offset, so a stowed tool follows the animated body. Null on the
 ## dedicated server (no puppet).

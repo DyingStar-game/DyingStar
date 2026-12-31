@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="CaveSiteCatalog" format=4]
+
+[ext_resource type="Script" path="res://scenes/planet/cave/cave_site_catalog.gd" id="1_5uddd"]
+[ext_resource type="Script" path="res://scenes/planet/cave/cave_placement.gd" id="2_68ex1"]
+[ext_resource type="Resource" path="res://scenes/planet/cave/libraries/cave_rock_river.tres" id="3_xil0k"]
+[ext_resource type="Script" path="res://scenes/planet/cave/cave_profile.gd" id="4_x0jws"]
+
+[sub_resource type="Resource" id="Resource_6pgds"]
+script = ExtResource("4_x0jws")
+generator_version = 9
+asset_library = ExtResource("3_xil0k")
+length_m = 80.0
+tunnel_width_m = 25.0
+tunnel_height_m = 11.5
+chamber_count = 1
+depth_m = 0.0
+chamber_width_m = 38.0
+chamber_height_m = 17.0
+branch_count = 0
+pillar_count = 1
+bridge_count = 0
+crawl_count = 0
+roughness = 0.9
+bend = 0.4
+entrance_width_m = 29.52
+entrance_height_m = 12.0
+walkable_target = 0.95
+entrance_noise = 0.9
+network_style = "branchwork"
+gallery_noise = 0.9
+light_shafts = 0
+
+[sub_resource type="Resource" id="Resource_7t3hg"]
+script = ExtResource("2_68ex1")
+placement_id = "jungle-64"
+planet_name = "tarsis_4"
+longitude_deg = 77.22440702728068
+latitude_deg = -1.5709410837060105
+heading_deg = -119.18031922004562
+profile = SubResource("Resource_6pgds")
+surface_height_m = 162.098504011897
+planet_radius_m = 5875000.0
+terrain_version = "9529db943a4ff43a"
+terrain_relief_signature = "062d24a61bed64be"
+format_version = 2
+fitted_mouth_depth_m = 0.0
+network_offset = Vector3(0, 0, 13)
+portal_axis_m = 9.0
+light_wells = PackedVector4Array()
+
+[resource]
+script = ExtResource("1_5uddd")
+sites = Array[ExtResource("2_68ex1")]([SubResource("Resource_7t3hg")])

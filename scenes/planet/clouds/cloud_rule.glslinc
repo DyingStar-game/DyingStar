@@ -1,0 +1,166 @@
+// Where there are clouds, of what kind, and where it rains: the rule of the planet's water weather, for any point at any time.
+// The same one as WaterWeather.rule_at (GDScript), which the server and every player run on the same numbers: what is seen is
+// what the game knows. Checked one against the other by the clouds' bench. Change both together.
+//   - the climate's rain of the month (season map, from the planet's climate) sets how often it rains there: over a long time as
+//     much water falls as the climate says;
+//   - the service's pressure systems (dir, sigma, strength) lift or sink the air: fronts, highs, hurricanes with their eye;
+//   - five sizes of patches, carried by the wind and renewed, say where exactly;
+//   - the air has been stirred for days by the belts' winds, the great eddies and the systems: the patches are read where the air
+//     came from, so they are drawn out in streaks, folds and spirals, the large ones most, the small ones hardly.
+layout(set = 0, binding = 1) uniform sampler3D rule_noise;  // 4 fields, each a bell curve (z / 6 + 0.5)
+layout(set = 0, binding = 2) uniform sampler3D season;      // month by month: sqrt(rain / 30 mm a day), share of showers, land
+
+const float EYE_KM = 26.0;
+
+float bell(float z) { return 0.5 * (1.0 + sign(z) * sqrt(1.0 - exp(-0.63662 * z * z))); }
+vec3 bump(float x, float at, float wide) { float k = (x - at) / wide; return vec3(exp(-k * k)); }
+
+const int STIRS = 10;
+// The fine patches repeat every few tens of kilometres: turned each its own way, their squares never line up.
+const mat3 TURN_A = mat3(0.36, 0.48, -0.8, -0.8, 0.60, 0.0, 0.48, 0.64, 0.60);
+const mat3 TURN_B = mat3(0.6, 0.0, 0.8, 0.64, 0.6, -0.48, -0.48, 0.8, 0.36);
+
+// The belts' wind over a latitude (degrees): towards the east, towards the north (m/s).
+vec2 belts(float lat) {
+	float a = abs(lat);
+	return vec2(9.0 * bump(a, 48.0, 13.0).x - 6.5 * bump(a, 0.0, 20.0).x - 3.0 * bump(a, 80.0, 10.0).x,
+			sign(lat) * (1.2 * bump(a, 48.0, 12.0).x - 1.5 * bump(a, 12.0, 8.0).x));
+}
+
+// Where the air over d was: a while ago, longer ago, and when the stirring began.
+void stirred(vec3 d, out vec3 soon, out vec3 late, out vec3 whole) {
+	vec3 p = d;
+	int n = int(f.count.x);
+	float part = 1.0 / float(STIRS);
+	for (int s = 0; s < STIRS; s++) {
+		vec3 east = vec3(p.z, 0.0, -p.x) / max(length(p.xz), 0.05);
+		float lat = degrees(asin(clamp(p.y, -1.0, 1.0)));
+		vec2 b = belts(lat) * (f.stir.x * part / f.planet.x);
+		vec3 g = vec3(0.0);
+		for (int j = 0; j < CLOUD_WAVES; j++) {
+			vec3 k = f.wave[j].xyz;
+			g += k * (cos(dot(k, p) + f.wave[j].w) * inversesqrt(dot(k, k)));
+		}
+		float strong = f.stir.y * part * (0.45 + 0.55 * smoothstep(8.0, 35.0, abs(lat)));
+		p = normalize(p - east * b.x - cross(p, east) * b.y - cross(p, g) * strong);
+		for (int i = 0; i < n; i++) {
+			vec3 c = f.sys_at[i].xyz;
+			vec3 away = p - c;
+			float x2 = dot(away, away) * f.sys_at[i].w;
+			if (x2 < 14.0) {
+				float ang = f.sys_what[i].y * part * exp(-0.5 * x2);
+				float ca = cos(ang);
+				p = p * ca + cross(c, p) * sin(ang) + c * (dot(p, c) * (1.0 - ca));
+			}
+		}
+		if (s == 2) {
+			soon = p;
+		} else if (s == 5) {
+			late = p;
+		}
+	}
+	whole = p;
+}
+
+// cover (over 1: thick; under 0: how far from any), kind 0 (flat) .. 1 (thunderhead), rain sqrt(mm an hour / 60), high ice clouds
+// 0..1.
+// [grain] is the map's own (m): what is finer than it is left out.
+vec4 weather_rule(vec3 d, float grain) {
+	float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
+	float lon = atan(-d.z, d.x);
+	vec3 clim = textureLod(season, vec3(lon / (2.0 * PI) + 0.5, 0.5 - lat / 180.0, (f.clock.y + 0.5) / 12.0), 0.0).rgb;
+	float rain_day = clim.r * clim.r * 30.0;
+	float showers = clim.g;
+	float land = clim.b;
+	vec3 east = vec3(-sin(lon), 0.0, -cos(lon));
+	vec3 north = cross(d, east);
+	float a = abs(lat);
+	vec2 belt = belts(lat);
+	vec3 band = east * belt.x + north * belt.y;
+	vec3 wind = band;
+	float lift = 0.0;
+	float eye = 0.0;
+	float wall = 0.0;
+	float sure = 0.0;
+	int n = int(f.count.x);
+	for (int i = 0; i < n; i++) {
+		vec3 c = f.sys_at[i].xyz;
+		vec4 w = f.sys_what[i];
+		vec3 away = d - c;
+		float r2 = dot(away, away);
+		float x2 = r2 * f.sys_at[i].w;
+		if (x2 > 14.0) {
+			continue;
+		}
+		float g = exp(-0.5 * x2);
+		lift += w.x * g;
+		wind += cross(c, d) * (w.z * g);
+		if (w.w > 0.0) {
+			float km = sqrt(r2) * f.planet.x * 0.001;
+			eye = max(eye, w.w * (1.0 - smoothstep(EYE_KM - 8.0, EYE_KM + 8.0, km)));
+			float k = (km - 60.0) / 45.0;
+			float q = km / 240.0;
+			wall = max(wall, w.w * (exp(-k * k) + 0.8 * exp(-q * q)));
+		} else if (w.w < 0.0) {
+			wall = max(wall, -w.w * g);  // called in (WaterWeather.call_weather)
+			sure = max(sure, -w.w * g);
+		}
+	}
+	float tops;
+	vec3 came;
+	vec3 small;
+	vec4 gyre = cyclone(d, tops, came, small);
+	wall = max(wall, gyre.x);
+	eye = max(eye, gyre.y);
+	lift += 1.2 * gyre.x - 1.3 * gyre.w;
+	showers = mix(showers, 1.0, gyre.x);
+	vec3 from[CLOUD_SCALES];
+	stirred(came, from[3], from[2], from[0]);
+	from[3] += small - came;
+	from[2] += small - came;
+	from[1] = from[0];
+	from[4] = from[3];
+	float z = 0.0;
+	float norm = 0.0;
+	vec2 wide = vec2(0.0);
+	for (int i = 0; i < CLOUD_SCALES; i++) {
+		vec4 run = f.rule_run[i];
+		norm += run.w * run.w;
+		float shown = 1.0 - smoothstep(0.12, 0.42, grain * run.z);
+		if (shown <= 0.0) {
+			continue;
+		}
+		vec3 v = i == 0 ? band * 0.5 : wind;
+		vec3 at = from[i] * (f.planet.x * run.z);
+		if (i > 2) {
+			at = i == 3 ? TURN_A * at : TURN_B * at;
+			v = i == 3 ? TURN_A * v : TURN_B * v;
+		}
+		float s = f.rule_a[i].w * (textureLod(rule_noise, at - v * (run.x * run.z) + f.rule_a[i].xyz, 0.0)[i & 3] * 6.0 - 3.0)
+				+ f.rule_b[i].w * (textureLod(rule_noise, at - v * (run.y * run.z) + f.rule_b[i].xyz, 0.0)[i & 3] * 6.0 - 3.0);
+		if (i < 2) {
+			wide[i] = s;
+		}
+		z += run.w * shown * s;
+	}
+	z = max(z / sqrt(norm) + 1.6 * wall, 1.9 * sure);
+	float u = bell(z);
+	float day = 1.0 + showers * (land * 0.85 - 0.15) * cos(lon - f.star.w - 1.1780972);
+	float hard = 1.0 + 2.2 * showers;
+	float often = max(clamp(rain_day / 24.0 / hard * exp(2.2 * lift - 0.1) * day, 0.0, 0.7), 0.75 * min(wall * 1.4, 1.0));
+	float cloudy = clamp(0.10 + 0.60 * rain_day / (rain_day + 2.2) + 0.12 * (1.0 - land) + 0.45 * lift, 0.03, 0.84);
+	cloudy = max(cloudy, min(often * 1.7, 0.92));
+	float x = sat((u - 1.0 + often) / max(often, 1e-4)) * (1.0 - eye);
+	float rain = 5.0 * hard * x * x * x * x * (1.0 + 2.0 * wall);
+	float cover = mix(max((u - 1.0 + cloudy) / (cloudy * 0.6), smoothstep(0.0, 0.12, x)), -1.0, eye);
+	float kind = max((0.18 + 0.2 * showers) * (0.6 + 0.4 * sat(cover)), smoothstep(0.0, 0.5, x) * (0.55 + 0.45 * showers));
+	kind = min(kind, mix(0.2, 1.0, tops));
+	// the high ice, drawn out in fibres by all the stirring
+	vec3 thin = from[0] * (f.planet.x * f.rule_run[2].z);
+	float fibre = textureLod(rule_noise, thin * 0.7 + f.rule_a[0].xyz, 0.0).z * 6.0 - 3.0;
+	float hair = textureLod(rule_noise, thin * 2.3 + f.rule_a[0].yzx, 0.0).w * 6.0 - 3.0;
+	float wisp = (textureLod(rule_noise, TURN_A * thin * 6.1 + f.rule_a[0].zxy, 0.0).x * 6.0 - 3.0)
+			* (1.0 - smoothstep(0.12, 0.42, grain * f.rule_run[2].z * 6.1));
+	float ice = sat(max(bell(0.75 * wide.x + 0.66 * wide.y) * 1.5 - 0.72 + 0.7 * lift, gyre.z) + 0.22 * fibre + 0.15 * hair + 0.12 * wisp) * (1.0 - eye);
+	return vec4(cover, kind, sqrt(rain / 60.0), ice);
+}

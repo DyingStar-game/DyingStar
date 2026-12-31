@@ -282,14 +282,19 @@ internal sealed class ShoreCliffShape
 
     public int VertexCount => _x.Length;
 
-    /// <summary>The farthest vertex's distance (m) from the line's centre in its plane.</summary>
+    private double _radius2D = -1.0;
+
+    /// <summary>The farthest vertex's distance (m) from the line's centre in its plane. Worked out once: LinesNear asks it
+    /// of every line of the body for every chunk (the vertices never move; two threads find the same number).</summary>
     public double Radius2D
     {
         get
         {
+            if (_radius2D >= 0.0) return _radius2D;
             double r = 0.0;
             for (int i = 0; i < _x.Length; i++) r = Math.Max(r, _x[i] * _x[i] + _y[i] * _y[i]);
-            return Math.Sqrt(r);
+            _radius2D = Math.Sqrt(r);
+            return _radius2D;
         }
     }
 

@@ -1,0 +1,77 @@
+# What the test jobs of godot-tests.yml need before their first test: the system libraries, Godot and .NET, the C#
+# assembly and the imported project. The repository is checked out beforehand. Sets GODOT for the next steps.
+name: Prepare the tests
+description: System libraries, engine, C# build and project import
+inputs:
+  cold_import:
+    description: "Import the project from scratch, without the import of the last develop build"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Install test tooling
+      shell: bash
+      run: |
+        # The self-hosted ARC runner image is minimal. python3 judges the run; fontconfig and a
+        # monospace face are what SystemFont looks for (the repair screens' boot log); the others are
+        # what the LiveKit extension links against: without them it does not load,
+        # scenes/audio/livekit.gd does not compile, and every test script that preloads it is skipped.
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends wget unzip python3 libfontconfig1 fonts-dejavu-core \
+          libpipewire-0.3-0t64 libx11-6 libxext6 libxfixes3 libxinerama1 libsystemd0 libwayland-client0
+        echo "GODOT=$HOME/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64" >> "$GITHUB_ENV"
+
+    # Godot and .NET: from the runner's local cache when it has one
+    - name: Set up the engine
+      uses: ./.github/actions/setup-engine
+      with:
+        templates: false
+
+    # Every LiveKit dependency present, or a clear error here rather than 2 skipped test scripts.
+    - name: LiveKit extension loads
+      shell: bash
+      run: |
+        missing=$(ldd addons/godot-livekit/bin/libgodot-livekit.linux.x86_64.so | grep "not found" || true)
+        if [ -n "$missing" ]; then
+          echo "::error::the LiveKit extension misses system libraries:"; echo "$missing"; exit 1
+        fi
+
+    # The network extension (HorizonLink) is committed, built by ds-net.yml from horizonserver at the
+    # pinned commit: only check that what is committed is that build.
+    - name: Network extension matches its pin
+      shell: bash
+      run: tools/check_ds_net.sh
+
+    # The tests call C# twins (TileFrameNative, CrackVoronoiNative, the mountain twins). Without a
+    # built assembly they would fall back to GDScript and the twins would never be tested at all.
+    - name: Build C#
+      shell: bash
+      run: |
+        # Double-precision GodotSharp from the editor zip, not nuget.org's single-precision one
+        # (see NuGet.Config and build-client.yaml).
+        export GODOT_SHARP_NUPKGS="$HOME/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/GodotSharp/Tools/nupkgs"
+        rm -rf ~/.nuget/packages/godotsharp/${GODOT_VERSION}* ~/.nuget/packages/godotsharpeditor/${GODOT_VERSION}* \
+               ~/.nuget/packages/godot.net.sdk/${GODOT_VERSION}* ~/.nuget/packages/godot.sourcegenerators/${GODOT_VERSION}*
+        dotnet build DyingStar.csproj -c Debug
+
+    # The import of the last develop build, as in build-client.yaml: Godot then reimports only what changed.
+    - name: Godot import from the local cache
+      if: inputs.cold_import != 'true'
+      id: local-import
+      shell: bash
+      run: tools/ci/local_cache.sh import-restore
+
+    - name: Restore the Godot import cache
+      if: inputs.cold_import != 'true' && steps.local-import.outputs.hit != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          .godot/imported
+          .godot/editor/filesystem_cache10
+        key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
+        restore-keys: godot-imported-${{ env.GODOT_RELEASE }}-
+
+    # Registers every class_name (the tests reference them) and imports the resources.
+    - name: Import project
+      shell: bash
+      run: timeout 40m "$GODOT" --headless --path . --import || true

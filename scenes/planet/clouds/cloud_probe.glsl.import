@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://yfv5di6jtirj"
+path="res://.godot/imported/cloud_probe.glsl-6dbb07e352c60c01091dfd73078642f9.res"
+
+[deps]
+
+source_file="res://scenes/planet/clouds/cloud_probe.glsl"
+dest_files=["res://.godot/imported/cloud_probe.glsl-6dbb07e352c60c01091dfd73078642f9.res"]
+
+[params]
+

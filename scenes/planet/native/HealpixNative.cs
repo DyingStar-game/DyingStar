@@ -174,6 +174,45 @@ internal static class HealpixNative
         return new Godot.Vector3(st * CanyonMath.Cos(phi), z, -st * CanyonMath.Sin(phi));
     }
 
+    /// <summary>HEALPix._NB_FACE: the base face one step away, by 4 + sx + 3·sy then by face; −1 none.</summary>
+    private static readonly int[,] NbFace =
+    {
+        { 8, 9, 10, 11, -1, -1, -1, -1, 10, 11, 8, 9 },
+        { 5, 6, 7, 4, 8, 9, 10, 11, 9, 10, 11, 8 },
+        { -1, -1, -1, -1, 5, 6, 7, 4, -1, -1, -1, -1 },
+        { 4, 5, 6, 7, 11, 8, 9, 10, 11, 8, 9, 10 },
+        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+        { 1, 2, 3, 0, 0, 1, 2, 3, 5, 6, 7, 4 },
+        { -1, -1, -1, -1, 7, 4, 5, 6, -1, -1, -1, -1 },
+        { 3, 0, 1, 2, 3, 0, 1, 2, 4, 5, 6, 7 },
+        { 2, 3, 0, 1, -1, -1, -1, -1, 0, 1, 2, 3 },
+    };
+
+    /// <summary>HEALPix._NB_SWAP: 1 x mirrored, 2 y mirrored, 4 swapped; by row of NbFace then row of faces.</summary>
+    private static readonly int[,] NbSwap =
+    {
+        { 0, 0, 3 }, { 0, 0, 6 }, { 0, 0, 0 }, { 0, 0, 5 }, { 0, 0, 0 }, { 5, 0, 0 }, { 0, 0, 0 }, { 6, 0, 0 }, { 3, 0, 0 },
+    };
+
+    /// <summary>HEALPix.neighbor_axis_bits for the pixel (face, ix, iy) at nside, step (dx, dy).</summary>
+    public static int NeighbourAxisBits(int face, long ix, long iy, long nside, int dx, int dy)
+    {
+        int nb = 4;
+        long x = ix + dx;
+        long y = iy + dy;
+        if (x < 0)
+            nb -= 1;
+        else if (x >= nside)
+            nb += 1;
+        if (y < 0)
+            nb -= 3;
+        else if (y >= nside)
+            nb += 3;
+        if (nb == 4 || NbFace[nb, face] < 0)
+            return 0;
+        return NbSwap[nb, face >> 2];
+    }
+
     /// <summary>HEALPix.xy2nest: interleave the bits of x (even) and y (odd).</summary>
     public static long Xy2Nest(long x, long y)
     {

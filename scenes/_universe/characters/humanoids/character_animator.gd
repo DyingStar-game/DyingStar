@@ -169,6 +169,10 @@ const LYING_EYE := Vector3(0.0, 0.12, 0.08)
 @export var float_pivot_height: float = 0.9
 ## How fast the tip blends in and out when gravity lets go / takes hold again, 1/s.
 @export var float_blend: float = 6.0
+## How far up the puppet goes while it treads water (m): that clip is drawn about the waterline. The head is out of the water.
+@export var swim_idle_lift: float = 1.28
+## How far up the puppet goes while it swims along (m): that clip too is drawn about the waterline. The head is half in the water.
+@export var swim_fwd_lift: float = 1.42
 
 @export_group("Head look")
 ## How much the Head bone tilts to follow the look PITCH (up/down), added on top of the animation so
@@ -254,6 +258,8 @@ var _puppet: Node3D = null  # the puppet root (our parent); shifted down while s
 var _puppet_base_position: Vector3 = Vector3.ZERO
 var _puppet_base_basis: Basis = Basis.IDENTITY  # the puppet is instanced rotated (player.tscn)
 var _float_tilt: float = 0.0  # radians, blended toward float_pitch_deg while floating (see _process)
+var _swim_lift: float = 0.0  # metres up, and radians along the look, blended in the water (see _swim)
+var _swim_tip: float = 0.0
 var _head_cam := HeadCam.new()  # first-person camera placement from the head bone (no bob), see HeadCam
 var _head_bone: int = -1
 var _neck_bone: int = -1
@@ -739,11 +745,14 @@ func _process(delta: float) -> void:
 		# mode, playtest 2026-10-21).
 		var tilt_target: float = deg_to_rad(float_pitch_deg) if _player.floating and not _player.datapad_raised \
 				else 0.0
-		_float_tilt = lerp_angle(_float_tilt, tilt_target, 1.0 - exp(-float_blend * delta))
-		var tip := Basis(Vector3.RIGHT, _float_tilt)
+		var ease_in: float = 1.0 - exp(-float_blend * delta)
+		_float_tilt = lerp_angle(_float_tilt, tilt_target, ease_in)
+		_swim(ease_in)
+		offset.y += _swim_lift
+		var tip := Basis(Vector3.RIGHT, _float_tilt + _swim_tip)
 		if _crate != null:
 			tip = Basis(Vector3.UP, _crate.turned()) * tip
-		var pivot := Vector3(0.0, float_pivot_height, 0.0)
+		var pivot := Vector3(0.0, float_pivot_height * (1.0 - minf(_swim_lift, 1.0)), 0.0)
 		_puppet.basis = tip * _puppet_base_basis
 		_puppet.position = _puppet_base_position + offset + pivot - tip * pivot
 	if _crate != null:
@@ -789,6 +798,19 @@ func _hold_tools(held: bool) -> void:
 			tool.set(&"put_away", not held)
 
 
+## In deep water (Player.swimming): the swimming clips are drawn about the waterline, not the feet, so the puppet goes up to it; swimming
+## down or up, it lies along the way it looks.
+func _swim(ease_in: float) -> void:
+	var how: int = _player.swimming if _vault_clip == &"" else 0
+	var lift: float = swim_fwd_lift if how == 2 else (swim_idle_lift if how == 1 else 0.0)
+	var tip: float = 0.0
+	if how == 2 and _player.camera_pivot != null:
+		var look: float = _player.camera_pivot.rotation.x
+		tip = look * smoothstep(0.5 * Swimmer.DIVES_RAD, Swimmer.DIVES_RAD, absf(look))
+	_swim_lift = lerpf(_swim_lift, lift, ease_in)
+	_swim_tip = lerp_angle(_swim_tip, tip, ease_in)
+
+
 ## Put our own camera pivot at the body's eyes for the pose it is in (owner only, once a frame).
 func _place_camera(delta: float) -> void:
 	var smooth: float = 1.0 - exp(-head_cam_smooth * delta)
@@ -811,6 +833,10 @@ func _place_camera(delta: float) -> void:
 		# Weightless the puppet tips about the hips, and a camera taking the head from it would pitch the
 		# view with it: the eye stays where it stands.
 		_player.camera_pivot.position = _head_cam.camera_base
+		return
+	if _player.swimming > 0:
+		# In the water too: the strokes rock the head, the waves are enough for the view.
+		_player.camera_pivot.position = pivot.lerp(_head_cam.camera_base, smooth)
 		return
 	var eased: Vector3
 	if seated:
@@ -1185,6 +1211,12 @@ func _select_clip(delta: float) -> StringName:
 		_reset_idle()
 		_jump_phase = JumpPhase.GROUND
 		return _clip_or(anim_set.float_idle, _idle)
+	if _player.swimming > 0 and _vault_clip == &"" and _player.vault_key == _vault_seen:
+		_cancel_emote()
+		_reset_idle()
+		_jump_phase = JumpPhase.GROUND
+		var still := _clip_or(anim_set.swim_idle, _clip_or(anim_set.float_idle, _idle))
+		return _clip_or(anim_set.swim_fwd, still) if _player.swimming == 2 else still
 	# Vault / climb-onto: a fresh server event ("vault:<key>:<n>") plays the matching climb clip as a
 	# one-shot, ABOVE jump and locomotion; _on_anim_finished releases it. Same one-shot idiom as the emote.
 	if _player.vault_key != _vault_seen:

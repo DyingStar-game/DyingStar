@@ -1,0 +1,8 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://assets/planets/tarsis_4/environment/scree/scree_rock.gdshader" id="1_sh"]
+[ext_resource type="Texture2DArray" path="res://assets/_universe/environment/terrain/dm_rock_scans.png" id="2_r"]
+
+[resource]
+shader = ExtResource("1_sh")
+shader_parameter/t_rock = ExtResource("2_r")

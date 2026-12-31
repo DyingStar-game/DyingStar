@@ -54,15 +54,16 @@ func test_a_running_task_counts_the_part_of_the_window_it_ran_in() -> void:
 	PerfTasks.on = true
 	var release := Semaphore.new()
 	var id: int = PerfTasks.add_task("test:long", func() -> void: release.wait())
-	OS.delay_msec(30)
+	# Far longer than a loaded machine takes to wake the task up below: the suite runs in several processes at once
+	OS.delay_msec(300)
 	var rows: Dictionary = PerfTasks.take_window(Time.get_ticks_usec())
 	var row: Array = rows["test:long"]
 	assert_eq(int(row[2]), 1, "running at the window's end")
-	assert_gt(int(row[0]), 20_000, "its time so far is counted")
+	assert_gt(int(row[0]), 200_000, "its time so far is counted")
 	release.post()
 	WorkerThreadPool.wait_for_task_completion(id)
 	var after: Array = PerfTasks.take_window(Time.get_ticks_usec())["test:long"]
-	assert_lt(int(after[0]), 20_000, "the next window counts only what it ran after the first one closed")
+	assert_lt(int(after[0]), 200_000, "the next window counts only what it ran after the first one closed")
 	assert_eq(int(after[1]), 1)
 
 

@@ -331,10 +331,11 @@ static func parent_pixel(ipix: int) -> int:
 
 ## Return the 4 child pixel indices at nside*2.
 ## Children of pixel ipix at nside are [4*ipix, 4*ipix+1, 4*ipix+2, 4*ipix+3]
-## at nside*2.
-static func child_pixels(ipix: int) -> PackedInt32Array:
+## at nside*2. 64-bit: past nside 8192 a child's index no longer fits 32 bits (12 x 16384^2 > 2^31; the shore's extra
+## quadtree level, PlanetData.shore_fine_mesh).
+static func child_pixels(ipix: int) -> PackedInt64Array:
 	var base := ipix * 4
-	return PackedInt32Array([base, base + 1, base + 2, base + 3])
+	return PackedInt64Array([base, base + 1, base + 2, base + 3])
 
 
 ## Return the nside (resolution parameter) for a given LOD depth.
@@ -373,9 +374,35 @@ static func pixel_side_length(nside: int, radius: float) -> float:
 # Neighbor lookup
 # ---------------------------------------------------------------------------
 
+## The base face one step away from base face [code]face[/code], when the step leaves it: the standard HEALPix tables
+## (healpix_base.cc, Gorski et al. 2005), indexed by [code]4 + sx + 3·sy[/code], sx and sy (−1, 0, +1) saying on which
+## side of the face the step lands in x and in y, then by face. −1: no face there, the missing diagonal at the 8
+## vertices where only 3 base faces meet (z = ±2/3, φ = k·90°).
+const _NB_FACE: Array = [
+	[8, 9, 10, 11, -1, -1, -1, -1, 10, 11, 8, 9],   # sx −1, sy −1
+	[5, 6, 7, 4, 8, 9, 10, 11, 9, 10, 11, 8],       # sx  0, sy −1
+	[-1, -1, -1, -1, 5, 6, 7, 4, -1, -1, -1, -1],   # sx +1, sy −1
+	[4, 5, 6, 7, 11, 8, 9, 10, 11, 8, 9, 10],       # sx −1, sy  0
+	[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],         # inside the face
+	[1, 2, 3, 0, 0, 1, 2, 3, 5, 6, 7, 4],           # sx +1, sy  0
+	[-1, -1, -1, -1, 7, 4, 5, 6, -1, -1, -1, -1],   # sx −1, sy +1
+	[3, 0, 1, 2, 3, 0, 1, 2, 4, 5, 6, 7],           # sx  0, sy +1
+	[2, 3, 0, 1, -1, -1, -1, -1, 0, 1, 2, 3],       # sx +1, sy +1
+]
+## How the face-local axes turn on that step, per row of [constant _NB_FACE] and per row of base faces (north,
+## equator, south): bit 1 x mirrored, bit 2 y mirrored, bit 4 x and y swapped, applied in that order. Only between
+## two polar faces and across a pole; between a polar and an equatorial face the axes run on.
+const _NB_SWAP: Array = [[0, 0, 3], [0, 0, 6], [0, 0, 0], [0, 0, 5], [0, 0, 0], [5, 0, 0], [0, 0, 0], [6, 0, 0],
+		[3, 0, 0]]
+
+
 ## Return the 8 neighbor pixel indices for a given NESTED pixel.
-## Returns a dictionary with keys: "N", "NE", "E", "SE", "S", "SW", "W", "NW".
-## Some neighbors may be -1 at the very edges (shouldn't happen for valid pixels).
+## Returns a dictionary with keys: "N", "NE", "E", "SE", "S", "SW", "W", "NW", named in the pixel's own face axes
+## (N = iy + 1, E = ix + 1). Across a base-face border the neighbour's axes may be turned (between two polar faces):
+## its side facing this pixel is then NOT the opposite name, see [method neighbor_axis_bits].
+## One diagonal is -1 for the 3 corner pixels at each of the 8 vertices where only 3 base faces meet (24 pixels per
+## level: they have 7 neighbours; at nside 1 every base pixel has 6). At nside 1 and 2 a neighbour may repeat.
+## Checked against the sphere's geometry for every pixel at nside 1..64 (test/unit/test_healpix_neighbors.gd).
 static func get_neighbors_nest(nside: int, ipix: int) -> Dictionary:
 	# Face and local coordinates
 	var npface := nside * nside
@@ -438,137 +465,86 @@ static func touching_across_faces(nside: int, ipix: int) -> PackedInt32Array:
 	return out
 
 
-## Compute the neighbor pixel index when crossing to another base face.
-## This handles the topology of the HEALPix icosahedral sphere.
+## The neighbour pixel one step (dx, dy) away when that step leaves base face [param face]: healpix_base.cc's
+## neighbors(), on the tables above. -1 where no pixel touches that corner.
+##
+## Until 2026-11-26 this was a hand-written table, wrong for 447 of the 528 cross-face links at nside 4 (7647 of 9168
+## at nside 64): the north neighbour of an equatorial face taken on the polar face to its EAST instead of its west,
+## polar faces wrapped the wrong way round, diagonals clamped to the nearest corner, no axis turn. The ground read
+## texels in the wrong tile along every face edge: the black streaks of the orbit views (seas of -3000 m read under
+## land), the trenches along face edges up close. Fixed with the texel turn of PlanetData._get_pixel_healpix and its
+## C# twin TileFrameNative.Texel (neighbor_axis_bits).
 static func _get_cross_face_neighbor(face: int, ix: int, iy: int,
 		dx: int, dy: int, nside: int) -> int:
-	var nx := ix + dx
-	var ny := iy + dy
-	var nbface: int
-	var nbx: int
-	var nby: int
+	var x := ix + dx
+	var y := iy + dy
+	var nb := 4
+	if x < 0:
+		x += nside
+		nb -= 1
+	elif x >= nside:
+		x -= nside
+		nb += 1
+	if y < 0:
+		y += nside
+		nb -= 3
+	elif y >= nside:
+		y -= nside
+		nb += 3
+	var f: int = _NB_FACE[nb][face]
+	if f < 0:
+		return -1
+	var bits: int = _NB_SWAP[nb][face >> 2]
+	if bits & 1:
+		x = nside - x - 1
+	if bits & 2:
+		y = nside - y - 1
+	if bits & 4:
+		var t := x
+		x = y
+		y = t
+	return f * nside * nside + xy2nest(x, y)
 
-	# HEALPix face adjacency table.
-	# For each face and exit direction, gives [neighbor_face, transform_code].
-	# Transform codes: 0=identity, 1=rotate90, 2=rotate180, 3=rotate270, 4=flip_x, 5=flip_y, 6=flip_xy, 7=swap_xy
-	# N: North (iy >= nside), S: South (iy < 0), E: East (ix >= nside), W: West (ix < 0)
 
-	# Determine which boundary we're crossing
-	var cross_x := 0  # -1=west, 0=none, 1=east
-	var cross_y := 0  # -1=south, 0=none, 1=north
+## How the face-local axes turn from pixel [param ipix] to its neighbour one step (dx, dy) away (dx, dy in −1, 0, +1),
+## as bits of [constant _NB_SWAP]: 1 x mirrored, 2 y mirrored, 4 x and y swapped, applied in that order. 0 inside a
+## face, between a polar and an equatorial face, and where there is no neighbour.
+##
+## The texel grid of the w × w tiles at nside n is the pixel grid of nside n·w: a texel just outside a tile, shifted
+## into [0, w) on the overflowing axes, is turned by these bits into the neighbour tile's own axes
+## ([method turn_texel]). Integer only: PlanetData._get_pixel_healpix and TileFrameNative.Texel (HealpixNative.
+## NeighbourAxisBits) agree bit for bit.
+static func neighbor_axis_bits(nside: int, ipix: int, dx: int, dy: int) -> int:
+	var npface := nside * nside
+	@warning_ignore("integer_division")
+	var face := ipix / npface
+	var xy := nest2xy(ipix % npface)
+	var nb := 4
+	var x := xy.x + dx
+	var y := xy.y + dy
+	if x < 0:
+		nb -= 1
+	elif x >= nside:
+		nb += 1
+	if y < 0:
+		nb -= 3
+	elif y >= nside:
+		nb += 3
+	if nb == 4 or int(_NB_FACE[nb][face]) < 0:
+		return 0
+	return int(_NB_SWAP[nb][face >> 2])
 
-	if nx < 0:
-		cross_x = -1
-	elif nx >= nside:
-		cross_x = 1
-	if ny < 0:
-		cross_y = -1
-	elif ny >= nside:
-		cross_y = 1
 
-	# Use simplified face neighbor lookup.
-	# HEALPix has 3 rows of 4 faces:
-	#   Top row (N polar): faces 0-3
-	#   Middle row (equatorial): faces 4-7
-	#   Bottom row (S polar): faces 8-11
-	var row := face / 4  # 0=north, 1=equatorial, 2=south
-	var col := face % 4  # 0-3 within row
-
-	if cross_x == 0 and cross_y == 0:
-		# No crossing — shouldn't reach here
-		return face * nside * nside + xy2nest(nx, ny)
-
-	# Handle single-axis crossings first, then diagonal
-	if cross_y == 1 and cross_x == 0:
-		# North boundary
-		nbx = nx
-		nby = ny - nside
-		if row == 0:
-			# N polar → wrap within polar: face → (face+1)%4
-			nbface = (col + 1) % 4
-			nbx = nside - 1 - nby
-			nby = nx
-		elif row == 1:
-			# Equatorial → north polar
-			nbface = col
-			nbx = ny - nside
-			nby = nside - 1 - nx
-			# Swap and adjust for the particular face connectivity
-			nbx = nside - 1 - (ny - nside)
-			nby = nx
-		else:
-			# S polar → equatorial
-			nbface = 4 + col
-			nbx = nx
-			nby = ny - nside
-	elif cross_y == -1 and cross_x == 0:
-		# South boundary
-		nbx = nx
-		nby = ny + nside
-		if row == 0:
-			# N polar → equatorial
-			nbface = 4 + col
-			nbx = nx
-			nby = nside + ny
-		elif row == 1:
-			# Equatorial → south polar
-			nbface = 8 + col
-			nbx = nside - 1 - nx
-			nby = nside + ny
-			# Adjust
-			nbx = nside + ny
-			nby = nside - 1 - nx
-		else:
-			# S polar → wrap within polar: face → (face+1)%4 + 8
-			nbface = 8 + (col + 3) % 4
-			nbx = nside + ny
-			nby = nside - 1 - nx
-	elif cross_x == 1 and cross_y == 0:
-		# East boundary
-		nbx = nx - nside
-		nby = ny
-		if row == 0:
-			nbface = 4 + col
-			nbx = 0
-			nby = ny
-		elif row == 1:
-			nbface = 4 + (col + 1) % 4
-			nbx = 0
-			nby = ny
-		else:
-			nbface = 4 + (col + 1) % 4
-			nbx = nx - nside
-			nby = ny
-	elif cross_x == -1 and cross_y == 0:
-		# West boundary
-		nbx = nx + nside
-		nby = ny
-		if row == 0:
-			nbface = 4 + (col + 3) % 4
-			nbx = nside - 1
-			nby = ny
-		elif row == 1:
-			nbface = 4 + (col + 3) % 4
-			nbx = nside - 1
-			nby = ny
-		else:
-			nbface = 4 + col
-			nbx = nside - 1
-			nby = ny
-	else:
-		# Diagonal crossing — approximate by going through the corner.
-		# For simplicity, find the pixel nearest to the corner point.
-		var corner_fx := clampf(float(nx), 0.0, float(nside) - 0.001)
-		var corner_fy := clampf(float(ny), 0.0, float(nside) - 0.001)
-		var corner_dir := _face_xy_to_vec(face, corner_fx, corner_fy, nside)
-		return vec2pix_nest(nside, corner_dir)
-
-	# Clamp to valid range
-	nbx = clampi(nbx, 0, nside - 1)
-	nby = clampi(nby, 0, nside - 1)
-	nbface = clampi(nbface, 0, 11)
-
-	return nbface * nside * nside + xy2nest(nbx, nby)
+## Texel (px, py) of a [param w] × [param w] tile, already shifted into [0, w), turned by [param bits]
+## ([method neighbor_axis_bits]).
+static func turn_texel(bits: int, px: int, py: int, w: int) -> Vector2i:
+	if bits & 1:
+		px = w - 1 - px
+	if bits & 2:
+		py = w - 1 - py
+	if bits & 4:
+		return Vector2i(py, px)
+	return Vector2i(px, py)
 
 
 # ---------------------------------------------------------------------------

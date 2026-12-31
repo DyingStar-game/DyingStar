@@ -34,29 +34,32 @@ const STAMP_PATH := "res://stream_channel.json"
 ## évite dix-neuf requêtes là où une suffit, et surtout garantit que les dix-neuf corps
 ## viennent du MÊME manifeste : une promotion en cours de partie ne peut pas livrer
 ## tarsis_3 dans une version et sa lune dans une autre.
+## One manifest per tile service ("base|channel" → body → block): a body with a tile override
+## ([constant OVERRIDES_PATH]) reads another service than the rest of the process.
 static var _resolved: Dictionary = {}
-static var _resolved_for: String = ""
-## Guards _resolved and _resolved_for. Bodies are opened on several threads at once (the main
-## thread opens tarsis_3 while a worker reads its line bake, tarsis_3.lines): the first two
-## resolved together, each writing _resolved while the other read it, and the client died
-## (signal 11 in fingerprint, 2026-12-15). resolve() holds it across the fetch, so the second
-## caller waits for the first's manifest instead of asking again.
+## The service key each body was resolved on, and the last key resolved (for a caller naming no body).
+static var _key_of: Dictionary = {}
+static var _last_key: String = ""
+## Guards the manifests and the overrides; see [method _lock]. resolve() holds it across the fetch, so a
+## second thread resolving the same service waits for the first's manifest instead of asking again (two bodies
+## resolved together wrote the manifest while the other read it: signal 11 in fingerprint, 2026-12-15).
 static var _mutex: Mutex = Mutex.new()
 
-
-## _mutex, created on first use: this script is not @tool, so where its static initializers
-## never run (the editor, an editor plugin opening a Nova body) _mutex is null, and every
-## resolve died on .lock() (CI, 2026-12-15) — RemoteTileSource._net_lock has the same guard.
-static func _lock() -> Mutex:
-	if _mutex == null:
-		_mutex = Mutex.new()
-	return _mutex
+## This machine's tile services per body, outside the repository: one section per base body name
+## (tarsis_4 serves tarsis_4, tarsis_4.mod and tarsis_4.lines), keys tiles_url and channel. Read only
+## by the editor and the games it runs, never by a dedicated server or an exported game.
+const OVERRIDES_PATH := "user://tile_overrides.cfg"
+## [constant OVERRIDES_PATH] parsed (base body name → {tiles_url, channel}), read once.
+static var _overrides: Dictionary = {}
+static var _overrides_read := false
 
 
 ## Nom du canal, par la cascade habituelle du streaming :
 ## --tile-channel=, puis DS_TILE_CHANNEL, puis [stream] channel du .ini, puis
 ## l'estampille de build, puis DEFAULT_CHANNEL.
-static func configured_name() -> String:
+## With [param planet], the channel of that body's tile override ([method override_for]) comes
+## right after the command line and the environment.
+static func configured_name(planet: String = "") -> String:
 	var args: PackedStringArray = OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	for a: String in args:
 		if a.begins_with("--tile-channel="):
@@ -64,6 +67,9 @@ static func configured_name() -> String:
 	var env := OS.get_environment("DS_TILE_CHANNEL")
 	if env != "":
 		return _valid(env)
+	var own := str(override_for(planet).get("channel", ""))
+	if own != "":
+		return _valid(own)
 	var ini: String = "server.ini" if OS.has_feature("dedicated_server") else "client.ini"
 	for a: String in args:
 		if a.contains("srvini="):
@@ -74,6 +80,65 @@ static func configured_name() -> String:
 		if from_ini != "":
 			return _valid(from_ini)
 	return _valid(stamped_name())
+
+
+## This machine's tile service for [param planet] ({tiles_url, channel}, either may be missing), {}
+## when it has none, and for every body when the service is set on the command line or in the
+## environment: those win over any override.
+static func override_for(planet: String) -> Dictionary:
+	if planet == "" or RemoteTileSource.explicit_base_url() != "":
+		return {}
+	return lookup(planet, overrides())
+
+
+## The entry of [param table] (as [method parse_overrides] gives it) for [param planet], by its base
+## body name: tarsis_4.mod and tarsis_4.lines read the entry of tarsis_4.
+static func lookup(planet: String, table: Dictionary) -> Dictionary:
+	var e: Variant = table.get(planet.get_slice(".", 0), {})
+	return e if typeof(e) == TYPE_DICTIONARY else {}
+
+
+## The sections of [param cfg] as base body name → {tiles_url, channel}, blank keys left out and
+## sections with no key at all dropped.
+static func parse_overrides(cfg: ConfigFile) -> Dictionary:
+	var out := {}
+	for section: String in cfg.get_sections():
+		var entry := {}
+		for key: String in ["tiles_url", "channel"]:
+			var value := str(cfg.get_value(section, key, "")).strip_edges()
+			if value != "":
+				entry[key] = value
+		if not entry.is_empty():
+			out[section] = entry
+	return out
+
+
+## [constant OVERRIDES_PATH], read on first use by any thread, or {} outside the editor and its
+## games (a dedicated server and an exported game never read it).
+static func overrides() -> Dictionary:
+	_lock().lock()
+	if not _overrides_read:
+		_overrides_read = true
+		var cfg := ConfigFile.new()
+		if OS.has_feature("editor") and not OS.has_feature("dedicated_server") \
+				and cfg.load(OVERRIDES_PATH) == OK:
+			_overrides = parse_overrides(cfg)
+			for body: String in _overrides:
+				print("[StreamChannel] %s: tiles from %s, channel %s (%s)" % [body,
+						_overrides[body].get("tiles_url", "the .ini's service"),
+						_overrides[body].get("channel", "of the .ini"), OVERRIDES_PATH])
+	var out := _overrides
+	_mutex.unlock()
+	return out
+
+
+## [member _mutex], created on first use: this script is not @tool, so in the editor its static
+## initializers never run (RemoteTileSource._net_lock). The editor's first caller is the dock, on the
+## main thread.
+static func _lock() -> Mutex:
+	if _mutex == null:
+		_mutex = Mutex.new()
+	return _mutex
 
 
 ## Canal écrit dans le build, ou "" s'il n'y en a pas.
@@ -116,13 +181,16 @@ static func url(base_url: String, channel: String) -> String:
 ## celui de RemoteTileSource, et les tests le leur.
 ## Rend le dictionnaire `corps → bloc`, vide si le canal n'est pas servi — auquel cas
 ## l'appelant retombe sur le pointeur par corps, qui est le comportement d'avant.
-static func resolve(base_url: String, fetch: Callable) -> Dictionary:
-	var channel := configured_name()
+## Once per tile service: [param planet] picks the channel ([method configured_name]) and is
+## remembered on that service, for [method entry_for] and [method fingerprint].
+static func resolve(base_url: String, fetch: Callable, planet: String = "") -> Dictionary:
+	var channel := configured_name(planet)
 	var key := "%s|%s" % [base_url.rstrip("/"), channel]
 	_lock().lock()
-	if _resolved_for == key:
-		var known := _resolved
-		_lock().unlock()
+	if _resolved.has(key):
+		var known: Dictionary = _resolved[key]
+		_remember(key, planet)
+		_mutex.unlock()
 		return known
 	var res: Array = fetch.call(url(base_url, channel))
 	var planets := {}
@@ -131,19 +199,42 @@ static func resolve(base_url: String, fetch: Callable) -> Dictionary:
 				(res[1] as PackedByteArray).get_string_from_utf8()).get("planets", {})
 		if typeof(got) == TYPE_DICTIONARY:
 			planets = got
-	_resolved = planets
-	_resolved_for = key
-	_lock().unlock()
+	_resolved[key] = planets
+	_remember(key, planet)
+	_mutex.unlock()
 	return planets
+
+
+## Note that [param planet] reads the service [param key] (under the lock).
+static func _remember(key: String, planet: String) -> void:
+	_last_key = key
+	if planet != "":
+		_key_of[planet] = key
+
+
+## The manifest [param planet] was resolved on, else the last one resolved (under the lock).
+static func _manifest_of(planet: String) -> Dictionary:
+	return _resolved.get(_key_of.get(planet, _last_key), {})
 
 
 ## Bloc d'un corps dans le canal résolu, ou {} s'il n'y figure pas.
 ## {} est normal : un corps peut n'avoir jamais été promu jusqu'à ce cran.
 static func entry_for(planet: String) -> Dictionary:
 	_lock().lock()
-	var e: Variant = _resolved.get(planet, {})
-	_lock().unlock()
+	var e: Variant = _manifest_of(planet).get(planet, {})
+	_mutex.unlock()
 	return e if typeof(e) == TYPE_DICTIONARY else {}
+
+
+## The version of [param planet] this process is served, from the manifests already read: never asks the
+## network. "" while none was read, and for a body with a tile service of its own (override_for) not opened yet.
+static func version_of(planet: String) -> String:
+	_lock().lock()
+	var opened := _key_of.has(planet)
+	_mutex.unlock()
+	if not opened and not override_for(planet).is_empty():
+		return ""
+	return str(entry_for(planet).get("data_version", ""))
 
 
 ## Empreinte courte de ce que ce processus a résolu : canal, nombre de corps, et un
@@ -152,16 +243,21 @@ static func entry_for(planet: String) -> Dictionary:
 ## Le seul écart que les canaux ne peuvent pas empêcher, c'est un client et un serveur
 ## sur des canaux DIFFÉRENTS. Cette ligne, dans les deux journaux, le montre sans qu'il
 ## faille comparer dix-neuf versions à la main ni ajouter un message réseau.
-static func fingerprint() -> String:
+## Of the service [param planet] was resolved on, else of the last one resolved.
+static func fingerprint(planet: String = "") -> String:
 	_lock().lock()
-	var names: Array = _resolved.keys()
-	_lock().unlock()
+	var key: String = _key_of.get(planet, _last_key)
+	var planets := _manifest_of(planet)
+	_mutex.unlock()
+	var names: Array = planets.keys()
 	names.sort()
 	var acc := ""
 	for n: String in names:
-		acc += "%s=%s;" % [n, entry_for(n).get("data_version", "?")]
+		var e: Variant = planets[n]
+		acc += "%s=%s;" % [n, (e as Dictionary).get("data_version", "?") if e is Dictionary else "?"]
 	var digest := "vide" if acc == "" else "%08x" % acc.hash()
-	return "canal=%s corps=%d empreinte=%s" % [configured_name(), names.size(), digest]
+	var channel := key.get_slice("|", 1) if key != "" else configured_name(planet)
+	return "canal=%s corps=%d empreinte=%s" % [channel, names.size(), digest]
 
 
 ## Oublie le manifeste résolu. Pour les tests, et pour un changement de service en cours
@@ -169,5 +265,6 @@ static func fingerprint() -> String:
 static func reset() -> void:
 	_lock().lock()
 	_resolved = {}
-	_resolved_for = ""
-	_lock().unlock()
+	_key_of = {}
+	_last_key = ""
+	_mutex.unlock()

@@ -34,6 +34,11 @@ public partial class NovaCellsNative : RefCounted
     /// </summary>
     public double[] CellsInBlocks(long layerSeed, double density, long face, long x0, long y0, long r, long clumpCells,
         double clumpShare, long blocks, long mask)
+        => CellsInClumps(layerSeed, layerSeed, density, face, x0, y0, r, clumpCells, clumpShare, blocks, mask);
+
+    /// <summary>CellsInBlocks, in the clumps of another layer (clumpSeed): the storeys of one forest.</summary>
+    public double[] CellsInClumps(long layerSeed, long clumpSeed, double density, long face, long x0, long y0, long r,
+        long clumpCells, double clumpShare, long blocks, long mask)
     {
         var buffer = _scratch ??= new double[Row * 1024];
         int n = 0;
@@ -52,7 +57,7 @@ public partial class NovaCellsNative : RefCounted
                 double fx = (double)ix + Unit(h, 1);
                 double fy = (double)iy + Unit(h, 2);
                 double uEdge = Unit(h, 6);
-                if (clumpCells > 1 && uEdge >= ClumpWeight(layerSeed, face, fx, fy, clumpCells, clumpShare))
+                if (clumpCells > 1 && uEdge >= ClumpWeight(clumpSeed, face, fx, fy, clumpCells, clumpShare))
                     continue;
                 if (n + Row > buffer.Length)
                     Array.Resize(ref buffer, buffer.Length * 2);

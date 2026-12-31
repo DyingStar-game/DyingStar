@@ -1,0 +1,22 @@
+{
+ "nom": "racines_1",
+ "etage": "sous_etage",
+ "tronc": false,
+ "hauteur": 0.25,
+ "rayon_h": 3.83,
+ "triangles": [
+  24876,
+  7552,
+  1806,
+  474
+ ],
+ "pres": true,
+ "niveaux": [
+  8.0,
+  22.0,
+  60.0,
+  260.0
+ ],
+ "ombre": 22.0,
+ "solide": true
+}

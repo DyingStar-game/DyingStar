@@ -191,8 +191,56 @@ var planet_json: String = str("assets/qgis/export/", planet_name, "/planet.json"
 ## Show a water sphere at water_level around the planet and let liquid biomes render as water on the
 ## chunks. Off = no ocean anywhere, even where a liquid biome is mapped.
 @export var has_ocean: bool = false
-## Water surface elevation relative to sea-level radius, in meters.
+## Water surface elevation relative to sea-level radius, in meters. The datum of the body's sea, for has_ocean
+## and sea_surface alike ([method sea_level]: a Nova body that sets body/sea_level_m replaces it for the session).
 @export var water_level: float = 0.0
+## Draw a LEVEL sea: on every chunk whose drawn ground goes below [method sea_level], a surface of the chunk's own
+## grid at that level (PlanetChunk.add_sea_surface), the shore drawn where the ground crosses it. For a body whose
+## heights carry their sea bed (coast at water_level, bed below). Independent of has_ocean (water sphere, liquid
+## zones carved and draped), which such a body leaves off. Visual only: no collision, no buoyancy, no lakes.
+@export var sea_surface: bool = false
+## Material of the level sea. Empty = [constant SEA_MATERIAL]. A Nova body's body/sea_material replaces it for the
+## session (docs/SEA.md, Optics).
+@export var sea_material: Material
+## Material of the level sea on chunks seen from afar (past PlanetTerrain's sea far distance, and the celestial
+## layer, where no Godot light reaches them): opaque and self-lit. Empty = [constant SEA_MATERIAL], the opaque
+## baseline: a near technique may be transparent and screen-reading, which cannot be drawn from afar.
+@export var sea_material_far: Material
+## How far above the sea (m) the sea surface still covers the ground's cells: geometry for a swash band drawn
+## by the sea's material (the baseline cuts at the waterline, from the per-vertex depth).
+@export var sea_shore_band_m: float = 1.0
+## A sandy shore computed in the game (ShoreProfile, docs/SEA.md, Computed beach): the exported ground within a
+## band of the still water's shoreline is corrected into a beach — a Dean profile seaward, a beach face, a berm and a
+## back-beach landward — wherever the exported coast is gentle. For a body with a level sea (sea_surface) whose tiles
+## are too coarse to hold a foreshore. Baked geometry (mesh, collision, every height query): in the chunk cache key of
+## the bodies that use it only. A Nova body's body/shore_* settings replace the values below for the session.
+@export var shore_profile: bool = false
+## Slope of the beach face between the waterline and the berm (tan: 0.05 = 5 %).
+@export var shore_face_slope: float = 0.05
+## Height of the berm's crest over the still water (m).
+@export var shore_berm_m: float = 1.8
+## Slope of the back-beach behind the berm, going down landward until it meets the exported ground (tan).
+@export var shore_back_slope: float = 0.005
+## Dean's A of the foreshore (m^(1/3)): 0.10 to 0.12 for a fine to medium sand (1 m deep 30 m out, 2.2 m at 100 m).
+@export var shore_dean_a: float = 0.11
+## Depth the Dean profile is held under (m): seaward of it the exported bed takes over where it is deeper.
+@export var shore_closure_m: float = 3.0
+## How far inland (m) the profile may reach, faded over its last 30 %.
+@export var shore_land_band_m: float = 400.0
+## How far out to sea (m) the profile may reach, faded over its last 30 %.
+@export var shore_sea_band_m: float = 3000.0
+## Exported slope (tan) over which the coast is left as exported (cliffs, rocky coasts), faded from 0.7x to 1.3x.
+@export var shore_steep_slope: float = 0.015
+## Coastal dunes behind the computed beach (ShoreProfile.dunes): about their tallest height (m); 0 = none.
+@export var shore_dune_m: float = 0.0
+## How far inland they reach (m).
+@export var shore_dune_band_m: float = 700.0
+## The shore's distance is the height over the exported slope, taken by a central difference this far each side
+## (m). 0 = one texel of the finest tiles.
+@export var shore_probe_m: float = 0.0
+## One more quadtree level (half the vertex spacing) on the visual chunks of the finest level that hold the shoreline,
+## and the collision of those chunks at twice the grid: a foreshore of tens of metres is a few vertices otherwise.
+@export var shore_fine_mesh: bool = true
 
 @export_group("Textures")
 ## Depth at which the chunk heightmaps were exported (matches export_depth
@@ -521,7 +569,12 @@ var _chunk_floats: Dictionary = {}
 ## Source HTTP optionnelle. Quand elle est posée, une tuile absente du pack local est
 ## cherchée dans son cache disque — jamais sur le réseau depuis le chemin chaud : c'est
 ## PlanetTerrain qui met en file et diffère le chunk (voir request_chunk_tiles).
-var remote_source: RemoteTileSource = null
+var remote_source: RemoteTileSource = null:
+	set(value):
+		remote_source = value
+		if value != null and chunk_data_version not in ["", value.version] \
+				and manifest_path(_chunk_base_path(), value.version).get_file() != MANIFEST_FILE:
+			apply_chunk_manifest()  # the map served is an older one, with a scale of its own
 ## Nova data of this body (its variants, settings and ground material), or null when the body has
 ## none or when this is the server (Nova paints the client's ground). Set by PlanetTerrain.initialize.
 var nova: NovaBody = null
@@ -581,10 +634,16 @@ var _modifier_tick: Dictionary = {}
 var _modifier_seq: int = 0
 var _modifier_bytes: int = 0
 var _modifier_mutex: Mutex = Mutex.new()
-## 256 MiB, not 64: on a body with canyon lines an n1 tile alone is 2 MB packed, 12 MiB counted, and the tiles a view
-## from orbit reads (6 n1, 24 n2, their n4...) come to ~200 MiB counted. Under 64 MiB the n1 tiles were evicted and
-## decoded again 387 times in 3 minutes of flight, 242 ms each: stalls of 0.3 to 1 s at every climb and descent.
+## 256 MiB, not 64 (2026-12-09): on tarsis_3's canyon map an n1 tile alone is 2 MB packed, 12 MiB counted, and the
+## tiles a view from orbit reads (6 n1, 24 n2, their n4...) come to ~200 MiB counted. Under 64 MiB the n1 tiles were
+## evicted and decoded again 387 times in 3 minutes of flight, 242 ms each, 30 s of it on the main thread (the
+## assembly's zones, the volcano nodes): stalls of 0.3 to 1 s at every climb, descent and fast flight.
 const MAX_MODIFIER_CACHE_BYTES: int = 256 * 1024 * 1024
+## Tiles of this level or coarser stay decoded once read, outside the budget above (at most 60: 12 n1, 48 n2).
+## The populate merge of a tile not seen yet reads its ancestors up to the coarsest ([method populate_zones_at]),
+## and a merge remembered does not read them again, so the LRU took them for unused: with the budget at 256 MiB an
+## n1 tile still came back 26 times on the main thread in 3 minutes of flight, 210 ms each (2026-12-09).
+const MODIFIER_PIN_NSIDE: int = 2
 ## Populate zones of a tile merged with its ancestors' FULL zones ([method populate_zones_at]),
 ## keyed "pz_nN_pP", under [member _modifier_mutex]. Arrays of references to zones the decoded tiles
 ## already hold, so cheap; wiped whole past [constant MAX_POPULATE_MERGED] rather than ranked.
@@ -1266,8 +1325,12 @@ class TileFrame:
 				native.SetDunes(data._dune_native)
 			if data._shore_native != null:
 				native.SetShores(data._shore_native)
+			if data._shore_on:
+				native.SetShore(data._shore_k, data._shore_sea)
 			if data._cy_tiles != null:
 				native.SetCanyonTiles(data._cy_tiles)
+			if data._river_native != null:
+				native.SetRivers(data._river_native)
 			native_ok = data._native_frame_ok(self)
 
 	## Loaded lazily: without the assembly, the GDScript path (as MountainRelief's twins do).
@@ -1280,7 +1343,7 @@ class TileFrame:
 					"NormalsServed", "SetVertZones", "SetVertRoads", "SetVertStitch", "SetVertGrade", "SetVertPads",
 					"VertsBegin", "VertsRun", "VertsDir", "VertsResult", "VertsForCollision", "VertsCollision",
 					"SetDunes",
-					"SetCanyonTiles", "SetShores"])
+					"SetCanyonTiles", "SetShores", "SetShore", "ShoreDistance", "SetRivers"])
 		return _native_script != null
 
 	## Tout ce qui ne dépend que de la tuile, calculé au premier accès.
@@ -1661,6 +1724,8 @@ func _ensure_modifier_pack():
 						% [planet_name, RemoteModifierPack.SUFFIX]
 						+ "absent. Publish the linked pack with tools/planettech/publish/publish_tiles.py.")
 			if pack != null:
+				prepare_rivers()  # the dry plains of its tiles give way to them
+				pack.water = _river_native
 				_modifier_pack = pack
 				var caps: Dictionary = pack.get_manifest().get("kind_max_nside", {})
 				var road_cap := int(caps.get("road", 0))
@@ -1733,6 +1798,25 @@ func has_decoded_modifier_tile(nside: int, ipix: int) -> bool:
 	return hit
 
 
+## The pinned tiles ([constant MODIFIER_PIN_NSIDE]) of a pack on this machine that are not decoded yet, as
+## Vector2i(nside, ipix): what a terrain decodes on workers when it starts, so that the first chunk needing one
+## does not decode it on the main thread. Of a streamed pack, only the floor levels, which are downloaded whole
+## before the planet shows: asking for another tile would queue its download.
+func pinned_modifier_tiles_to_warm() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var pack = _ensure_modifier_pack()
+	if pack == null:
+		return out
+	var streamed_max: int = int(pack.source.floor_nside_max) if pack.is_streamed() and pack.source != null else -1
+	for level: int in pack.get_levels():
+		if level > MODIFIER_PIN_NSIDE or (pack.is_streamed() and level > streamed_max):
+			continue
+		for ip in 12 * level * level:
+			if pack.has_tile(level, ip) and not has_decoded_modifier_tile(level, ip):
+				out.append(Vector2i(level, ip))
+	return out
+
+
 func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	var pack = _ensure_modifier_pack()
 	if pack == null:
@@ -1741,7 +1825,7 @@ func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	_modifier_mutex.lock()
 	var hit: Variant = _modifier_tiles.get(key)
 	if hit != null:
-		if not _server_no_evict:
+		if not _server_no_evict and nside > MODIFIER_PIN_NSIDE:
 			_modifier_seq += 1
 			_modifier_tick.erase(key)  # to the end of the order: the most recently read
 			_modifier_tick[key] = _modifier_seq
@@ -1770,9 +1854,10 @@ func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 		_modifier_mutex.unlock()
 		return again
 	_modifier_tiles[key] = decoded
-	_modifier_seq += 1
-	_modifier_tick[key] = _modifier_seq
-	_modifier_bytes += int(decoded.get("_raw_bytes", 0)) * MODIFIER_DECODE_BLOAT
+	if nside > MODIFIER_PIN_NSIDE:  # a pinned tile is in no eviction order and in no budget
+		_modifier_seq += 1
+		_modifier_tick[key] = _modifier_seq
+		_modifier_bytes += int(decoded.get("_raw_bytes", 0)) * MODIFIER_DECODE_BLOAT
 	_modifier_mutex.unlock()
 	if not _server_no_evict:
 		_evict_modifier_lru()
@@ -1839,7 +1924,18 @@ func _read_r32_tile(ipix: int, nside: int = -1) -> Image:
 	return Image.create_from_data(res, res, false, Image.FORMAT_RF, bytes)
 
 
-## Load chunk_heightmaps_dir/manifest.json (written by export_elevation.py) and
+const MANIFEST_FILE := "manifest.json"
+
+
+## The manifest of map [param version] in [param dir]: its own, manifest_<data_version>.json, kept beside the newest for as
+## long as a channel serves a map of another scale; else manifest.json. Read with the wrong one, heights of 0 to 1 000 m
+## came out 17 km high.
+static func manifest_path(dir: String, version: String) -> String:
+	var own := "%s/manifest_%s.json" % [dir, version]
+	return own if version != "" and FileAccess.file_exists(own) else dir + "/" + MANIFEST_FILE
+
+
+## Load chunk_heightmaps_dir/manifest.json (written by export_elevation.py; [method manifest_path]) and
 ## apply radius, export N_side, tile resolution, and the height normalization
 ## range (height_offset / max_height) so they match the exporter exactly.
 ## Call once after chunk_heightmaps_dir is set (PlanetTerrain.initialize does).
@@ -1850,7 +1946,7 @@ func apply_chunk_manifest() -> bool:
 	# The manifest is the ONE local file still read: a small versioned descriptor (radius,
 	# nside, tile_res) needed before the tile service is even contacted. The tiles
 	# themselves only come from the service (see _read_r32_tile).
-	var path := _chunk_base_path() + "/manifest.json"
+	var path := manifest_path(_chunk_base_path(), remote_source.version if remote_source != null else "")
 	var data: Variant
 	if FileAccess.file_exists(path):
 		data = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -1888,6 +1984,10 @@ func apply_chunk_manifest() -> bool:
 			+ "nside_min=%d pyramid=%s tile_res=%d height_offset=%.1f max_height=%.1f"
 			% [export_nside_min, chunk_is_pyramid, chunk_heightmap_res, height_offset, max_height]
 			+ " data_version=%s" % ("(none)" if chunk_data_version == "" else chunk_data_version))
+	if path.get_file() != MANIFEST_FILE and height_offset >= water_level and not Engine.is_editor_hint():
+		# An older map with no ground under the sea: the sea and the rivers were made for the newest.
+		sea_surface = false
+		_river_tried = true
 	return true
 
 
@@ -2003,6 +2103,7 @@ func prepare_off_main_thread() -> void:
 	set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet_name))
 	prepare_dunes()
 	prepare_shores()  # before the bridges and the line profiles: they stand on the ground it makes
+	prepare_rivers()
 	_warm_whole_lines()
 	if _preparing_stop[0]:
 		return
@@ -2554,7 +2655,8 @@ func _load_neighbor_recipe_craters(ipix: int) -> Array:
 ## by the records' rank. Without the flag (older packs) the tile's own list is the answer, as before.
 ## Thread-safe; the merge is remembered per tile.
 func populate_zones_at(nside: int, ipix: int) -> Array:
-	var own: Array = get_chunk_modifiers(nside, ipix).get("populate_zones", [])
+	var own_tile := get_chunk_modifiers(nside, ipix)
+	var own: Array = own_tile.get("populate_zones", [])
 	var pack = _ensure_modifier_pack()
 	if pack == null or not pack.populate_inherits():
 		return own
@@ -2569,19 +2671,29 @@ func populate_zones_at(nside: int, ipix: int) -> Array:
 	var ancestors: Array = []
 	# A streamed tile still on its way reads as empty: the merge is then provisional and is not
 	# remembered (TileResidency keeps the chunks that need it waiting meanwhile).
-	var complete: bool = pack.tile_state(nside, ipix) != ModifierPack.TILE_PENDING
+	var state: int = pack.tile_state(nside, ipix)
+	var complete := state != ModifierPack.TILE_PENDING
+	# A tile that is there and could not be read (locked, damaged) reads as empty too: its ground came out as bare
+	# ground, outside any zone, in every chunk of a 23 km tile, and was cached so for good (2026-12-23).
+	var unread := state == ModifierPack.TILE_READY and own_tile.is_empty()
 	@warning_ignore("integer_division")
 	var ns: int = nside / 2
 	var ip: int = ipix >> 2
 	while ns >= coarsest:
-		if pack.tile_state(ns, ip) == ModifierPack.TILE_PENDING:
+		state = pack.tile_state(ns, ip)
+		if state == ModifierPack.TILE_PENDING:
 			complete = false
-		ancestors.append(get_chunk_modifiers(ns, ip).get("populate_zones", []))
+		var tile := get_chunk_modifiers(ns, ip)
+		if state == ModifierPack.TILE_READY and tile.is_empty():
+			unread = true
+		ancestors.append(tile.get("populate_zones", []))
 		@warning_ignore("integer_division")
 		ns = ns / 2
 		ip = ip >> 2
 	var out: Array = ModifierPack.merge_inherited_zones(own, ancestors)
-	if not complete:
+	if unread:
+		climb_mark()  # the mesh built with it is shown, never cached
+	if unread or not complete:
 		return out
 	_modifier_mutex.lock()
 	if _populate_merged.size() >= MAX_POPULATE_MERGED:
@@ -4578,8 +4690,9 @@ func grade_bake_key() -> String:
 	key += dm_volcano_signature().replace("_", "|")
 	# The Dying Mountain massifs' algorithm, the pack's canyon lines and the dune fields, each only where there is
 	# some (prepare_pack_canyons / prepare_dunes run before the key, as for the chunk cache's): the sampler lays
-	# them all.
-	key += (dm_massif_signature() + pack_canyon_signature() + dune_signature() + shore_signature()).replace("_", "|")
+	# them all. No dune reaches a line: its shapes may change, not the version of what a line meets of it.
+	var dunes := "_dn%d" % DuneRelief.LINE_VERSION if _dunes_on else ""
+	key += (dm_massif_signature() + pack_canyon_signature() + dunes + shore_signature()).replace("_", "|")
 	return key
 
 
@@ -5858,6 +5971,9 @@ func sample_height_for_direction(dir: Vector3, known_export_ipix: int = -1,
 			return fast
 	var h := _base_height_for_direction(dir, known_export_ipix,
 			_precomp_face, _precomp_xy, _cached_neighbors, nside, frame)
+	if _shore_on:
+		# The shore profile (ShoreProfile), on the exported height, before the mountains: TileFrameNative's order.
+		h = h + _shore_offset(dir, h, nside if nside > 0 else export_nside, frame)
 	if _has_mountains == 1:
 		# Hot path of every mountain chunk (5 samples a vertex): the frame's C#
 		# set is answered right here, one call; everything else goes through
@@ -5892,6 +6008,8 @@ func sample_height_for_direction(dir: Vector3, known_export_ipix: int = -1,
 			var hf := PackedFloat64Array()
 			for f: Vector3 in feet:
 				var fb := _base_height_for_direction(f, -1, -1, Vector2i(-1, -1), null, cy_ns, frame)
+				if _shore_on:
+					fb = fb + _shore_offset(f, fb, cy_ns, frame)
 				hf.append(fb)
 			var carved: float = _cy_tiles.CarveAt(cy_key, dir, h, vtx_spacing_m, hf)
 			if not is_nan(carved):
@@ -5906,12 +6024,76 @@ func sample_height_for_direction(dir: Vector3, known_export_ipix: int = -1,
 						var temp_hf := PackedFloat64Array()
 						for f: Vector3 in temp_feet:
 							var fb := _base_height_for_direction(f, -1, -1, Vector2i(-1, -1), null, cy_ns, frame)
+							if _shore_on:
+								fb = fb + _shore_offset(f, fb, cy_ns, frame)
 							temp_hf.append(fb)
 						h = h + float(cy_set.CliffOffset(dir, temp_hf, vtx_spacing_m))
 				h = h + (float(cy_set.Offset(dir, h, vtx_spacing_m)) if cy_set != null else 0.0)
+	if _river_native != null:
+		# The rivers (RiverNetNative), over all the relief: TileFrameNative.Sample's order.
+		h = _river_native.Ground(dir, h, vtx_spacing_m)
 	if cracks != CrackCarve.NONE and corundum_default_biome:
 		h = h + CrackCarve.offset(self, dir, frame, vtx_spacing_m, cracks)
 	return h
+
+
+## The shore profile of this session (prepare_shore): on, its packed constants (ShoreProfile.make), the still water.
+var _shore_on := false
+var _shore_k := PackedFloat64Array()
+var _shore_sea := 0.0
+## Nova's body/shore_* settings for this session (set by PlanetTerrain._nova_setup when the body's file sets them):
+## the PlanetData property name → value. Not saved with the planet.
+var shore_overrides: Dictionary = {}
+
+
+## Settles the shore profile of the session: on when [member shore_profile] (or Nova's override) is set and the body
+## draws a level sea; its constants. Called by PlanetTerrain once Nova's settings are read, before the cache is keyed
+## and before any chunk is built (main thread). A PlanetData never prepared has no shore profile.
+func prepare_shore() -> void:
+	var on := bool(shore_overrides.get("shore_profile", shore_profile)) and sea_surface
+	_shore_k = PackedFloat64Array()
+	_shore_sea = sea_level()
+	if on:
+		var probe := float(shore_overrides.get("shore_probe_m", shore_probe_m))
+		if probe <= 0.0:
+			probe = HEALPix.pixel_side_length(maxi(export_nside, 1), radius) / float(maxi(chunk_heightmap_res, 1))
+		_shore_k = ShoreProfile.make(float(shore_overrides.get("shore_face_slope", shore_face_slope)),
+				float(shore_overrides.get("shore_berm_m", shore_berm_m)),
+				float(shore_overrides.get("shore_back_slope", shore_back_slope)),
+				float(shore_overrides.get("shore_dean_a", shore_dean_a)),
+				float(shore_overrides.get("shore_closure_m", shore_closure_m)),
+				float(shore_overrides.get("shore_land_band_m", shore_land_band_m)),
+				float(shore_overrides.get("shore_sea_band_m", shore_sea_band_m)),
+				float(shore_overrides.get("shore_steep_slope", shore_steep_slope)), probe, shore_dune_m, shore_dune_band_m)
+	_shore_on = on
+
+
+## Is the shore profile on for this session ([method prepare_shore])?
+func shore_on() -> bool:
+	return _shore_on
+
+
+## The packed constants of the session's shore profile (empty when off).
+func shore_constants() -> PackedFloat64Array:
+	return _shore_k
+
+
+## Does the visual quadtree split once more over the shoreline (shore_fine_mesh with the profile on)?
+func shore_fine_mesh_on() -> bool:
+	return _shore_on and bool(shore_overrides.get("shore_fine_mesh", shore_fine_mesh))
+
+
+## What the shore profile (the computed beach) adds to the chunk cache key: "" when off (every other body keeps its
+## key byte for byte). Not shore_signature(): that one is the shore cliffs' (Dying Cliffs).
+func beach_signature() -> String:
+	if not _shore_on:
+		return ""
+	var parts := PackedStringArray()
+	for v: float in _shore_k:
+		parts.append(String.num(v, 8))
+	parts.append("%.3f" % _shore_sea)
+	parts.append(str(shore_fine_mesh_on()))
+	return "_bh%d_%s" % [ShoreProfile.ALGO_VERSION, ",".join(parts).md5_text().substr(0, 10)]
 
 
 # ── Canyon lines of the modifier pack (CanyonLines) ─────────────────────
@@ -6260,6 +6442,127 @@ func shores_near(dir: Vector3, reach_m: float) -> PackedInt32Array:
 	if _shore_native == null:
 		return PackedInt32Array()
 	return PackedInt32Array(_shore_native.LinesNear(dir, reach_m))
+
+
+# ── Rivers (RiverNetNative) ─────────────────────────────────────────────
+
+## The body's rivers file, made from its map; none: a body without rivers.
+const RIVERS_PATH := "res://assets/planets/%s/rivers/%s_rivers.bin"
+const RIVER_CAVES_PATH := "res://assets/planets/%s/rivers/%s_caves.tres"
+## How much finer than the finest level the ground is drawn along a bank: 2^3 times, some 3 m between two points on tarsis_4.
+const RIVER_LEVELS := 3
+## The body's marshes (MarshCore), beside its rivers; and how much finer their ground is drawn: some 0.75 m between two points on tarsis_4,
+## for shores a stride wide.
+const MARSHES_PATH := "res://assets/planets/%s/rivers/%s_marshes.json"
+const MARSH_LEVELS := 5
+## The body's small lakes (LakeFile), thousands of them, found once for the whole body in the hollows of its ground.
+const LAKES_PATH := "res://assets/planets/%s/rivers/%s_lakes.bin"
+## How far from the water the banks' own scatter layers may reach (NovaSchema "bank_max_m"), m.
+const RIVER_BELT_M := 60.0
+## The body's RiverNetNative: the one object the server's and the players' ground both ask; null without rivers.
+var _river_native: RefCounted = null
+var _river_tried := false
+var _river_mutex := Mutex.new()
+
+
+## Opens the body's rivers. Before the modifier pack's first tile, the bridges, the line profiles, the cache key and the first chunk. Any
+## thread.
+func prepare_rivers() -> void:
+	if _river_tried:
+		return
+	_river_mutex.lock()
+	if not _river_tried:
+		_open_rivers()
+		_river_tried = true
+	_river_mutex.unlock()
+
+
+func _open_rivers() -> void:
+	var path := RIVERS_PATH % [planet_name, planet_name]
+	if not FileAccess.file_exists(path):
+		return
+	var script := NativeScript.load_usable("res://scenes/planet/native/RiverNetNative.cs",
+			["Load", "Signature", "Covers", "Ground", "Edge", "At", "Banks", "Near", "Drop", "Water", "Bed", "BankMap", "OpenMap", "Wet",
+			"Bank", "BankSteps", "Falls", "CliffsToAsk", "Cliff", "Crags", "LoadMarshes", "LoadLakes", "MarshCount", "Shores", "Channels",
+			"UnderRock"])
+	if script == null:
+		push_warning("[rivers] %s: no C# assembly, no river" % planet_name)
+		return
+	var native: RefCounted = script.new()
+	if not bool(native.Load(path)):
+		return
+	var marshes := MARSHES_PATH % [planet_name, planet_name]
+	if FileAccess.file_exists(marshes):
+		native.LoadMarshes(marshes)
+	var lakes := LAKES_PATH % [planet_name, planet_name]
+	if FileAccess.file_exists(lakes):
+		native.LoadLakes(lakes)
+	_river_native = native
+	print("[rivers] %s: %d blocks (%s)" % [planet_name, int(native.BlockCount()), river_signature()])
+
+
+func has_rivers() -> bool:
+	return _river_native != null
+
+
+## The caves behind the body's falls, each fitted to this very ground; null without any.
+func river_caves() -> CaveSiteCatalog:
+	var path := RIVER_CAVES_PATH % [planet_name, planet_name]
+	if _river_tried and _river_native == null or not ResourceLoader.exists(path):
+		return null
+	return load(path) as CaveSiteCatalog
+
+
+## What the rivers add to the chunk cache key: "" without any (every other body keeps its key byte for byte).
+func river_signature() -> String:
+	return "_river%s" % _river_native.Signature() if _river_native != null else ""
+
+
+## May the water of a river come within HEALPix pixel ([param nside], [param ipix])? Any thread.
+func river_banks_near(nside: int, ipix: int) -> bool:
+	return _river_native != null and bool(_river_native.Wet(HEALPix.pix2vec_nest(nside, ipix),
+			HEALPix.pixel_side_length(nside, radius) * 0.75 + RIVER_BELT_M))
+
+
+## Does a river's bank cross HEALPix pixel ([param nside], [param ipix])? Its ground is then drawn finer; past RIVER_LEVELS, only a marsh's.
+## Any thread.
+func river_banks_in(nside: int, ipix: int) -> bool:
+	if _river_native == null:
+		return false
+	if nside >= 1 << (max_quadtree_depth + RIVER_LEVELS):
+		return marsh_in(nside, ipix)
+	return bool(_river_native.Banks(HEALPix.pix2vec_nest(nside, ipix), HEALPix.pixel_side_length(nside, radius) * 0.75))
+
+
+## How much of its biome's small relief (BiomeRelief) the ground keeps at unit [param dir], 0..1: none in a marsh. Any thread.
+func relief_left(dir: Vector3) -> float:
+	return 1.0 if _river_native == null else float(_river_native.Relief(dir))
+
+
+## Do the shores of a marsh, not a lake's, cross HEALPix pixel ([param nside], [param ipix])? Any thread.
+func marsh_in(nside: int, ipix: int) -> bool:
+	return _river_native != null \
+			and bool(_river_native.Channels(HEALPix.pix2vec_nest(nside, ipix), HEALPix.pixel_side_length(nside, radius) * 0.75))
+
+
+## How much finer than the finest level the ground is drawn at most along the water of the land.
+func bank_levels() -> int:
+	return 0 if _river_native == null else MARSH_LEVELS if int(_river_native.MarshCount()) > 0 else RIVER_LEVELS
+
+
+## The ground (m) a massif's mesh stands on at unit [param dir]: the terrain's, but under a marsh, which lies in a hole of its rock.
+## [param frame] as in [method sample_height_for_direction]. Any thread.
+func ground_under_massif(dir: Vector3, frame: TileFrame = null) -> float:
+	var h := sample_height_for_direction(dir, -1, -1, Vector2i(-1, -1), null, -1, frame)
+	return h if _river_native == null else float(_river_native.UnderRock(dir, h))
+
+
+## How high (m) the ground of a marsh stands over the one its massif's mesh takes there, 0 elsewhere. Any thread.
+func marsh_over_rock(dir: Vector3) -> float:
+	if _river_native == null or not bool(_river_native.Shores(dir, 200.0)):
+		return 0.0
+	var h := sample_height_for_direction(dir)
+	return h - float(_river_native.UnderRock(dir, h))
 
 
 # ── Dune fields (DuneRelief) ─────────────────────────────────────────────
@@ -6621,6 +6924,95 @@ func make_dune_fine_height(centre: Vector3, reach_m: float) -> RefCounted:
 	prepare_dune_patch(centre, reach_m)
 	patch.Configure(_dune_native, centre, reach_m)
 	return patch
+
+
+## The shore profile's correction (m) at unit [param dir] over the exported height [param h] (the tiles alone, at
+## pyramid level [param ns]); the slope a central difference of the same exported surface, each probe on its own tile.
+func _shore_offset(dir: Vector3, h: float, ns: int, frame: TileFrame) -> float:
+	var z := h - _shore_sea
+	if z <= _shore_k[ShoreProfile.K_LO] or z >= _shore_k[ShoreProfile.K_TOP]:
+		return 0.0
+	var g := _shore_slope(dir, ns, frame)
+	var beach := ShoreProfile.offset(z, g, _shore_k)
+	if _shore_k[ShoreProfile.K_DUNE] <= 0.0:
+		return beach
+	return beach + ShoreProfile.dunes(dir.x * radius, dir.y * radius, dir.z * radius, z, g, _shore_k)
+
+
+## The exported slope (tan) at [param dir], level [param ns]: INF at the poles (no shore drawn there).
+func _shore_slope(dir: Vector3, ns: int, frame: TileFrame) -> float:
+	var probe := _shore_k[ShoreProfile.K_PROBE]
+	var pr := ShoreProfile.probes(dir, probe / radius)
+	if pr.is_empty():
+		return INF
+	var he := _base_height_for_direction(pr[0], -1, -1, Vector2i(-1, -1), null, ns, frame)
+	var hw := _base_height_for_direction(pr[1], -1, -1, Vector2i(-1, -1), null, ns, frame)
+	var hn := _base_height_for_direction(pr[2], -1, -1, Vector2i(-1, -1), null, ns, frame)
+	var hs := _base_height_for_direction(pr[3], -1, -1, Vector2i(-1, -1), null, ns, frame)
+	return ShoreProfile.slope_of(he, hw, hn, hs, probe)
+
+
+## The shore profile at unit [param dir] (finest tiles): Vector3(correction m, signed distance to the shoreline m
+## (positive inland), exported slope tan). Zero (and INF distance) when the profile is off. For the sea's bathymetry
+## and the probes.
+func shore_at(dir: Vector3) -> Vector3:
+	if not _shore_on:
+		return Vector3(0.0, INF, 0.0)
+	var h := _base_height_for_direction(dir)
+	var g := _shore_slope(dir, export_nside, null)
+	var z := h - _shore_sea
+	var off := 0.0
+	if z > _shore_k[ShoreProfile.K_LO] and z < _shore_k[ShoreProfile.K_HI]:
+		off = ShoreProfile.offset(z, g, _shore_k)
+	return Vector3(off, ShoreProfile.distance(z, g, _shore_k), g)
+
+
+## The signed distance to the shoreline (m, positive inland) as a Callable of a unit direction, for one worker's laying
+## (NovaScatter): the exported surface alone, so the same answer at every level of detail and on the server.
+func shore_distance_sampler() -> Callable:
+	var held: Array = []  # its tile frame, made at the first question: most chunks never ask
+	return func(dir: Vector3) -> float:
+		if held.is_empty():
+			held.append(make_tile_frame())
+		var frame: TileFrame = held[0]
+		if frame.native != null:
+			var fast: float = frame.native.ShoreDistance(dir, export_nside)
+			if not is_nan(fast):
+				return fast
+		var h := _base_height_for_direction(dir, -1, -1, Vector2i(-1, -1), null, export_nside, frame)
+		return ShoreProfile.distance(h - _shore_sea, _shore_slope(dir, export_nside, frame), _shore_k)
+
+
+## The exported heights (m over the still water) a chunk must span to hold the shore's fine part (beach face, berm,
+## inner foreshore): the finer quadtree level and the doubled collision grid go to such chunks.
+const SHORE_FINE_Z_LO := -1.0
+const SHORE_FINE_Z_HI := 0.6
+
+
+## Does HEALPix pixel ([param nside], [param ipix]) hold the shore's fine part (shore_fine_mesh_on)? 1 yes, 0 no, -1
+## not known yet (a tile of it not loaded). From the exported heights on its 3 x 3 grid (corners, edge middles, centre):
+## their range meets [SHORE_FINE_Z_LO, SHORE_FINE_Z_HI] and the coast there is not steep. Any thread.
+func shore_holds_waterline(nside: int, ipix: int) -> int:
+	if not shore_fine_mesh_on():
+		return 0
+	var lo := INF
+	var hi := -INF
+	var g_lo := INF
+	for row: PackedVector3Array in HEALPix.get_pixel_grid(nside, ipix, 2):
+		for d: Vector3 in row:
+			if not has_usable_tile(HEALPix.vec2pix_nest(export_nside, d), export_nside):
+				return -1
+			var z := _base_height_for_direction(d) - _shore_sea
+			lo = minf(lo, z)
+			hi = maxf(hi, z)
+	if hi < SHORE_FINE_Z_LO or lo > maxf(SHORE_FINE_Z_HI, _shore_k[ShoreProfile.K_TOP]):
+		return 0
+	var c: Vector3 = HEALPix.pix2vec_nest(nside, ipix)
+	g_lo = _shore_slope(c, export_nside, null)
+	# The coastal dunes are as fine as the beach: their whole belt is held too.
+	if lo > (maxf(SHORE_FINE_Z_HI, _shore_k[ShoreProfile.K_BAND] * g_lo) if _shore_k[ShoreProfile.K_DUNE] > 0.0 else SHORE_FINE_Z_HI):
+		return 0
+	return 0 if g_lo >= _shore_k[ShoreProfile.K_S1] else 1
 
 
 ## The heightmap alone (pack tiles, pyramid climb, equirect fallback) — the
@@ -6986,6 +7378,8 @@ func _neighbor_floats(nb_ipix: int, ns: int, frame: TileFrame) -> PackedFloat32A
 ## DIAGONAL tile when it is out on both axes: a corner kernel texel used to
 ## be read from the W/E tile's far row, i.e. one tile off, which left the
 ## sampled surface discontinuous within a texel of every tile corner.
+## Across a base-face border the neighbour (HEALPix.get_neighbors_nest, right since 2026-11-26) may have its axes
+## turned: the texel is turned into them (HEALPix.neighbor_axis_bits). Twin: TileFrameNative.Texel, bit for bit.
 func _get_pixel_healpix(floats: PackedFloat32Array, px: int, py: int,
 		w: int, h: int, ipix: int, _cached_neighbors = null, nside: int = -1,
 		frame: TileFrame = null) -> float:
@@ -7022,6 +7416,19 @@ func _get_pixel_healpix(floats: PackedFloat32Array, px: int, py: int,
 		if nb.size() == w * h:
 			nb_px = clampi(nb_px, 0, w - 1)
 			nb_py = clampi(nb_py, 0, h - 1)
+			# On another base face the neighbour's axes may be turned (two polar faces, a pole): its texel grid
+			# is read in ITS axes (2026-11-26; before, the texel was taken as if both tiles shared theirs).
+			@warning_ignore("integer_division")
+			var nb_face := nb_ipix / (ns * ns)
+			@warning_ignore("integer_division")
+			var my_face := ipix / (ns * ns)
+			if nb_face != my_face:
+				var bits := HEALPix.neighbor_axis_bits(ns, ipix, 1 if px >= w else (-1 if px < 0 else 0),
+						1 if py >= h else (-1 if py < 0 else 0))
+				if bits != 0:
+					var t := HEALPix.turn_texel(bits, nb_px, nb_py, w)
+					nb_px = t.x
+					nb_py = t.y
 			return nb[nb_py * w + nb_px]
 
 	return floats[clampi(py, 0, h - 1) * w + clampi(px, 0, w - 1)]
@@ -7423,13 +7830,13 @@ func crack_exclusion_fingerprint() -> String:
 ## collision is then the finest mesh's own grid, bit-identical to it. That is
 ## the corundum cracks (no standing above or below a rendered crack), a road's
 ## 8 cm slab (RoadRibbon), a profiled line's cuttings and bed (GradeBed), a
-## terrain pad's platform, the biome relief and the mountains. Only in file
+## terrain pad's platform, the biome relief, the mountains and the shore profile. Only in file
 ## (chunk-heightmap) mode, whose shape task re-resolves the export tiles per vertex.
 func collision_detail_nside() -> int:
 	if chunk_heightmaps_dir == "" \
 			or not (corundum_default_biome or has_profiled_lines()
 					or has_relief_biomes() or has_roads() or has_mountains()
-					or has_pads()):
+					or has_pads() or _shore_on):
 		return export_nside
 	return 1 << max_quadtree_depth
 
@@ -7695,6 +8102,56 @@ var normal_probe_m: float = 0.0
 ## Build each visual chunk with its LOD morph offsets (PlanetChunk.lod_morph_offsets_for), set by a client's
 ## PlanetTerrain: a finer chunk then appears on its parent's shape and eases into its own.
 var lod_morph: bool = false
+
+## The level sea's material when the body names none (sea_material): the baseline of the ocean R&D.
+const SEA_MATERIAL := "res://assets/_universe/environment/terrain/sea_surface.tres"
+## Nova's body/sea_level_m for this session, set by PlanetTerrain._nova_setup when the body's Nova file sets it;
+## NAN = none, the sea is water_level. Not saved with the planet.
+var sea_level_override: float = NAN
+## Nova's body/sea_material and body/sea_material_far for this session ("" = none). Not saved with the planet.
+var sea_material_path_override := ""
+var sea_material_far_path_override := ""
+var _sea_materials: Dictionary = {}  # path or "" → resolved Material, see sea_surface_material
+var _sea_materials_mutex := Mutex.new()
+
+
+## Altitude of the body's sea over its radius (m): water_level, or Nova's body/sea_level_m for the session.
+func sea_level() -> float:
+	return water_level if is_nan(sea_level_override) else sea_level_override
+
+
+## The material the level sea is drawn with, near or from afar ([param far]): Nova's for the session, else the
+## planet's own, else [constant SEA_MATERIAL] (from afar too: never the near one, which may be a near-only
+## technique). A .gdshader path is wrapped in a ShaderMaterial. Any thread (resolved once per path, under a lock).
+func sea_surface_material(far := false) -> Material:
+	var path := sea_material_far_path_override if far else sea_material_path_override
+	var own: Material = sea_material_far if far else sea_material
+	if path == "" and own != null:
+		return own
+	if path == "":
+		path = SEA_MATERIAL
+	_sea_materials_mutex.lock()
+	var mat: Material = _sea_materials.get(path)
+	if mat == null:
+		mat = material_from_path(path)
+		if mat == null and path != SEA_MATERIAL:
+			push_warning("[PlanetData] %s: sea material '%s' cannot be loaded, the baseline is drawn" % [planet_name, path])
+			mat = material_from_path(SEA_MATERIAL)
+		_sea_materials[path] = mat
+	_sea_materials_mutex.unlock()
+	return mat
+
+
+## The Material at [param path]: a material resource, or a shader wrapped in a new ShaderMaterial. Null if neither.
+static func material_from_path(path: String) -> Material:
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var res := load(path)
+	if res is Shader:
+		var sm := ShaderMaterial.new()
+		sm.shader = res
+		return sm
+	return res as Material
 
 
 ## Quads per side of a chunk at [param lod], whose HEALPix level is [param nside] (0 = unknown).

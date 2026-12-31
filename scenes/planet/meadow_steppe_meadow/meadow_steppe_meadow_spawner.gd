@@ -16,6 +16,8 @@ class_name MeadowSteppeMeadowSpawner
 
 ## Path to the grass stalk OBJ model.
 const GRASS_STALK_PATH := "res://assets/_universe/environment/terrain/grass-stalk.obj"
+## The grass blade shader.
+const GRASS_SHADER_PATH := "res://assets/_universe/environment/terrain/meadow_grass.gdshader"
 
 ## Number of individual blades merged into a single tuft mesh (LOD 0).
 ## 8 blades at random rotations + small XZ offsets give a natural clump
@@ -29,7 +31,14 @@ const BLADES_PER_TUFT := 8
 ## closing the visible gaps between clumps.
 const TUFT_RADIUS := 0.35
 
+## A MultiMesh instance's floats: its transform's three rows, its colour.
+const INSTANCE_FLOATS := 16
+
 # ── Cached statics ───────────────────────────────────────────
+
+## Off: no grass is scattered. Up to 562 500 candidates a chunk, seconds of a worker (PlanetTerrain._scatter_meadow):
+## research runs on a body whose meadow is the size of a continent turn it off.
+static var enabled := true
 
 static var _grass_mat: ShaderMaterial
 ## The base single-plane mesh loaded from OBJ (cached).
@@ -48,18 +57,21 @@ static var _grass_meshes: Array[ArrayMesh] = []
 ## Instance transforms are relative to [param chunk_center] so the
 ## [MultiMeshInstance3D] can be placed there, keeping GPU float32
 ## values small.
+## Runs on a worker too, once [method get_grass_mesh] made the tier's mesh. [param stop], [false]: set to true by the
+## caller, the scatter ends there with [code]null[/code].
 static func scatter_grass_hp(
 		planet_data: PlanetData,
 		biome_query,           # BiomeQuery (nullable when populate_zones provided)
 		hp_nside: int, hp_ipix: int,
 		chunk_center: Vector3,
 		chunk_lod: int = 0,
-		populate_zones: Array = []) -> MultiMesh:
+		populate_zones: Array = [],
+		stop: Array = [false]) -> MultiMesh:
 
 	var hp_mode := hp_nside > 0
 	var _use_pz := not populate_zones.is_empty()
 
-	if planet_data == null:
+	if planet_data == null or not enabled:
 		return null
 	if not _use_pz and biome_query == null:
 		return null
@@ -68,7 +80,9 @@ static func scatter_grass_hp(
 	if _use_pz:
 		var _has_biome := false
 		for _pz in populate_zones:
-			if _pz.get("biome_type", "") == MeadowSteppeMeadowTerrain.BIOME_TYPE:
+			# A meadow with a ground of its own (Nova) has its own plants too, in its scatter.
+			if _pz.get("biome_type", "") == MeadowSteppeMeadowTerrain.BIOME_TYPE \
+					and (planet_data.nova == null or not planet_data.nova.own_meadow(_pz)):
 				_has_biome = true
 				break
 		if not _has_biome:
@@ -119,8 +133,14 @@ static func scatter_grass_hp(
 		rng.seed = hash(Vector2i(hp_nside, hp_ipix)) ^ 0x6772617373  # "grass"
 
 	# ── Phase 1: collect meadow candidates ─────────────────────
+	# The meadows alone, by cell (PlanetChunk.populate_zone_lookup): the first one holding a point answers for it.
+	var meadows := populate_zones.filter(func(z: Dictionary) -> bool:
+		return z.get("biome_type", "") == MeadowSteppeMeadowTerrain.BIOME_TYPE)
+	var meadow_lookup := PlanetChunk.populate_zone_lookup(meadows)
 	var candidates: Array[Vector2] = []
 	for yi in grid_steps:
+		if stop[0]:
+			return null
 		for xi in grid_steps:
 			var dir: Vector3
 			var cand: Vector2
@@ -133,11 +153,9 @@ static func scatter_grass_hp(
 				cand = Vector2(fx, fy)
 			var zone: Dictionary = {}
 			if _use_pz:
-				var _pz_at := PlanetChunk._query_zones_at_direction(dir, populate_zones)
-				for _pzz in _pz_at:
-					if _pzz.get("biome_type", "") == MeadowSteppeMeadowTerrain.BIOME_TYPE:
-						zone = _pzz
-						break
+				var at := PlanetChunk.first_populate_zone_at(meadow_lookup, meadows, dir)
+				if at >= 0:
+					zone = meadows[at]
 			elif biome_query:
 				zone = biome_query.query_biome_type(
 						dir, MeadowSteppeMeadowTerrain.BIOME_TYPE)
@@ -177,11 +195,15 @@ static func scatter_grass_hp(
 			candidates[j] = tmp
 		candidates.resize(budget)
 
-	# ── Phase 3: build transforms & per-instance colours ────────
-	var transforms: Array[Transform3D] = []
-	var colors: PackedColorArray = []
+	# ── Phase 3: the instances, written as the MultiMesh stores them ────────
+	# One buffer handed over at once: a call per instance was a command each to the renderer.
+	var buffer := PackedFloat32Array()
+	buffer.resize(candidates.size() * INSTANCE_FLOATS)
+	var o := 0
 
 	for uv in candidates:
+		if stop[0]:
+			return null
 		var dir: Vector3
 		var height: float
 		if hp_mode:
@@ -203,27 +225,30 @@ static func scatter_grass_hp(
 		var s := rng.randf_range(0.7, 1.5)
 		basis = basis.scaled(Vector3(s, s, s))
 
-		transforms.append(Transform3D(basis, pos))
+		for row in 3:
+			buffer[o] = basis.x[row]
+			buffer[o + 1] = basis.y[row]
+			buffer[o + 2] = basis.z[row]
+			buffer[o + 3] = pos[row]
+			o += 4
 		# Per-instance colour seeds read by the grass shader:
 		#   R = flower threshold seed
 		#   G = dry / green mix seed
 		#   B = hue shift seed
-		colors.append(Color(rng.randf(), rng.randf() * 0.5, rng.randf()))
-
-	if transforms.is_empty():
-		return null
+		buffer[o] = rng.randf()
+		buffer[o + 1] = rng.randf() * 0.5
+		buffer[o + 2] = rng.randf()
+		buffer[o + 3] = 1.0
+		o += 4
 
 	# ── Phase 4: assemble MultiMesh ─────────────────────────────
-	var mesh := _get_grass_mesh(lod_tier)
+	var mesh := get_grass_mesh(lod_tier)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = mesh
-	mm.instance_count = transforms.size()
-
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-		mm.set_instance_color(i, colors[i])
+	mm.instance_count = candidates.size()
+	mm.buffer = buffer
 
 	return mm
 
@@ -235,7 +260,7 @@ static func scatter_grass_hp(
 ## Return (or build) the cached grass tuft [ArrayMesh] for the given
 ## LOD tier.  Each tier has a different blade count per tuft:
 ## LOD 0 → 12 blades, LOD 1 → 6, LOD 2 → 2.
-static func _get_grass_mesh(lod_tier: int = 0) -> ArrayMesh:
+static func get_grass_mesh(lod_tier: int = 0) -> ArrayMesh:
 	# Grow the cache array to cover requested tier.
 	while _grass_meshes.size() <= lod_tier:
 		_grass_meshes.append(null)
@@ -261,19 +286,16 @@ static func _get_base_stalk_mesh() -> Mesh:
 static func _get_grass_material() -> Material:
 	if _grass_mat:
 		return _grass_mat
-	var shader := load("res://assets/materials/planet/meadow_grass.gdshader") as Shader
-	if shader:
-		_grass_mat = ShaderMaterial.new()
-		_grass_mat.shader = shader
-	else:
-		# Fallback: simple green material if shader is missing.
-		push_warning("[MeadowSteppeMeadowSpawner] meadow_grass.gdshader not found — using fallback")
+	var shader := load(GRASS_SHADER_PATH) as Shader
+	if shader == null:
+		# Plain green blades rather than no meadow at all.
+		push_warning("[MeadowSteppeMeadowSpawner] %s not found — plain green grass" % GRASS_SHADER_PATH)
 		var fallback := StandardMaterial3D.new()
 		fallback.albedo_color = Color(0.2, 0.4, 0.1)
 		fallback.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_grass_mat = ShaderMaterial.new()
-		_grass_mat.shader = fallback.get_shader() if fallback.get_shader() else null
 		return fallback
+	_grass_mat = ShaderMaterial.new()
+	_grass_mat.shader = shader
 	return _grass_mat
 
 

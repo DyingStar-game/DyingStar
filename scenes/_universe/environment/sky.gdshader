@@ -12,17 +12,17 @@ shader_type sky;
 // The same starfield the system chart (F2) draws, so a constellation learnt on the chart is the one
 // overhead. It is a pure function of a direction, which is why one file serves a quad and a dome.
 #include "res://assets/shaders/starfield.gdshaderinc"
+// The star itself: its surface, its spots, its corona.
+#include "res://scenes/_universe/environment/space/star_surface.gdshaderinc"
 
 // Angular DIAMETER of the star's disc, degrees, as seen from this body.
 uniform float star_angular_diameter = 0.5;
-// Softness of the disc edge, as a fraction of its radius.
-//
-// The star's limb really is sharp, but 0.6734 degrees lands on about ten pixels at a 75 degree field
-// of view — near the resolution limit, where a hard edge is the WRONG answer: it aliases into a
-// visible polygon, and reads as a second, separate disc sitting inside the glow. Same trap the
-// starfield include documents for stars, from the other side. At 0.5 the fade spans half the radius,
-// roughly two pixels, and the core merges into its halo instead of fighting it.
-uniform float star_limb_softness : hint_range(0.0, 1.0) = 0.5;
+// The local vertical, world, and the share of its height the disc keeps: low on the horizon the air bends its lower
+// edge up more than the upper one (StarView.squash_at). 1 in space.
+uniform vec3 star_up = vec3(0.0, 1.0, 0.0);
+uniform float star_squash : hint_range(0.5, 1.0) = 1.0;
+// How dim the disc is stored (StarView.FILTER_STORE): behind the solar filter it would pass what a half float holds.
+uniform float star_store = 1.0;
 // What the dust sea over the eye leaves of the disc (AtmosphereRenderer.star_disc_dust; 1 without the sea).
 // The aerial pass dims the whole sky by the sea afterwards, but the disc is ~1e4 times brighter than the
 // sky: what its blend leaves of 1e-8 was a bright dot under 12 optical depths of sea (2026-11-26).
@@ -46,6 +46,9 @@ uniform float star_wash : hint_range(0.0, 2000.0) = 200.0;
 // time the sky changes, so it gets a cheaper integration. Its job is an average, not a horizon.
 uniform int cubemap_view_steps = 12;
 uniform int cubemap_light_steps = 4;
+// The clouds all round the eye by direction, for the light the sky sends (CloudSky); the eye's own are drawn over the frame.
+uniform bool clouds_on = false;
+uniform sampler2D cloud_dome : filter_linear, repeat_enable;
 
 
 void sky() {
@@ -58,9 +61,16 @@ void sky() {
 
 	// The star's disc, seen through whatever air lies in front of it. Its radiance is its irradiance
 	// spread over its solid angle, so a distant dim star and a close bright one both come out right.
+	// What one pixel spans, as an angle: the edge of the disc fades over it, and what is finer is not drawn.
+	float pixel = max(length(dFdx(EYEDIR)), length(dFdy(EYEDIR)));
 	float radius = radians(star_angular_diameter) * 0.5;
-	float angle = acos(clamp(dot(EYEDIR, to_star), -1.0, 1.0));
-	float disc = 1.0 - smoothstep(radius * (1.0 - star_limb_softness), radius, angle);
+	float sin_radius = sin(radius);
+	float along = dot(EYEDIR, to_star);
+	vec3 off_star = EYEDIR - to_star * along;
+	vec3 star_rise = star_up - to_star * dot(star_up, to_star);
+	star_rise /= max(length(star_rise), 1.0e-4);
+	off_star += star_rise * dot(off_star, star_rise) * (1.0 / star_squash - 1.0);
+	float sin_angle = length(off_star);
 	// Never in the ambient cubemap, for two independent reasons.
 	//
 	// DOUBLE COUNTING: the disc's radiance is star_irradiance / solid_angle, so integrating it over
@@ -71,9 +81,27 @@ void sky() {
 	// down, and nothing there knows the planet is in the way. At night the star sits in that face,
 	// attenuated only by the short path to the ground, so the world ends up lit from below by a
 	// star that has set. That is the light that survived turning the moons off.
-	if (disc > 0.0 && !AT_CUBEMAP_PASS) {
-		float solid_angle = max(2.0 * PI_F * (1.0 - cos(radius)), 1.0e-12);
-		air += star_irradiance / solid_angle * star_color * disc * transmittance * star_disc_dust * sky_exposure;
+	if (along > 0.0 && sin_angle < sin_radius * 14.0 + pixel && star_irradiance > 0.0 && !AT_CUBEMAP_PASS) {
+		float half_sin = sin(radius * 0.5);
+		float mean = star_irradiance * sky_exposure / max(4.0 * PI_F * half_sin * half_sin, 1.0e-12);
+		vec3 toward = off_star / max(sin_angle, 1.0e-9);
+		float disc = clamp((sin_radius - sin_angle) / pixel + 0.5, 0.0, 1.0);
+		vec3 star = vec3(0.0);
+		if (disc > 0.0) {
+			float mu;
+			vec3 normal = star_normal(to_star, toward, sin_angle, sin_radius, mu);
+			// How far the surface is along this ray, in star radii: near it, far less than its centre.
+			float reach = (along - sqrt(max(sin_radius * sin_radius - sin_angle * sin_angle, 0.0))) / sin_radius;
+			star = star_color * star_photosphere(normal, mu, pixel * reach) * disc;
+		}
+		if (disc < 1.0) {
+			vec3 line;
+			float corona = star_corona(max(sin_angle / sin_radius, 1.0), toward, line);
+			star += (star_color * corona + line) * (1.0 - disc);
+		}
+		star *= mean * star_store * transmittance * star_disc_dust;
+		// A half float ends at 65504: past it the frame would hold an infinity.
+		air += star * min(1.0, 6.0e4 / max(max(star.r, max(star.g, star.b)), 1.0));
 	}
 
 	// Stars sit outside the atmosphere, so the same transmittance dims them — that is why they fade
@@ -81,6 +109,9 @@ void sky() {
 	// where the integral returns nothing and the transmittance is 1.
 	float sky_luminance = dot(air, vec3(0.2126, 0.7152, 0.0722));
 	vec3 stars = sf_starfield(EYEDIR) * star_brightness * transmittance;
+	if (along > 0.0) {
+		stars *= clamp((sin_angle - sin_radius) / pixel + 0.5, 0.0, 1.0);  // none shows through the disc
+	}
 
 	// The stars are drawn for the EYE, never for the light. This same function also renders the
 	// radiance cubemap that feeds ambient light and reflections, and star_brightness is explicitly
@@ -96,4 +127,8 @@ void sky() {
 	}
 
 	COLOR = air + stars / (1.0 + sky_luminance * star_wash);
+	if (AT_CUBEMAP_PASS && clouds_on) {
+		vec4 clouds = textureLod(cloud_dome, vec2(atan(EYEDIR.z, EYEDIR.x) / TAU + 0.5, clamp(acos(clamp(EYEDIR.y, -1.0, 1.0)) / PI, 0.008, 0.992)), 0.0);
+		COLOR = COLOR * (1.0 - clouds.a) + clouds.rgb;
+	}
 }

@@ -51,6 +51,9 @@ const AXES: Array[String] = ["throttle", "strafe", "lift", "roll", "pitch", "yaw
 ## Flight assist: how fast (1/s) it follows the speed down near rest, under assist_decel_ms2. Higher =
 ## firmer hold, too high = a stutter at rest.
 @export_range(0.1, 10.0, 0.1) var assist_response: float = 1.5
+## The share of a storm's wind (WindPush) that pushes the ship in flight. Higher = harder to hold: at 1, full thrust does not get
+## it on against the wall of a great cyclone; 0 = no storm moves it.
+@export_range(0.0, 1.0, 0.05) var storm_wind_share: float = 0.85
 ## Turn rate (deg/s) asked by the mouse, full up or down. Higher = twitchier pitch.
 @export_range(0.0, 360.0, 1.0) var max_pitch_rate_deg: float = 60.0
 ## Turn rate (deg/s) asked by the mouse, full left or right. Higher = twitchier yaw.
@@ -220,6 +223,11 @@ func _apply_drive(_delta: float) -> void:
 
 
 # --- Flight ------------------------------------------------------------------------------------------
+
+## A ship landed with its engine off stays where it was left: a storm moves the one that flies.
+func _wind_now() -> Vector3:
+	return super._wind_now() * storm_wind_share if _engine_on else Vector3.ZERO
+
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_handbrake = false  # a hand-over or a tampered request may set it: it would hold the hull in the air

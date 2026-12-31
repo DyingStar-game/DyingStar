@@ -42,6 +42,7 @@ varying vec3 axis_z;
 // NovaScatter.FADE_CELL_M and a rest, so the differences are exact: the camera (PlanetTerrain, each frame),
 // the chunk's centre (per node), and the rock's place in its chunk (INSTANCE_CUSTOM).
 global uniform vec3 nova_cam_cell;
+global uniform vec4 wet_ground;  // wet_ground.gdshaderinc
 global uniform vec3 nova_cam_rest;
 instance uniform vec3 fade_cell;
 instance uniform vec3 fade_rest;
@@ -224,6 +225,9 @@ void fragment() {
 	}
 	AO_LIGHT_AFFECT = 0.5;
 	ROUGHNESS = clamp(orm.g * roughness_scale, 0.04, 1.0);
+	// soaked by the rain (CloudSky)
+	ALBEDO *= mix(vec3(1.0), 0.60 + 0.28 * ALBEDO, wet_ground.x);
+	ROUGHNESS = mix(ROUGHNESS, min(ROUGHNESS, 0.40), wet_ground.x * 0.85);
 	METALLIC = 0.0;
 	// The model's baked relief, then the grain's relief over it (its three projections, turned from the
 	// model's axes to the view's).

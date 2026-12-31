@@ -1,0 +1,36 @@
+{
+ "colonnes": 4,
+ "lignes": 4,
+ "ordre": [
+  "araucaria_1",
+  "araucaria_2",
+  "bouleau_1",
+  "bouleau_2",
+  "chene_1",
+  "chene_2",
+  "chene_3",
+  "epicea_1",
+  "epicea_2",
+  "erable_1",
+  "erable_2",
+  "hetre_1",
+  "hetre_2",
+  "mort_1",
+  "pin_1"
+ ],
+ "reglages": {
+  "mist_most": 0.12,
+  "mist_m": 130.0,
+  "bank_most": 0.24,
+  "green_kept": 0.94,
+  "green_tone": [
+   0.96,
+   0.9,
+   0.72
+  ],
+  "under_light": 0.44,
+  "canopy_m": 24.0,
+  "carpet_sunk_m": 60.0
+ },
+ "ombre_au_sol": true
+}

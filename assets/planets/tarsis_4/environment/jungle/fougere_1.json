@@ -1,0 +1,14 @@
+{
+ "nom": "fougere_1",
+ "etage": "sous_etage",
+ "tronc": true,
+ "hauteur": 9.17,
+ "rayon_h": 4.49,
+ "triangles": [
+  43492,
+  3624,
+  186,
+  88
+ ],
+ "pres": true
+}

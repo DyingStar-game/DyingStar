@@ -1,0 +1,18 @@
+{
+ "colonnes": 3,
+ "lignes": 3,
+ "ordre": [
+  "acacia_1",
+  "acacia_2",
+  "acacia_3",
+  "coconut_palm_1",
+  "coconut_palm_2",
+  "coconut_palm_3",
+  "coconut_palm_4"
+ ],
+ "reglages": {
+  "mist_most": 0.05,
+  "bank_most": 0.1,
+  "under_light": 0.3
+ }
+}

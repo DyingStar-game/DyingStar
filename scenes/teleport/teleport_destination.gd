@@ -25,6 +25,7 @@ enum Height {
 ## Where the entry came from. Presentation only — the server treats them all alike.
 enum Kind {
 	POI,  ## a point of interest exported from QGIS
+	SIGHT,  ## a beautiful place picked by hand (see BodySights)
 	DERIVED,  ## computed for any body (poles, equator, low orbit)
 	MANUAL,  ## longitude/latitude typed in by hand
 	STATION,  ## an orbital station (see StationSite)

@@ -1,0 +1,410 @@
+// The clouds as a volume: how thick the air is anywhere, how light goes through it, and the walk along a ray that every picture
+// of them uses (the screen's, the sky's light, the shadows). Needs cloud_frame and cloud_air before it.
+layout(set = 0, binding = 4) uniform sampler3D puffs;
+layout(set = 0, binding = 5) uniform sampler3D wisps;
+layout(set = 0, binding = 6) uniform sampler2DArray maps;   // the rule round the eye, three sizes
+layout(set = 0, binding = 7) uniform sampler2D world_map;   // the rule over the whole planet
+#ifndef CLOUD_SHADE_PASS
+layout(set = 0, binding = 8) uniform sampler2DArray shades; // what the clouds leave of the key light on the ground
+layout(set = 0, binding = 9, std430) buffer Probe {
+	vec4 clear;     // the clear sky's light on the ground, averaged; w: -
+	vec4 cloudy;    // the clouds' part of it; w: the share of the sky seen between them
+	vec4 eye;       // the key light left at the eye, cover, kind, rain over it
+} probe;
+#endif
+
+const float BASE_M = 1150.0;
+const float TOP_M = 13200.0;
+const float ICE_M = 10400.0;
+const float THICK = 0.029;     // extinction of a full cloud (1/m)
+// The picture shows a belly as dark as the eye takes it beside the bright gaps; what it sends down on the land is more than that.
+const float SENT_DOWN = 1.7;
+
+// The rule at a point given from the eye. [soft] 0..1 a pixel's own number, to blend a map into the next one.
+vec4 weather_at(vec3 d, float soft) {
+	for (int i = 0; i < 3; i++) {
+		float w = dot(d, f.map_up[i].xyz);
+		if (f.map_north[i].w > 0.5 && w > -0.3) {
+			vec2 q = vec2(dot(d, f.map_east[i].xyz), dot(d, f.map_north[i].xyz)) * (2.0 * f.planet.x / ((1.0 + w) * f.map_east[i].w));
+			if (max(abs(q.x), abs(q.y)) < 0.78 + 0.2 * soft) {
+				return textureLod(maps, vec3(q * 0.5 + 0.5, f.map_up[i].w), 0.0);
+			}
+		}
+	}
+	return textureLod(world_map, vec2(atan(-d.z, d.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI), 0.0);
+}
+
+vec2 slab(vec4 w) {
+	float low = mix(BASE_M, 650.0, smoothstep(0.0, 0.4, w.b));
+	float high = mix(380.0, 2300.0, smoothstep(0.05, 0.42, w.g)) + 9000.0 * pow(smoothstep(0.42, 1.0, w.g), 1.2);
+	return vec2(low, low + high * mix(0.30, 1.0, smoothstep(0.0, 0.8, w.r)));
+}
+
+// A point in the noises' own frame, which turns slowly with the wind.
+vec3 drifted(vec3 pos) { return vec3(dot(f.drift[0].xyz, pos), dot(f.drift[1].xyz, pos), dot(f.drift[2].xyz, pos)); }
+
+// How far the clouds are drawn as seen from afar (0..1): a pixel holds many of them, and shows the share of it they hide. The walk
+// and the shadow maps set it.
+float afar = 0.0;
+// How close the eye is to them (0..1): the last few kilometres show their fluff.
+float close = 0.0;
+
+// The rule at a point, bent by the wide noise [m]: its edges are walls of cloud, not curtains hung straight down.
+vec3 bend(vec4 m) { return (m.agr - vec3(0.5, 0.7, 0.5)) * vec3(6500.0, 10000.0, 6500.0) * (1.0 - afar); }
+
+vec4 weather_bent(vec3 pos, vec4 m, float soft) { return weather_at(normalize(f.cam.xyz + pos + bend(m)), soft); }
+
+// The noise of the clouds' own bumps, a point's.
+vec4 bumps(vec3 pos, float lod) { return textureLod(puffs, drifted(pos) * f.puff_at.w + f.puff_at.xyz, lod); }
+
+// The rule once more, bent by the bumps [b] too: near by, a wall of cloud is made of heads and hollows, not of plaster.
+// [e] the wisps there, [fine] how much they count.
+vec4 weather_crisp(vec3 pos, vec4 m, vec4 b, vec3 e, float fine, float soft) {
+	vec3 off = (b.agr - vec3(0.5, 0.62, 0.55)) * 2600.0 + (e - vec3(0.55, 0.55, 0.3)) * (500.0 * fine);
+	return weather_at(normalize(f.cam.xyz + pos + bend(m) + off * (1.0 - afar)), soft);
+}
+
+// The wide noise, read twice half a step apart: read once, a cloud's wall is creased wherever the lookup goes from one texel to the
+// next, every 768 m, like a pile of plates.
+vec4 broad(vec3 pos, float lod) {
+	vec3 q = drifted(pos) * f.broad_at.w + f.broad_at.xyz;
+	lod = max(lod - 2.6, 1.6);
+	const vec3 HALF = vec3(0.5 / 128.0);
+	return 0.5 * (textureLod(puffs, q + HALF, lod) + textureLod(puffs, q - HALF, lod));
+}
+
+// The same from so far that a pixel holds many clouds: a sheet in relief, thick where the rule is sure of it, a veil at its edges,
+// crumbs beyond them.
+// [far_sheet] its base and its top there (m), and how much of the sky it hides.
+vec3 far_sheet(vec4 w, vec4 m) {
+	float share = smoothstep(-0.05, 1.65, w.r);
+	share = max(share, 0.9 * smoothstep(0.4, 0.75, w.g) * smoothstep(0.0, 0.6, w.r));  // a tower is no veil
+	vec2 s = slab(vec4(1.0, w.gba));
+	return vec3(s.x, s.x + (s.y - s.x) * mix(0.22, 1.0, share) * (0.55 + 0.75 * m.r), share);
+}
+
+float far_cloud(float h, vec4 w, vec4 m) {
+	vec3 s = far_sheet(w, m);
+	float k = (h - s.x) / (s.y - s.x);
+	if (s.z <= 0.0 || k <= 0.0 || k >= 1.0) {
+		return 0.0;
+	}
+	return s.z * s.z * s.z * mix(0.13, 0.36, smoothstep(0.2, 0.7, w.g)) * smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.7, 1.0, k));
+}
+
+// The way up from its top, seen from afar: the relief a low sun picks out. w: how white it is, thick over thin, hollows darker.
+// [wide] how far apart it is felt (m).
+vec4 far_tilt(vec3 n, vec4 w, vec4 m, float wide, float soft) {
+	vec3 a = normalize(cross(n, vec3(0.21, 0.93, 0.30)));
+	vec3 b = cross(n, a);
+	a *= wide / f.planet.x;
+	b *= wide / f.planet.x;
+	vec3 here = far_sheet(w, m);
+	vec4 near = vec4(far_sheet(weather_at(normalize(n + a), soft), m).y, far_sheet(weather_at(normalize(n - a), soft), m).y,
+			far_sheet(weather_at(normalize(n + b), soft), m).y, far_sheet(weather_at(normalize(n - b), soft), m).y) - here.y;
+	vec3 g = (a * (near.x - near.y) + b * (near.z - near.w)) * (1.5 * f.planet.x / (wide * wide));
+	float hollow = dot(near, vec4(0.25)) / (here.y - here.x + 300.0);
+	return vec4(normalize(n - g * (0.45 / max(length(g), 0.45))),  // a tower's side is not a cliff
+			mix(0.42, 1.6, pow(here.z, 1.6)) * clamp(1.0 - 1.8 * hollow, 0.35, 1.25));
+}
+
+// How thick the cloud is there, 0..1. [m] the wide noise, [lod] the noise's level, [fine] how much the wisps bite (0: not read).
+float near_cloud(vec3 pos, float h, vec4 w, vec4 m, vec4 n, vec3 e, float fine) {
+	vec2 s = slab(w);
+	// a storm's belly hangs in bags and rags; under any other cloud it still swells and hollows, or a full sky is a ceiling
+	s.x += (0.72 - m.b) * mix(900.0, 1500.0, smoothstep(0.30, 0.85, w.g)) + (0.55 - n.r) * 420.0 + (0.5 - n.g) * 300.0;
+	if (h <= s.x || h >= s.y || w.r <= 0.0) {
+		return 0.0;
+	}
+	float tower = smoothstep(0.5, 0.85, w.g);
+	// heads of all heights, edges broken up: the rule only knows what is wider than fifty kilometres
+	float k = (h - s.x) / ((s.y - s.x) * clamp(0.45 + 0.8 * m.a + 0.9 * (n.r - 0.55), 0.35, 1.0));
+	if (k >= 1.0) {
+		return 0.0;
+	}
+	float c = sat(w.r + (m.a - 0.5) * 2.4 * w.r * (1.0 - w.r));
+	// a tower: a wide foot, a waist, a head that spreads
+	c *= mix(1.0, 1.0 - 0.30 * smoothstep(0.05, 0.45, k) + 0.28 * smoothstep(0.62, 0.86, k), tower);
+	c *= smoothstep(0.0, 90.0, h - s.x) * (1.0 - smoothstep(mix(0.25, 0.80, tower), 1.0, k));
+	c = min(c, 0.94);  // even a full sky has its hollows, or its belly is a smooth plate
+	if (c < 0.02) {
+		return 0.0;
+	}
+	float body = (n.r + (1.0 - n.g) * 0.3) / (1.3 - 0.3 * n.g);
+	// the noise is a bell curve (0.55, 0.18): cut where a share c of it stands over
+	float d = sat((body - 0.55 + 0.106 * log(c / (1.004 - c))) / 0.45);
+	if (d > 0.0) {
+		float bite = 0.6;
+		if (fine > 0.0) {
+			float r = e.r * 0.65 + e.g * 0.35;
+			bite = mix(bite, mix(1.0 - r, r, sat(k * 6.0)), fine);  // torn below, bubbling above
+		}
+		float gone = bite * 0.36 + (1.0 - n.b) * 0.26;  // heads and creases
+		d = min(sat((d - gone) / (1.0 - gone)) * 2.4, 1.0);
+	}
+	return d;
+}
+
+float cloud(vec3 pos, float h, inout vec4 w, vec4 m, float lod, float fine, float soft) {
+	float far = afar > 0.0 ? far_cloud(h, w, m) : 0.0;
+	if (afar >= 1.0) {
+		return far;
+	}
+	if (w.r > -0.4) {
+		vec4 b = bumps(pos, lod);
+		vec3 e = fine > 0.0 ? textureLod(wisps, drifted(pos) * f.wisp_at.w + f.wisp_at.xyz, max(lod - 1.0, 0.0)).rgb : vec3(0.0);
+		if (close > 0.0 && fine > 0.0) {
+			e = mix(e, e * 0.6 + 0.4 * textureLod(wisps, (drifted(pos) * f.wisp_at.w + f.wisp_at.xyz) * 5.0, lod + 1.0).rgb, close);
+		}
+		w = weather_crisp(pos, m, b, e, fine, soft);
+		w.r = sat(w.r);
+		return mix(near_cloud(pos, h, w, m, b, e, fine), far, afar);
+	}
+	return far * afar;
+}
+
+// The cloud's extinction where it is d thick: rain clouds and towers hold more water, and no sheet holds as much of it everywhere
+// ([m] the wide noise): it is what makes one part of an overcast sky pearl and the next one lead.
+float extinction(float d, vec4 w, vec4 m) {
+	float water = mix(mix(0.30, 1.75, smoothstep(0.36, 0.68, m.a)), 1.0, smoothstep(0.45, 0.8, w.g));
+	return d * THICK * mix(0.9, 1.5, smoothstep(0.3, 0.9, w.g)) * water * f.key_light.w;
+}
+
+float rain_extinction(vec4 w) {
+	float mm = 60.0 * w.b * w.b;
+	return mm > 0.05 ? 1.15e-4 * pow(mm, 0.67) : 0.0;
+}
+
+float phase_hg(float c, float g) {
+	float d = 1.0 + g * g - 2.0 * g * c;
+	return 0.0795775 * (1.0 - g * g) / (d * sqrt(d));
+}
+
+#ifndef CLOUD_SHADE_PASS
+// The key light's way in: how much cloud lies between a point and it.
+float way_in(vec3 pos, vec3 n, float h, float mu, float lod, float fine, float soft, int taps) {
+	float tau = 0.0;
+	float at = 0.0;
+	float len = (47.0 + 16.0 * soft) * (1.0 + 8.0 * afar);  // from afar, the shadow of the next cloud
+	for (int i = 0; i < taps; i++) {
+		float t = at + len * 0.5;
+		vec3 p = pos + f.key.xyz * t;
+		float hp = h + t * mu + t * t * (1.0 - mu * mu) / (2.0 * f.planet.x);
+		if (hp > TOP_M) {
+			break;
+		}
+		float l = lod + float(i) * 0.6;
+		vec4 m = broad(p, l);
+		vec4 w = weather_bent(p, m, soft);
+		tau += extinction(cloud(p, hp, w, m, l, i < 2 ? fine : 0.0, soft), w, m) * len;
+		at += len;
+		len *= taps > 4 ? 2.1 : 3.4;
+	}
+	return tau;
+}
+
+// What the clouds leave of the key light at a point under them (the shadow maps).
+float shade_at(vec3 pos, float h, vec3 n) {
+	float mu = max(dot(n, f.key.xyz), 0.07);
+	vec3 d = normalize(f.cam.xyz + pos - f.key.xyz * (h / mu));
+	for (int i = 0; i < 3; i++) {
+		float w = dot(d, f.shade_up[i].xyz);
+		vec2 q = vec2(dot(d, f.shade_east[i].xyz), dot(d, f.shade_north[i].xyz)) * (f.planet.x / (max(w, 0.1) * f.shade_east[i].w));
+		float m = max(abs(q.x), abs(q.y));
+		if (w > 0.2 && m < 0.97) {
+			return textureLod(shades, vec3(q * 0.5 + 0.5, float(i)), 0.0).r;
+		}
+	}
+	return 1.0;
+}
+
+// The stretch of a ray in the shell the clouds and their rain live in: from the ground to TOP_M.
+vec2 shell(float mu) {
+	float r0 = f.planet.x + f.cam.w;
+	float c = f.cam.w - TOP_M;            // (r0^2 - rt^2) without the big squares
+	c *= 2.0 * f.planet.x + f.cam.w + TOP_M;
+	float b = r0 * mu;
+	float disc = b * b - c;
+	if (disc < 0.0) {
+		return vec2(0.0, -1.0);
+	}
+	float s = sqrt(disc);
+	vec2 at = vec2(c <= 0.0 ? 0.0 : (b < 0.0 ? c / (-b + s) : -1.0), b > 0.0 && c < 0.0 ? -c / (b + s) : -b + s);
+	if (at.x < 0.0) {
+		return vec2(0.0, -1.0);
+	}
+	float g = max(f.cam.w, 0.0) * (2.0 * f.planet.x + max(f.cam.w, 0.0));  // the ground (the sphere)
+	float dg = b * b - g;
+	if (b < 0.0 && dg > 0.0) {
+		at.y = min(at.y, g / (-b + sqrt(dg)));
+	}
+	return at;
+}
+
+struct Seen {
+	vec3 light;    // sent to the eye by the clouds and the rain
+	float left;    // what they let through
+	float first;   // where they begin along the ray (m)
+	float mean;    // where most of them is (m)
+};
+
+// What the lightning sends to a point: its cloud and the rain round it light up, more softly the farther ([reach] m).
+vec3 flash_light(vec3 pos, float reach) {
+	vec3 o = vec3(0.0);
+	for (int j = 0; j < int(f.count.y); j++) {
+		vec3 to = f.flash_at[j].xyz - pos;
+		float r2 = dot(to, to);
+		o += vec3(0.75, 0.82, 1.0) * (f.flash_at[j].w * exp(-sqrt(r2) / reach) / (1.0 + r2 / 640000.0));
+	}
+	return o;
+}
+
+// The walk along a ray. [own] a number of the pixel's (0..1), [steps] at most, [k] how far a step goes for its distance.
+Seen walk(vec3 dir, float own, int steps, float k, bool fine) {
+	Seen o = Seen(vec3(0.0), 1.0, 0.0, 0.0);
+	vec3 up = f.cam.xyz / max(length(f.cam.xyz), 1.0);
+	float mu = dot(dir, up);
+	vec2 span = shell(mu);
+	if (span.y <= span.x) {
+		o.mean = o.first = 1.0e5;
+		return o;
+	}
+	span.y = min(span.y, span.x + f.clock.w);
+	float near_k = k * 0.22;
+	k = max(k, log(max(span.y, 1000.0) / max(span.x, 700.0)) / float(steps) * 1.7);  // all the way in the steps there are
+	float c = dot(dir, f.key.xyz);
+	// several bounces inside the cloud, each through less of it and turned less ahead
+	vec3 ahead;
+	for (int i = 0; i < 3; i++) {
+		float g = pow(0.5, float(i));
+		ahead[i] = mix(phase_hg(c, 0.82 * g), phase_hg(c, -0.22 * g), 0.28);
+	}
+	float t = span.x;
+	float weight = 0.0;
+	float near = -1.0;
+	bool ice_done = false;
+	float h_old = height_along(t, mu);
+	float dt = 0.0;
+	vec4 tilt = vec4(0.0);  // [far_tilt], felt once
+	int inside = 0;  // small steps while over 0: into a cloud, and a little after it
+	for (int i = 0; i < steps && t < span.y; i++) {
+		float h = height_along(t, mu);
+		vec3 pos = dir * t;
+		vec3 n = normalize(f.cam.xyz + pos);
+		float lean = abs(dot(dir, n));
+		bool low = h < 600.0;
+		dt = clamp(t * k, 60.0, 5000.0);
+		dt = min(low ? dt * 1.6 + 120.0 : dt, (low ? 400.0 : 300.0) / max(lean, 0.04));
+		if (inside > 0) {
+			dt = min(dt, clamp(t * near_k, 28.0, 2500.0));
+		}
+		float ts = t + dt * own;
+		pos = dir * ts;
+		h = height_along(ts, mu);
+		n = normalize(f.cam.xyz + pos);
+		float lod = clamp(log2(max(dt * 0.5, ts * 0.0012) * f.puff_at.w * 128.0) - 0.4, 0.0, 5.0);
+		afar = smoothstep(90000.0, 420000.0, ts);
+		close = 1.0 - smoothstep(2500.0, 9000.0, ts);
+		vec4 m = h > 280.0 || h_old > 280.0 ? broad(pos, lod) : vec4(0.5, 0.7, 0.7, 0.5);
+		vec4 w = weather_bent(pos, m, own);
+		float mu_l = dot(n, f.key.xyz);
+		// the high ice, a thin sheet
+		if (!ice_done && (h_old - ICE_M) * (h - ICE_M) <= 0.0 && i > 0) {
+			ice_done = true;
+			w.a *= 1.0 - smoothstep(0.3, 0.6, w.g);  // no sheet across a tower
+			// It opens round an eye going through: whole, it went in one frame, and dotted the picture in the one where
+			// some of the rays' first steps (60 m) were already past it.
+			w.a *= smoothstep(60.0, 900.0, abs(f.cam.w - ICE_M));
+			if (w.a > 0.01) {
+				vec3 q = drifted(pos) * f.broad_at.w + f.broad_at.xyz;  // whole numbers of periods, or it jumps as the eye goes
+				float far_lod = clamp(log2(ts * 0.0015 * f.broad_at.w * 128.0), 0.0, 5.0);
+				float a = textureLod(puffs, q * vec3(2.0, 3.0, 1.0), far_lod + 1.0).a;
+				float b = textureLod(puffs, q * vec3(5.0, 10.0, 3.0), far_lod + 2.5).a;
+				float tau = 0.75 * w.a * mix(smoothstep(0.42, 0.95, a * 0.7 + b * 0.4 + 0.25 * w.a), 0.75, smoothstep(0.3, 1.6, far_lod)) / max(lean, 0.12);
+				vec3 lit = f.key_light.rgb * (f.key.w > 0.5 ? air_light(ICE_M, mu_l) : vec3(smoothstep(-0.05, 0.02, mu_l)))
+						* (0.6 * phase_hg(c, 0.75) + 0.4 * phase_hg(c, 0.0)) * PI * 1.5 + probe.clear.rgb * 0.5;
+				float x = 1.0 - exp(-tau);
+				o.light += o.left * x * lit;
+				weight += o.left * x;
+				o.mean += o.left * x * ts;
+				near = near < 0.0 ? ts : near;
+				o.left *= 1.0 - 0.6 * x;  // ice sends most of it straight on
+			}
+		}
+		h_old = h;
+		float sigma = 0.0;
+		vec3 glow = vec3(0.0);
+		if (h < 1300.0 && h > -50.0) {
+			// the rain under its cloud
+			float r = rain_extinction(w);
+			if (r > 0.0) {
+				vec3 foot = pos + n * (f.cam.w - h);
+				float s = textureLod(puffs, (drifted(foot) * f.broad_at.w + f.broad_at.xyz) * 10.0, 1.0).a;
+				r *= smoothstep(0.25, 0.75, s) * 1.6 * mix(0.55, 1.0, sat(h / 700.0));
+				float sun = shade_at(pos, h, n);
+				vec3 key = f.key_light.rgb * (f.key.w > 0.5 ? air_light(h, mu_l) : vec3(smoothstep(-0.05, 0.02, mu_l)));
+				glow += r * (key * sun * phase_hg(c, 0.6) * PI + (probe.cloudy.rgb + probe.clear.rgb * probe.cloudy.w) * 0.55
+							+ flash_light(pos, 5000.0) * 0.6);
+				sigma += r;
+			}
+		}
+		if (w.r > -0.4 && h > 280.0) {
+			float bite = fine ? 1.0 - smoothstep(12000.0, 40000.0, ts) : 0.0;
+			float d = cloud(pos, h, w, m, lod, bite, own);
+			if (d > 0.002) {
+				bool was_out = inside == 0;
+				inside = 8;
+				if (was_out && dt > t * near_k * 1.5 + 28.0) {
+					continue;  // the same stretch again, in small steps
+				}
+				float s = extinction(d, w, m);
+				float tau = way_in(pos, n, h, mu_l, lod, bite, own, ts < 40000.0 ? 6 : 4);
+				vec3 key = f.key_light.rgb * (f.key.w > 0.5 ? air_light(h, mu_l) : vec3(smoothstep(-0.05, 0.02, mu_l)));
+				// deep water drinks the red first: a cloud's belly is slate, not brown
+				vec3 slate = mix(vec3(1.0), vec3(0.74, 0.95, 1.18), 1.0 - exp(-tau * 0.06));
+				float in_light = exp(-tau) * ahead.x + 0.50 * exp(-tau * 0.36) * ahead.y + 0.27 * exp(-tau * 0.10) * ahead.z;
+				vec2 sl = slab(w);
+				float kh = sat((h - sl.x) / (sl.y - sl.x));
+				// the sky lights the top, the ground sends a little back under it
+				float over = max(sl.y - h, 0.0) * THICK * 0.10 * sat(w.r);
+				vec3 around = probe.clear.rgb * (mix(0.20, 1.0, exp(-over)) * mix(0.5, 1.0, kh) + 0.10 * (1.0 - kh));
+				// light leaves a cloud by its belly too, so there is less of it there, and little finds its way back out of a thin edge or
+				// a crease with the sun behind the eye
+				float belly = mix(mix(mix(0.42, 0.64, sat(w.r)), 1.0, smoothstep(0.0, 0.85, kh)), 1.0, afar);
+				belly *= 1.0 - 0.45 * exp(-5.0 * d) * sat(0.5 - 0.5 * c) * (1.0 - afar);
+				// what has bounced so many times that it comes from everywhere: it goes through the thickest storm, and what the
+				// land and the lower clouds send back lights the sides in the shade
+				float mu_d = max(mu_l, 0.0);
+				if (afar > 0.0) {
+					if (tilt.w == 0.0) {
+						tilt = far_tilt(n, w, m, max(ts * 0.002, 2500.0), own);
+					}
+					mu_d = mix(mu_d, max(dot(tilt.xyz, f.key.xyz), 0.25 * mu_d) * smoothstep(-0.12, 0.05, mu_l), afar);
+				}
+				vec3 spread = key * (0.34 * mu_d * (0.62 / (1.0 + 0.11 * tau) + 0.17 / (1.0 + 0.0056 * tau)) + 0.10 * mu_d * (0.35 + 0.65 * kh) * exp(-0.25 * over));
+				glow += s * ((key * in_light * PI * 1.1 + spread) * (slate * belly) + around * 0.75) * mix(1.0, tilt.w, afar);
+				glow += s * flash_light(pos, 3000.0);
+				sigma += s;
+			}
+		}
+		if (sigma > 0.0) {
+			float x = exp(-sigma * dt);
+			o.light += o.left * glow * ((1.0 - x) / sigma);
+			float got = o.left * (1.0 - x);
+			near = near < 0.0 ? ts : near;
+			weight += got;
+			o.mean += got * ts;
+			o.left *= x;
+			if (o.left < 0.006) {
+				o.left = 0.0;
+				break;
+			}
+		}
+		inside = max(inside - 1, 0);
+		t += dt;
+	}
+	o.mean = weight > 0.0 ? o.mean / weight : span.y;
+	o.first = near < 0.0 ? o.mean : near;
+	return o;
+}
+#endif

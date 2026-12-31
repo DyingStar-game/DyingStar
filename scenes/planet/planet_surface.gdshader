@@ -116,6 +116,7 @@ uniform float triplanar_sharpness : hint_range(1.0, 16.0, 0.1) = 4.0;
 // stays below ~8300 m, sub-millimetre float32 precision at every tiling scale — and the far lighting,
 // shared with every ground material: without it this ground was black from afar.
 #include "res://assets/_universe/environment/terrain/terrain_far_light.gdshaderinc"
+#include "res://assets/_universe/environment/terrain/terrain_stand_in.gdshaderinc"
 // Must match `_wrap` in planet_terrain.gd.
 const float WRAP = 8192.0;
 
@@ -489,6 +490,9 @@ vec3 plain_plane(vec2 p, float s, out vec2 nxy, out float rough) {
 
 void vertex() {
 	VERTEX += lod_morph_step(CUSTOM2);  // LOD morph, see terrain_far_light
+#ifdef GROUND_STAND_IN
+	ground_up_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+#endif
 	// CUSTOM0 is zero on terrain vertices and holds the inverse skirt drop on
 	// skirt vertices, so the texture stays continuous down the skirts.
 	vec3 surface = VERTEX + CUSTOM0.xyz;
@@ -503,6 +507,11 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef GROUND_STAND_IN
+	if (stand_in_underside(VERTEX)) {
+		discard;
+	}
+#endif
 	// Model frame (tri_pos's) <-> world. The chunk's basis is the planet's rotation, no scale.
 	mat3 m2w = mat3(MODEL_MATRIX);
 	mat3 w2m = transpose(m2w);
