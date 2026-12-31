@@ -50,7 +50,7 @@ static var _ray := ReusableRay.new()
 ## may be null). Must be called from the physics step — direct_space_state is null outside it.
 ##
 ## Returns {position: Vector3, normal: Vector3, on_surface: bool, snapped: bool, shelf: Node} (and
-## `collider` when a surface was hit).
+## `collider` when a surface was hit, `along`, a Basis, when it lines up with another load).
 static func resolve(space: PhysicsDirectSpaceState3D, eye: Transform3D, up: Vector3,
 		exclude: Array[RID], tree: SceneTree, held: Node3D) -> Dictionary:
 	var from: Vector3 = eye.origin
@@ -150,6 +150,7 @@ static func _snap(result: Dictionary, tree: SceneTree, held: Node3D, up: Vector3
 	var best_normal: Vector3 = result["normal"]
 	var best_dist: float = SNAP_DIST
 	var best_shelf: Node = null
+	var best_along: Variant = null
 	# The held crate's own footprint: how far to the side a neighbour candidate sits, and how far
 	# below a shelf slot's centre its underside is.
 	var held_size := Vector3.ZERO
@@ -187,6 +188,7 @@ static func _snap(result: Dictionary, tree: SceneTree, held: Node3D, up: Vector3
 				best = point
 				best_normal = xform.basis.y.normalized()  # sit the same way up as the crate we align to
 				best_shelf = null
+				best_along = xform.basis
 
 	# Candidate set 2 — free shelf slots. A slot marks the crate's CENTRE (see shelf.store_at_nearest_slot),
 	# so lower it by half the held crate to keep `position` meaning "where the underside lands".
@@ -209,11 +211,14 @@ static func _snap(result: Dictionary, tree: SceneTree, held: Node3D, up: Vector3
 				best = point
 				best_normal = shelf_up
 				best_shelf = shelf
+				best_along = null
 
 	result["position"] = best
 	result["normal"] = best_normal
 	result["snapped"] = best != raw
 	result["shelf"] = best_shelf
+	if best_along != null:
+		result["along"] = best_along
 
 ## Orthonormal basis standing on a surface: +Y along `normal`, facing where `spin` (the carry
 ## orientation) was pointing. Same convention as Globals.align_with_y, but it also survives the case
@@ -230,15 +235,49 @@ static func surface_basis(spin: Basis, normal: Vector3) -> Basis:
 	var x: Vector3 = (-facing.cross(y)).normalized()
 	return Basis(x, y, x.cross(y))
 
-## Seat a body so its underside rests on a resolved placement, keeping the carry orientation about
-## the surface normal. Returns the transform to assign to the body's global_transform. In mid-air
-## (`on_surface` false) the body is CENTRED on the point instead and simply falls from there.
-static func seat(body: Node3D, result: Dictionary, carry_basis: Basis) -> Transform3D:
-	var basis: Basis = surface_basis(carry_basis, result["normal"])
-	var bounds := Globals.collision_aabb(body, Transform3D.IDENTITY)
+## Seat a body so its underside rests on a resolved placement, turned as it is held in the world
+## ([param held]): a box flat on the face it is held with nearest down, and square to the load it lines
+## up with; a rock or a wheel, which has no such face, just as it is. Returns the transform to assign to
+## the body's global_transform. In mid-air (`on_surface` false) the body is CENTRED on the point instead
+## and simply falls from there.
+static func seat(body: Node3D, result: Dictionary, held: Basis) -> Transform3D:
+	var normal: Vector3 = (result["normal"] as Vector3).normalized()
+	var turned: Basis = held.orthonormalized()
+	if wall_mountable(body):
+		turned = surface_basis(turned, normal)
+	elif is_a_box(body):
+		turned = _flat(turned, normal, result.get("along"))
+	var frame: Basis = surface_basis(turned, normal)
+	var bounds := Globals.collision_aabb(body, Transform3D(frame.inverse() * turned, Vector3.ZERO))
 	var mid: Vector3 = bounds.get_center()
 	var seat_local := Vector3(mid.x, bounds.position.y if bool(result["on_surface"]) else mid.y, mid.z)
-	return Transform3D(basis, (result["position"] as Vector3) - basis * seat_local)
+	return Transform3D(turned, (result["position"] as Vector3) - frame * seat_local)
+
+## A box held as [param held], turned by the least that lays the face it has nearest down on a surface
+## of that [param normal]; and square to [param along], the basis of the box it lines up with, if any.
+static func _flat(held: Basis, normal: Vector3, along: Variant) -> Basis:
+	var up: Vector3 = nearest_axis(held.inverse() * normal)
+	var flat := Basis(Quaternion((held * up).normalized(), normal)) * held
+	if along == null:
+		return flat
+	var side: Vector3 = flat * Vector3(up.z, up.x, up.y)  # another of its axes: level
+	var theirs: Vector3 = (along as Basis).x.slide(normal)
+	if theirs.length_squared() < 0.25:
+		theirs = (along as Basis).z.slide(normal)
+	var askew: float = theirs.normalized().signed_angle_to(side, normal)
+	return Basis(normal, snappedf(askew, PI * 0.5) - askew) * flat
+
+## The axis (a unit vector along x, y or z, either way) nearest to [param to]; [param not_this] one aside.
+static func nearest_axis(to: Vector3, not_this: Vector3 = Vector3.ZERO) -> Vector3:
+	var free: Vector3 = to * (Vector3.ONE - not_this.abs())
+	var out := Vector3.ZERO
+	var axis: int = free.abs().max_axis_index()
+	out[axis] = signf(free[axis]) if free[axis] != 0.0 else 1.0
+	return out
+
+## Whether [param body] is a box, with faces and edges, not a rock or a wheel.
+static func is_a_box(body: Node3D) -> bool:
+	return body.get_children().any(func(part: Node) -> bool: return part is CollisionShape3D and part.shape is BoxShape3D)
 
 ## Radius (m) of the placement disc for [param body]: half its WIDEST footprint side, i.e. the circle
 ## INSCRIBED in the crate's footprint — the disc is then as wide as the crate itself. (Using the

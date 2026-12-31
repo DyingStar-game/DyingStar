@@ -1,7 +1,7 @@
 extends Node
 ## The ground of tarsis_3 as the server collides with it against the ground the client draws, place by place, headless:
-## the terrain chunk under each place with its canal walls, its plateau's and its canyon's blocks, and the fine tiles of the massifs,
-## volcanoes and shore cliffs around it (DmFineField). For each place:
+## the terrain chunk under each place with its canal walls and what fell from them, its plateau's and its canyon's blocks, and
+## the fine tiles of the massifs, volcanoes and shore cliffs around it (DmFineField). For each place:
 ##   [parity]  vertical rays over the chunk, physics minus drawing (m), and what only one of the two has;
 ##   [cost]    what the server's shape and the client's mesh cost (ms, alone on their thread);
 ##   [hash]    a fingerprint of the collision's faces, bit for bit: the same line on Linux and on Windows, or the ground
@@ -14,6 +14,7 @@ extends Node
 
 const HeadlessPlanet := preload("res://tools/planettech/headless_planet.gd")
 const CanalWalls := preload("res://scenes/planet/canal_walls.gd")
+const CanalTalus := preload("res://scenes/planet/canal_talus.gd")
 const PlateauBlocks := preload("res://scenes/planet/plateau_blocks.gd")
 const CanyonBlocks := preload("res://scenes/planet/canyon_blocks.gd")
 
@@ -304,6 +305,11 @@ func _drawn_chunk(nside: int, ipix: int, spent: Dictionary) -> PackedVector3Arra
 		spent.walls = (Time.get_ticks_usec() - t) / 1000.0
 		_parts.append([_from + out.size() / 3, "walls of %d" % ipix])
 		_add_native(out, a)
+	if mesh.has_meta(CanalTalus.META):
+		var heap: Dictionary = mesh.get_meta(CanalTalus.META)
+		_parts.append([_from + out.size() / 3, "heap of %d" % ipix])
+		_add_native(out, CanalTalus.native_for(_client, centre, _client.terrain_vertex_spacing_m()).Build(heap.tris, heap.points,
+				heap.shares, heap.tints, heap.res, 1.0, true, []))
 	if mesh.has_meta(CanyonBlocks.META) and CanyonBlocks.native_script() != null:
 		var pack: PackedFloat32Array = mesh.get_meta(CanyonBlocks.META)
 		var standing := PackedInt32Array()

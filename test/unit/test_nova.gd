@@ -521,6 +521,11 @@ func test_rocks_laid_in_plain_view_come_up_slowly() -> void:
 		assert_true((load(path) as Shader).code.contains("VERTEX *= grown"), path)
 
 
+## The game view is a tool's scene that no other test opens: a name it uses and the game no longer has stops it from opening.
+func test_the_game_view_compiles() -> void:
+	assert_true((load("res://addons/nova/nova_world.gd") as GDScript).can_instantiate(), "nova_world.gd")
+
+
 func test_a_body_setting_is_the_body_s_own_for_every_variant() -> void:
 	var body := _body_with([{"biome_type": "test-nova_biome"}, {"biome_type": "test-nova_other"}])
 	body.profile_for_edit(NovaBody.body_biome_path(BODY, "test-nova_biome")).set_own("body/sea_level_m", 99.0)

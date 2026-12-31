@@ -68,12 +68,12 @@ void fragment() {
 	c = mix(c, lit * 1.3, 0.5 * edge);
 	c *= 0.75 + 0.5 * hash(floor(n * 23.0));
 	// Half way to the rock around, dulled by the dust: it must not shout.
-	c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.45) * 0.8;
+	c = mix(c, 0.6 * lit, 0.45) * 0.8;
 	float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
 	ALBEDO = clamp(mix(c, lit, 0.35 * rim), vec3(0.0), vec3(1.0));
-	// Dust on what looks up, and at the foot.
+	// Dust on what looks up, and at the foot: mostly the rock's own, as on the canal's floor (corundum_rock.gdshaderinc, COR_BED).
 	float dust = 0.35 * smoothstep(0.75, 1.0, n.y) + 0.55 * (1.0 - smoothstep(0.0, 0.5, l_pos.y));
-	ALBEDO = mix(ALBEDO, vec3(0.41, 0.315, 0.255), clamp(dust, 0.0, 0.8));
+	ALBEDO = mix(ALBEDO, mix(vec3(0.41, 0.315, 0.255), 0.8 * lit, 0.88), clamp(dust, 0.0, 0.8));
 	ROUGHNESS = mix(0.13, 0.8, clamp(dust, 0.0, 1.0));
 	SPECULAR = 0.69;
 	BACKLIGHT = c * 0.55 * (1.0 - clamp(dust, 0.0, 1.0));

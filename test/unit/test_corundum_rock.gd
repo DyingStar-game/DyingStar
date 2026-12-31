@@ -7,6 +7,7 @@ extends GutTest
 
 const CrackSite := preload("res://scenes/planet/nova/sites/crack_site.gd")
 const NovaSites := preload("res://scenes/planet/nova/nova_sites.gd")
+const CanalTalus := preload("res://scenes/planet/canal_talus.gd")
 const FOOT := ArideDesertCorundumPlateauTerrain.CRACK_FOOT_INSET_M
 
 var _data: PlanetData
@@ -83,13 +84,39 @@ func test_a_snapped_vertex_reads_the_rim_or_the_foot_exactly() -> void:
 
 
 func test_the_stones_know_the_foot_of_the_walls() -> void:
-	assert_eq(CrackSite.crack_zone(5.0), "crack/wall_foot")
-	assert_eq(CrackSite.crack_zone(120.0), "crack/bed")
-	var state := [_data, 125.0, false, true, null]
-	for d in _dirs(200):
-		var edge := ArideDesertCorundumPlateauTerrain.crack_edge_distance_m(d, _data.radius, _data.crack_spacing_m,
+	var heap := CanalTalus.native_for(_data, Vector3.ZERO, 0.0)
+	if heap == null:
+		pending("no C# assembly")
+		return
+	var state := [_data, 125.0, false, true, null, heap]
+	var seen := {}
+	for d in _dirs(3000):
+		var into := 125.0 - ArideDesertCorundumPlateauTerrain.crack_edge_distance_m(d, _data.radius, _data.crack_spacing_m,
 				_data.crack_width_m, 0.0, _data.crack_noise())
-		assert_eq(CrackSite.zone(state, d, 0.0) != "", edge < 125.0, "a site in the canals only")
+		var here := CrackSite.zone(state, d, 0.0)
+		seen[here] = true
+		assert_eq(here != "", into > 0.0, "a site in the canals only")
+		if into > 0.0 and into < 5.0:
+			assert_eq(here, "crack/wall_foot", "against the wall")
+		elif into > 60.0:
+			assert_eq(here, "crack/bed", "the middle is no wall's foot")
+		if here == "crack/wall_foot":
+			assert_eq(CrackSite.surface(state, d), heap.Surface(d), "what lies there lies on the heap")
+	assert_eq(seen.size(), 3, "each of them met")
+
+
+## The fallen stones' models tell their edges in their vertex colours; the plateau's older ones have a plain shade there.
+func test_only_the_fallen_stones_have_their_edges_drawn() -> void:
+	var body := NovaBody.new()
+	body.planet_name = "tarsis_3"
+	body.variants = [NovaBody._variant(1, NovaBody.DEFAULT_KEY, {})] as Array[Dictionary]
+	for told: Array in [["res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_1.glb", true],
+			["res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_stones_1.glb", true],
+			["res://scenes/planet/nova/assets/rock_corundum/corundum_outcrop_01.glb", false]]:
+		var mesh := NovaScatter.dressed(NovaScatter.load_mesh(told[0]), body, 1, null, 0.0, "", 0.0, true)
+		var worn := mesh.surface_get_material(0) as ShaderMaterial
+		assert_true(worn.get_shader_parameter("raw_corundum"), told[0])
+		assert_eq(worn.get_shader_parameter("raw_stones"), told[1], told[0])
 
 
 func test_a_layer_kept_off_the_canyons_still_lies_in_the_canals() -> void:

@@ -257,13 +257,21 @@ func _start_bathy(center: Vector3, e1: Vector3, e2: Vector3) -> void:
 		var lo := INF
 		var hi := -INF
 		var bad := 0
+		# Near another biome the ground keeps a part of its relief only (PlanetChunk.relief_fades).
+		var dirs: Array[PackedVector3Array] = []
+		for j in BATHY_SIZE:
+			var row := PackedVector3Array()
+			for i in BATHY_SIZE:
+				row.append((center + e1 * (((i + 0.5) / BATHY_SIZE - 0.5) * BATHY_SPAN_M)
+						+ e2 * (((j + 0.5) / BATHY_SIZE - 0.5) * BATHY_SPAN_M)).normalized())
+			dirs.append(row)
+		var kept := PlanetChunk.relief_fades_at(data, dirs, BATHY_SIZE - 1)
 		for j in BATHY_SIZE:
 			for i in BATHY_SIZE:
-				var x := ((i + 0.5) / BATHY_SIZE - 0.5) * BATHY_SPAN_M
-				var z := ((j + 0.5) / BATHY_SIZE - 0.5) * BATHY_SPAN_M
-				var dir := (center + e1 * x + e2 * z).normalized()
+				var dir := dirs[j][i]
 				var tile_h := data.sample_height_for_direction(dir)
-				var ground := tile_h + BiomeRelief.offset(dir, data.radius, data.biome_at(dir))
+				var relief := BiomeRelief.offset(dir, data.radius, data.biome_at(dir))
+				var ground := tile_h + relief * (1.0 if kept.is_empty() else kept[j * BATHY_SIZE + i])
 				var depth := sea - ground
 				var smooth := sea - tile_h
 				# A river comes down to the sea here, its own water stands there: this patch is cut out (sea_surface.gdshader). So is it on its

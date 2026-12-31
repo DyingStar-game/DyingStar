@@ -46,6 +46,8 @@ const KarstTower := preload("res://scenes/planet/nova/karst_tower.gd")
 const CANYON_TINT_META := &"nova_canyon_tint"
 ## A layer of a plateau's canals (sites "crack…"): its rocks fell from the walls, they wear the rock of that depth.
 const CANAL_TINT_META := &"nova_canal_tint"
+## Fifth in the key of a block whose objects all stand in a canal (split_canals), and on its node.
+const IN_CANAL := &"nova_in_canal"
 ## A massif layer's dressed model (sites "massif…"): made in the massif's rock colour (MASSIF_ROCK), each block then
 ## takes only part of the ground's hue, as the massif's rock does (dm_massif.gdshader), and a hue of its own.
 const MASSIF_TINT_META := &"nova_massif_tint"
@@ -504,7 +506,9 @@ static func dressed(mesh: Mesh, body: NovaBody, id: int, ground: Material, own_s
 			set_fringe(m, body, id, mesh.get_aabb(), sink, default_rock)
 			copy.surface_set_material(surface, m)
 		elif raw:
-			copy.surface_set_material(surface, raw_material(body, id, default_rock))
+			var broken := raw_material(body, id, default_rock)
+			broken.set_shader_parameter("raw_stones", own != null and own.resource_name.ends_with(STONES_SUFFIX))
+			copy.surface_set_material(surface, broken)
 		else:
 			copy.surface_set_material(surface, ground)
 	return copy
@@ -512,6 +516,8 @@ static func dressed(mesh: Mesh, body: NovaBody, id: int, ground: Material, own_s
 
 ## The end of the name of the material of a clear crystal: its model wears the plateau's rock (crystal_material).
 const CRYSTAL_SUFFIX := "_crystal"
+## The end of the name of the material of fallen stones: their vertex colours tell their edges (nova_rock.gdshader, raw_stones).
+const STONES_SUFFIX := "_rock"
 ## How rough raw corundum is.
 const RAW_ROUGHNESS := 0.62
 const CRYSTAL_SHADER := preload("res://scenes/planet/nova/corundum_crystal.gdshader")
@@ -802,7 +808,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				spans.append(reaches[-1] if plant else span_of(m.get_aabb()) + reaches[-1] * up_slope)
 				var trunkless := plant and not Foliage.stops(m.get_meta(Foliage.PLANT_META))
 				var walked := plant and Foliage.walked_on(m.get_meta(Foliage.PLANT_META))
-				solid_scales.append(INF if trunkless else 0.0 if walked else solid_scale(m.get_aabb(), float(of.call("sink"))))
+				var loose := trunkless or not bool(of.call("solid"))
+				solid_scales.append(INF if loose else 0.0 if walked else solid_scale(m.get_aabb(), float(of.call("sink"))))
 				sheets.append(m.get_aabb().size.x * 0.5 if trunkless and Foliage.is_sheet(m.get_meta(Foliage.PLANT_META)) else 0.0)
 				shadows.append(int(proud_height(m.get_aabb(), float(of.call("scale_max")), float(of.call("sink")))
 						>= SHADOW_MIN_PROUD_M))
@@ -1134,6 +1141,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 	# The landforms reaching the chunk (NovaSites), for the layers kept to one of their zones.
 	var sites: Array = zones.get("sites", [])
 	var sites_radius := float(zones.get("radius", 0.0))
+	var canal_depth_m := NovaSites.canal_depth_m(sites)
 	# The ground round a wide object (zone_context's "ground_at"; absent in the tests' bare layings).
 	var ground_at: Callable = zones.get("ground_at", Callable())
 	var ground_radius := float(zones.get("ground_radius", 0.0))
@@ -1328,8 +1336,8 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			if not finer.is_empty():
 				rad = finer[0]
 			if on_floor:
-				rad = finer[3] if not finer.is_empty() \
-						else minf(minf(r00, r10), minf(r01, r11))
+				rad = finer[3] if not finer.is_empty() else canal_floor_radial(center, up,
+						PackedVector3Array([grid[i00], grid[i10], grid[i01], grid[i11]]), tx + ty <= 1.0, canal_depth_m)
 			var site := int(d.get("site", 0))
 			var uphill := Vector3.ZERO  # on a massif's rock: the way up its slope (the piece's +X turns to it)
 			var on_rock := false  # on a massif's rock: a block of its own (MASSIF_AT_META)
@@ -1360,6 +1368,12 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					wide = false
 					on_rock = true
 					uphill = (up * n.dot(up) - n).normalized()
+				elif lift.x > 0.0 and on_floor:
+					# On the heap at the foot of a canal's wall (CanalTalus); none by a road, whose ground has no heap.
+					n = Vector3(lift.y, lift.z, lift.w)
+					if n.dot(up) < d.cos_slope or not finer.is_empty() or (cut != null and cut.near(up, float(d.reaches[mi]) * sc)):
+						continue
+					rad += lift.x
 				elif lift.x > 0.0:
 					# Only a layer kept to the massif climbs onto it: a biome's own rocks ("!canyon" keeps the massif
 					# too) would stand on its slopes in the plain's colour, and under its rock they are never seen.
@@ -1528,6 +1542,35 @@ static func row_transform(rows: PackedFloat32Array, at: int) -> Transform3D:
 			Vector3(rows[at + 2], rows[at + 6], rows[at + 10])), Vector3(rows[at + 3], rows[at + 7], rows[at + 11]))
 
 
+## [param laid] (lay_chunk's, of layers [param descs]) with the objects that stand in a canal of [param data]'s plateau in blocks
+## of their own (IN_CANAL): a block has one tint (_tint_block), and the big ledges' reach over the canal and the plateau.
+## A layer seen from close only is left as it is, its blocks are small. [param center]: the chunk's, planet frame;
+## [param zones]: its zone_context.
+static func split_canals(laid: Dictionary, descs: Array, zones: Dictionary, data: PlanetData, center: Vector3) -> Dictionary:
+	if not NovaSites.has_canal(zones.get("sites", [])):
+		return laid
+	var out := {}
+	for key: Array in laid:
+		var mesh: Mesh = key[0]
+		var rows: PackedFloat32Array = laid[key]
+		if key.size() > 4 or float(descs[key[3]].view_m) < SHORT_VIEW_M or mesh.has_meta(CANAL_TINT_META) \
+				or not mesh.has_meta(BASE_TINT_META):
+			out[key] = rows
+			continue
+		var within := PackedFloat32Array()
+		var beside := PackedFloat32Array()
+		for at in range(0, rows.size(), ROW):
+			if data.in_canal((center + Vector3(rows[at + 3], rows[at + 7], rows[at + 11])).normalized()):
+				within.append_array(rows.slice(at, at + ROW))
+			else:
+				beside.append_array(rows.slice(at, at + ROW))
+		if not beside.is_empty():
+			out[key] = beside
+		if not within.is_empty():
+			out[key + [IN_CANAL]] = within
+	return out
+
+
 ## What a colliding object of [param mesh] collides with: [[shape, its transform in the model's frame], …].
 ## The shapes its scene carries when it has some — CollisionShape3D nodes, from the import's Physics (Advanced
 ## Import Settings: the mesh node, Physics > Generate) or from Blender objects named "-colonly" / "-convcolonly"
@@ -1620,6 +1663,37 @@ static func _spilled(up: Vector3, u_spill_turn: float, u_spill_far: float, spill
 	var t1 := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 	var turn := u_spill_turn * TAU
 	return (up + (t1 * PortableMath.cosine(turn) + up.cross(t1) * PortableMath.sine(turn)) * (spill * sqrt(u_spill_far))).normalized()
+
+
+## How far from the body's centre a canal's floor is under unit [param up], in a cell of the grid with these [param corners] (from
+## [param center]: +0, +x, +y, +x+y), [param near]: on the first of its two triangles. On the triangle the floor has there: of its
+## three corners down there in a cell a wall cuts through, level with those where there are fewer.
+static func canal_floor_radial(center: Vector3, up: Vector3, corners: PackedVector3Array, near: bool, depth_m: float) -> float:
+	var far := PackedFloat64Array([_radial(center, corners[0]), _radial(center, corners[1]), _radial(center, corners[2]),
+			_radial(center, corners[3])])
+	var rim := minf(minf(far[0], far[1]), minf(far[2], far[3])) + 0.5 * depth_m
+	var down: Array[int] = []
+	for k in 4:
+		if far[k] <= rim:
+			down.append(k)
+	if down.size() == 4:
+		down.remove_at(3 if near else 0)
+	var low := INF
+	var high := 0.0
+	for k in down:
+		low = minf(low, far[k])
+		high = maxf(high, far[k])
+	if down.size() < 3:
+		return low
+	var a := corners[down[0]]
+	var n := (corners[down[1]] - a).cross(corners[down[2]] - a)
+	var rise := n.dot(up)
+	if absf(rise) < 1e-3 * n.length() or n == Vector3.ZERO:
+		return low
+	var first := far[down[0]]
+	var off := Vector3(up.x * first - center.x, up.y * first - center.y, up.z * first - center.z) - a
+	# The rims slid sideways: the point can be a little out of its triangle, whose plane is not followed past its corners.
+	return clampf(first - off.dot(n) / rise, low, high)
 
 
 ## Which of nine points of a piece of the far carpet (its corners, the middles of its sides, its own middle) lie in
@@ -1722,7 +1796,7 @@ static func build_node(key: Array, rows: PackedFloat32Array, layers: int, center
 		return FoliageBlock.make((key[0] as Mesh).get_meta(Foliage.PLANT_META), rows, view_of(key[0], key[2]), layers, mult)
 	if (key[0] as Mesh).has_meta(Foliage.PLANT_META):
 		Foliage.dressed(Foliage.plant((key[0] as Mesh).get_meta(Foliage.PLANT_META)), true)
-	if (key.size() > 4 or (key[0] as Mesh).has_meta(KarstTower.TOWER_META)) and not Engine.is_editor_hint():
+	if ((key.size() > 4 and key[4] is bool) or (key[0] as Mesh).has_meta(KarstTower.TOWER_META)) and not Engine.is_editor_hint():
 		var cells := heavy_cells(key[0], rows, center)
 		if cells.size() > 1:
 			var whole := MultiMeshInstance3D.new()  # draws nothing itself
@@ -1759,7 +1833,9 @@ static func build_node(key: Array, rows: PackedFloat32Array, layers: int, center
 		mmi.set_meta(&"river_stones", _river_stones((key[0] as Mesh).get_aabb(), rows, center))
 	if (key[0] as Mesh).has_meta(BASE_TINT_META):
 		mmi.ready.connect(_tint_block.bind(mmi, center), CONNECT_ONE_SHOT)
-	if key.size() > 4:
+	if key.size() > 4 and key[4] is StringName:
+		mmi.set_meta(IN_CANAL, true)
+	elif key.size() > 4:
 		mmi.set_meta(MASSIF_AT_META, center + Vector3(rows[3], rows[7], rows[11]))
 		if not (key[0] as Mesh).has_meta(BASE_TINT_META):
 			mmi.ready.connect(_wear_earth_rock.bind(mmi), CONNECT_ONE_SHOT)
@@ -1818,15 +1894,17 @@ static func _tint_block(mmi: MultiMeshInstance3D, center: Vector3) -> void:
 	if planet == null or planet.planet_data == null or planet.planet_data.nova == null or center.is_zero_approx():
 		return
 	var here := center.normalized()
-	var vertex := planet.planet_data.canal_rock_tint_at(here) if mmi.multimesh.mesh.has_meta(CANAL_TINT_META) \
-			else planet.planet_data.ground_vertex_tint_at(here)
+	# In a canal the ground has its walls' colour, not the plateau's: asked where the block's stones lie.
+	var spot := (center + mmi.multimesh.get_aabb().get_center()).normalized()
+	var in_canal := mmi.multimesh.mesh.has_meta(CANAL_TINT_META) or mmi.has_meta(IN_CANAL) or planet.planet_data.in_canal(spot)
+	var vertex := planet.planet_data.canal_rock_tint_at(spot) if in_canal else planet.planet_data.ground_vertex_tint_at(here)
 	if vertex == Color(0, 0, 0, 0):  # nothing sampled there (GroundLook.NO_SAMPLE)
 		return
 	var base: Color = mmi.multimesh.mesh.get_meta(BASE_TINT_META)
 	if mmi.multimesh.mesh.has_meta(CANYON_TINT_META):
 		vertex = planet.planet_data.bare_rock_tone_at(here, vertex)
 	var tone := planet.planet_data.nova.biome_tint(vertex)
-	var ratio := ground_ratio(tone, base)
+	var ratio := ground_ratio(tone, base, 0.0 if in_canal else GROUND_RATIO_RANGE.x)
 	if mmi.multimesh.mesh.has_meta(MASSIF_TINT_META):
 		ratio = massif_ratio(ratio, center)
 		# The massif's own rock on its untextured pieces (dm_massif): the plain's colour and a hue of the block's own.
@@ -1848,11 +1926,11 @@ static func massif_ratio(ratio: Vector3, center: Vector3) -> Vector3:
 
 
 ## The tint that takes a material made for ground colour [param base] to ground colour [param here], per
-## channel, within GROUND_RATIO_RANGE.
-static func ground_ratio(here: Color, base: Color) -> Vector3:
-	return Vector3(clampf(here.r / maxf(base.r, 1e-4), GROUND_RATIO_RANGE.x, GROUND_RATIO_RANGE.y),
-			clampf(here.g / maxf(base.g, 1e-4), GROUND_RATIO_RANGE.x, GROUND_RATIO_RANGE.y),
-			clampf(here.b / maxf(base.b, 1e-4), GROUND_RATIO_RANGE.x, GROUND_RATIO_RANGE.y))
+## channel, within GROUND_RATIO_RANGE (from [param least]: 0 for the rock itself, whose blue can be none).
+static func ground_ratio(here: Color, base: Color, least := GROUND_RATIO_RANGE.x) -> Vector3:
+	return Vector3(clampf(here.r / maxf(base.r, 1e-4), least, GROUND_RATIO_RANGE.y),
+			clampf(here.g / maxf(base.g, 1e-4), least, GROUND_RATIO_RANGE.y),
+			clampf(here.b / maxf(base.b, 1e-4), least, GROUND_RATIO_RANGE.y))
 
 
 ## How many blocks a side layer [param d] cuts chunk ([param nside], [param ipix]) into (lay_chunk's keys and

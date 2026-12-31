@@ -98,6 +98,11 @@ func spot() -> Node3D:
 	return _disc if _disc != null and _disc.visible else null
 
 
+## The load it is the marker of; null when nothing is carried.
+func held() -> Node3D:
+	return _held if is_instance_valid(_held) else null
+
+
 func _physics_process(_delta: float) -> void:
 	if _player == null or _disc == null:
 		return
@@ -107,7 +112,9 @@ func _physics_process(_delta: float) -> void:
 		return
 	_placed_frame = frame
 	# Seated or lying down nothing is put down from here: no disc (playtest 2026-11-07, in a bed).
-	if not _player._owner_carrying or _player.seated_role != "" or _player.lying_on != null:
+	# Nor while a crate is taken up or laid with the whole body, or is about to be: it says where it goes next once it is up.
+	if not _player._owner_carrying or _player.seated_role != "" or _player.lying_on != null \
+			or (_player.crate_gesture != null and _player.crate_gesture.takes_hands()):
 		place = {}
 		_held = null
 		_disc.visible = false

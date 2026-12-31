@@ -233,7 +233,7 @@ const GROUND := [
 		"Un morceau de terrain ne porte que quatre sols : vu d'orbite, où il est immense, un cinquième n'a plus que la "
 		+ "couleur de son milieu. Celle-ci la remplace, pour qu'il se fonde dans ses voisins. Noir = celle du milieu. "
 		+ "Demande un relief (min < max). Cuit dans le terrain : visible après avoir relancé la vue."],
-	["ground/transition_m", T_FLOAT, 150.0, 0.0, 600.0, "Largeur des transitions (m)",
+	["ground/transition_m", T_FLOAT, 150.0, 0.0, 4000.0, "Largeur des transitions (m)",
 		"Distance sur laquelle ce sol se mêle à ses voisins, de part et d'autre de la frontière, et sur "
 		+ "laquelle ses rochers débordent chez eux. 0 = au plus net que permet le maillage. "
 		+ "Cuit dans le terrain : visible après avoir relancé la vue."],
@@ -447,6 +447,9 @@ const SCATTER := [
 	["view_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance de vue (m)",
 		"Au-delà, la couche n'est ni posée ni dessinée. 0 = automatique (120 fois la taille de l'objet). "
 		+ "Une valeur courte permet une couche dense de petits débris autour du joueur."],
+	["solid", T_BOOL, true, 0, 0, "Arrête joueurs et véhicules",
+		"Les gros objets de la couche (1 m de long, 0,5 m de haut au moins) sont solides. Décoche pour un tapis de petites "
+		+ "pierres : on marche et on roule alors sur le sol qu'il recouvre."],
 	["site", T_ENUM, 0, 0, 17, "Où",
 		"Partout = la couche est posée sur toute la variante, fonds de canyon compris. Sinon elle n'est posée que dans "
 		+ "ce relief, ou dans une de ses zones : Canyon = tout son fond (talus, replats, lit) ; pied des parois = "
@@ -456,7 +459,7 @@ const SCATTER := [
 		+ "pas posée dans les canyons qui le traversent (leurs propres couches y sont). Massif = sous un massif Dying "
 		+ "Mountain (rien n'y paraît, sa roche le recouvre) ; Massif : pied des parois = la bande où le massif sort "
 		+ "de la plaine (gros blocs, éboulis) ; pentes et arêtes = posée sur la roche du massif, sur ses pentes ou sur "
-		+ "ses arêtes et sommets. Canal du plateau = les canaux du corindon : pied des parois (à moins de 34 m) ou "
+		+ "ses arêtes et sommets. Canal du plateau = les canaux du corindon : pied des parois (leur talus de pierres) ou "
 		+ "milieu du fond. Kopje = les tertres rocheux d'une plaine sèche (savane, steppe) ; sommet = leur dos. "
 		+ "Partout, et sur les massifs = les arbres du pays montent sur leurs pentes, jusqu'à la limite des arbres. "
 		+ "Éboulis = les pierres tombées au pied des parois d'un massif (Tarsis IV). Pitons = les tours de calcaire d'un massif "

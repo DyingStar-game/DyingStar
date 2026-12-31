@@ -10,8 +10,8 @@ extends Node3D
 ## never before.
 
 const PUPPET := preload("res://scenes/_universe/characters/humanoids/human_puppet.tscn")
-## The walk clip is tuned for this ground speed (m/s): feet do not slide at it (CharacterAnimator.WALK_REF_SPEED).
-const WALK_SPEED_M := 1.0
+## The walk clip (CrowdBody.WALK) is made for this ground speed (m/s), its metadata "ground_speed": feet do not slide at it.
+const WALK_SPEED_M := 1.5
 ## A citizen who has a puppet counts as this much closer than they are: in a dense crowd the puppets do not change hands
 ## The closest ones, one for this many full characters and within this distance (m), have their hair strand by strand, as the players; the
 ## others the
@@ -394,7 +394,7 @@ func _follow(slot: Slot, at: Vector3, clip: StringName, yaw: float, once: Array)
 		slot.from = at
 	# A gesture is made once, then they look about.
 	if clip == slot.clip and clip == CrowdBody.STARTLED and not slot.anim.is_playing():
-		slot.anim.play(&"Idle_LookAround", 0.3)
+		slot.anim.play(&"ds_idle_2", 0.3)
 	if clip != slot.clip and slot.anim != null and slot.anim.has_animation(clip):
 		slot.clip = clip
 		slot.anim.play(clip, 0.25)
@@ -403,4 +403,4 @@ func _follow(slot: Slot, at: Vector3, clip: StringName, yaw: float, once: Array)
 		elif first or clip != CrowdBody.STARTLED:
 			# Out of step with its neighbours.
 			slot.anim.seek(CrowdLooks.phase_of(_seed, slot.citizen) * slot.anim.current_animation_length, true)
-		slot.anim.speed_scale = CrowdFar.WALK_RATE if clip == &"Walk" else 1.0
+		slot.anim.speed_scale = CrowdFar.WALK_RATE if clip == CrowdBody.WALK else 1.0

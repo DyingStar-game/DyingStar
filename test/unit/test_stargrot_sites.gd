@@ -3,6 +3,10 @@ extends GutTest
 const Fixture := preload("res://test/unit/stargrot_fixture.gd")
 
 
+func before_all() -> void:
+    CaveNetwork.warm()  # else a cave is only built when a test before this one did it
+
+
 ## A site [param index] × 0.02° east, fitted to flat ground when [param fitted].
 func _site(index: int, fitted: bool = true) -> CavePlacement:
     var site := Fixture.placement(Fixture.profile(0))

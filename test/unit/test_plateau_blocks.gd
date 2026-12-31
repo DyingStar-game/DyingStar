@@ -26,8 +26,8 @@ func before_each() -> void:
 	_data.crack_rim_amp_m = 20.0
 
 
-## [native, found, centre] of a flat chunk 4 000 m up at [param dir].
-func _lay(dir: Vector3, free_value := 1) -> Array:
+## [native, found, centre] of a flat chunk 4 000 m up at [param dir], its blocks at [param stand] of their height.
+func _lay(dir: Vector3, free_value := 1, stand := 1.0) -> Array:
 	var ipix := HEALPix.vec2pix_nest(NSIDE, dir)
 	var fxy := HEALPix.pix2face_xy(NSIDE, ipix)
 	var centre := PlanetChunk.snap_to_f32(HEALPix.pix2vec_nest(NSIDE, ipix) * _data.radius)
@@ -43,6 +43,11 @@ func _lay(dir: Vector3, free_value := 1) -> Array:
 			colours.append(Color(0.8, 0.5, 0.3))
 	_ground = [centre, grid, free, colours]
 	var n: RefCounted = PlateauBlocks.native_script().new()
+	if stand < 1.0:
+		var heights := PackedFloat32Array()
+		heights.resize(grid.size())
+		heights.fill(stand)
+		n.StandsBy(heights)
 	var t0 := Time.get_ticks_usec()
 	var found: PackedFloat32Array = n.Layout(centre, grid, free, colours, RES, fxy.face, fxy.ix, fxy.iy, NSIDE, _data.radius,
 			_data.crack_noise().native, _data.crack_spacing_m, _data.crack_width_m, 24.8, 128)
@@ -245,6 +250,28 @@ func test_no_block_where_the_ground_refuses_them() -> void:
 		pending("no C# assembly")
 		return
 	assert_eq((_lay(HEALPix.lonlat2vec(-43.0304, 21.2578), 0)[1] as PackedFloat32Array).size(), 0)
+
+
+func test_the_blocks_come_down_towards_the_plateau_edge() -> void:
+	if PlateauBlocks.native_script() == null or _data.crack_noise().native == null:
+		pending("no C# assembly")
+		return
+	var dir := HEALPix.lonlat2vec(-43.0304, 21.2578)
+	var tops := []
+	var counts := []
+	for stand: float in [1.0, 0.3, 0.05]:
+		var a := _lay(dir, 1, stand)
+		@warning_ignore("integer_division")
+		var of := PackedInt32Array(range((a[1] as PackedFloat32Array).size() / 4))
+		counts.append(of.size())
+		var high := 0.0
+		if not of.is_empty():
+			for v: Vector3 in a[0].Mesh(of, 2, true)[0]:
+				high = maxf(high, ((a[2] as Vector3) + v).length() - _data.radius - 4000.0)
+		tops.append(high)
+	assert_eq(counts[1], counts[0], "the same blocks near the edge")
+	assert_between(tops[1], 0.2 * tops[0], 0.4 * tops[0], "at three tenths of their height")
+	assert_eq(counts[2], 0, "and none on the edge itself")
 
 
 func test_the_level_follows_the_distance_and_holds() -> void:

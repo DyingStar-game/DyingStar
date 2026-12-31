@@ -3209,6 +3209,87 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "corundum_scree_block_1.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_2.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_3.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_4.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_4.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_5.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_5.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_block_6.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_block_6.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_stones_1.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_stones_1.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_stones_2.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_stones_2.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_scree_stones_3.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_scree/corundum_scree_stones_3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "courthouse.png",
 			"path": "res://assets/textures/map_markers/courthouse.png",
 			"author": "WarpZone",

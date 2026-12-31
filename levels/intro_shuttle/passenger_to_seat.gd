@@ -6,13 +6,13 @@ extends Node
 
 const CabinScript := preload("res://levels/intro_shuttle/shuttle_cabin.gd")
 
-## The walk clip's own pace (m/s, Mannequin.WALK_SPEED: the feet do not slide at it), how fast the body turns
+## The speed the walk clip is made for (m/s: the feet do not slide at it), how fast the body turns
 ## towards where it goes (per second), the blend between two clips and the time taken to sit down (s).
 const WALK_SPEED := 1.0
 const TURN_RATE := 6.0
 const BLEND_S := 0.3
 const SIT_S := 0.6
-const CLIP_WALK := &"Walk"
+const CLIP_WALK := &"ds_walk_100"
 
 ## Seconds before setting off (so that two passengers do not rise as one).
 var delay_s: float = 0.0

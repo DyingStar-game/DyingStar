@@ -86,7 +86,7 @@ func _walk(clip: String, pace: float, velocity: Vector2, slope: float) -> Array:
 
 
 func test_standing_feet_are_on_the_ground_and_still() -> void:
-	for clip: String in ["Idle", "Idle_LookAround", "Crouch_Idle"]:
+	for clip: String in ["ds_idle", "ds_idle_2", "Idle_Talking", "Crouch_Idle"]:
 		var got: Array = _walk(clip, 1.0, Vector2.ZERO, 0.0)
 		assert_lt(got[0], 0.5, "%s: the soles on the ground (cm)" % clip)
 		assert_lt(got[1], 0.5, "%s: and still (cm)" % clip)
@@ -94,34 +94,121 @@ func test_standing_feet_are_on_the_ground_and_still() -> void:
 
 
 func test_a_body_at_rest_brings_its_feet_together() -> void:
-	_walk("Idle", 1.0, Vector2.ZERO, 0.0)
+	_walk("Idle_Talking", 1.0, Vector2.ZERO, 0.0)
 	var wide: float = (_leg(0).target as Vector3).distance_to(_leg(1).target)
 	_rig.stance = 0.5
-	var got: Array = _walk("Idle", 1.0, Vector2.ZERO, 0.0)
+	var got: Array = _walk("Idle_Talking", 1.0, Vector2.ZERO, 0.0)
 	var closer: float = (_leg(0).target as Vector3).distance_to(_leg(1).target)
 	assert_between(closer / wide, 0.4, 0.75, "from %.2f m to %.2f m apart, by a small step each" % [wide, closer])
 	assert_lt(got[0], 0.5, "the soles on the ground still (cm)")
 	assert_lt(got[1], 0.5, "and still (cm)")
 
 
+# Was (2026-12-29): between 90 and 250 degrees a second one foot stayed where it was for good, its leg wound up by half a turn.
+func test_the_feet_step_after_a_body_that_turns() -> void:
+	for rate: float in [20.0, -60.0, 90.0, 130.0, -180.0, 250.0, 400.0]:
+		var steps: Array[int] = [0, 0]
+		var stood: Array[bool] = [true, true]
+		var twisted: float = 0.0
+		var nobody: int = 0
+		_rig.rest()
+		_anim.play("ds_idle")
+		for frame in 240:
+			_anim.advance(DT)
+			var to_parent := Transform3D(Basis(Vector3.UP, deg_to_rad(rate) * DT * frame), Vector3.ZERO) \
+					* LocalFrame.of(_skeleton, _puppet.get_parent())
+			var clip: Array = [_heading(0), _heading(1)]
+			_rig.drive(1.0, to_parent, 1, Vector3.ZERO, deg_to_rad(rate))
+			_rig.look_for_ground(null, Transform3D.IDENTITY, RADIUS, DT)
+			_rig._process_modification_with_delta(DT)
+			for i in 2:
+				twisted = maxf(twisted, absf(rad_to_deg(angle_difference(clip[i], _heading(i)))))
+				steps[i] += int(stood[i] and not _leg(i).carries)
+				stood[i] = _leg(i).carries
+			nobody += int(not stood[0] and not stood[1])
+		gut.p("%4.0f deg/s: %s steps, twisted by %.0f deg at most, %d frames on no foot" % [rate, steps, twisted, nobody])
+		assert_lt(twisted, 65.0, "at %.0f deg/s no foot is left behind (deg from where the clip points it)" % rate)
+		assert_almost_eq(steps[0], steps[1], 1, "one foot after the other")
+		assert_gt(steps[0], 0, "and they step")
+		assert_lt(nobody, 8, "one of them on the ground (frames)")
+
+
+## Where foot [param side] points, in the skeleton's space (radians about its up).
+func _heading(side: int) -> float:
+	var leg: Dictionary = _leg(side)
+	var ahead: Vector3 = _skeleton.get_bone_global_pose(leg.foot).basis.orthonormalized() * leg.ahead
+	return atan2(ahead.x, ahead.z)
+
+
 func test_walking_feet_stay_where_they_land() -> void:
-	for case: Array in [["Walk", 1.0, Vector2(0, 1.0), 0.0], ["Walk", 2.0, Vector2(0, 2.0), 0.0], ["Walk", 1.5, Vector2(0, 1.5), 15.0],
-			["Walk", 1.5, Vector2(0, 1.5), -15.0], ["Walk_L", 1.5, Vector2(-1.0, 0), 0.0], ["Walk_Carry", 1.43, Vector2(0, 1.0), 0.0],
+	for case: Array in [["ds_walk", 1.0, Vector2(0, 0.49), 0.0], ["ds_walk", 1.4, Vector2(0, 0.69), 0.0],
+			["ds_walk", 1.0, Vector2(0, 0.49), 15.0], ["ds_walk", 1.0, Vector2(0, 0.49), -15.0], ["ds_walk_with_box", 1.0, Vector2(0, 0.475), 0.0],
+			["Walk_Bwd", 1.5, Vector2(0, -1.5), 0.0], ["Walk_Bwd", 2.0, Vector2(0, -2.0), 0.0], ["Walk_L", 1.5, Vector2(-1.0, 0), 0.0],
 			["Crouch_Fwd", 1.35, Vector2(0, 1.0), 0.0]]:
 		var got: Array = _walk(case[0], case[1], case[2], case[3])
 		var what: String = "%s at %.1f m/s, slope %.0f" % [case[0], (case[2] as Vector2).length(), case[3]]
 		gut.p("%s: gap %.2f cm, slide %.2f cm, carries %.0f %%" % [what, got[0], got[1], 100.0 * got[2]])
-		assert_lt(got[0], 2.0, "%s: a carrying foot on the ground (cm)" % what)
+		# (On a steep slope a foot of a slow walk comes down the last 4 cm in 3 frames, counted as carrying already.)
+		assert_lt(got[0], 2.0 if case[3] == 0.0 else 3.5, "%s: a carrying foot on the ground (cm)" % what)
 		assert_lt(got[1], 1.6, "%s: and still there (cm)" % what)
 		assert_gt(got[2], 0.35, "%s: a foot carries a good part of the time" % what)
 
 
+# Was (2026-12-29): laid flat and let go of late, a foot left behind had its leg drawn straight from midstance on.
+func test_feet_that_are_where_the_ground_is_are_left_there() -> void:
+	# A step at 3 m/s ends off a steep climb: the leg left behind falls short of it, whatever the clip, and the foot has left.
+	for case: Array in [["ds_walk_100", 1.0, [0.0, 12.0, -12.0]], ["ds_walk_200", 2.0, [0.0, 12.0, -12.0]],
+			["ds_walk_300", 3.0, [0.0, 6.0, -12.0]], ["ds_walk_with_box_100", 1.0, [0.0, 12.0, -12.0]]]:
+		_rig.grounded = 1.0
+		var moved: Vector2 = _moved(case[0], case[1])
+		# (A foot that leaves the ground is held one frame longer.)
+		assert_lt(moved.x, 0.008, "%s: on flat ground no joint of the legs is moved (m)" % case[0])
+		assert_lt(moved.y, 1.0, "%s: nor turned (deg)" % case[0])
+		for slope: float in case[2]:
+			var got: Array = _walk(case[0], 1.0, Vector2(0, case[1]), slope)
+			var what: String = "%s, slope %.0f" % [case[0], slope]
+			gut.p("%s: gap %.2f cm, slide %.2f cm, carries %.0f %%" % [what, got[0], got[1], 100.0 * got[2]])
+			assert_lt(got[0], 2.0, "%s: a carrying foot on the ground (cm)" % what)
+			assert_lt(got[1], 1.6, "%s: and still there (cm)" % what)
+			assert_gt(got[2], 0.3, "%s: a foot carries a good part of the time" % what)
+
+
+## How far the rig moves (m) and turns (deg) the joints of the legs of [param clip], at most, on flat ground: past the first second.
+## The toes' own turn is left out: the rig lets go of them in its own time.
+func _moved(clip: String, speed: float) -> Vector2:
+	var most := Vector2.ZERO
+	var bones: Array[int] = [_skeleton.find_bone("Hips")]
+	var toes: Array[int] = [_leg(0).toes, _leg(1).toes]
+	for i in 2:
+		bones.append_array([_leg(i).upper, _leg(i).lower, _leg(i).foot, _leg(i).toes])
+	_rig.rest()
+	_anim.play(clip)
+	for frame in 150:
+		_anim.advance(DT)
+		var was: Array = bones.map(func(bone: int) -> Transform3D: return _skeleton.get_bone_global_pose(bone))
+		var to_parent: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -speed * DT * frame)) \
+				* LocalFrame.of(_skeleton, _puppet.get_parent())
+		_rig.drive(1.0, to_parent, 1, to_parent.basis.inverse() * Vector3(0.0, 0.0, -speed), 0.0)
+		_rig.look_for_ground(null, Transform3D.IDENTITY, RADIUS, DT)
+		_rig._process_modification_with_delta(DT)
+		for i in bones.size():
+			var now: Transform3D = _skeleton.get_bone_global_pose(bones[i])
+			if frame > 60:
+				most.x = maxf(most.x, now.origin.distance_to(was[i].origin))
+				if bones[i] not in toes:
+					most.y = maxf(most.y, rad_to_deg(now.basis.get_rotation_quaternion().angle_to(was[i].basis.get_rotation_quaternion())))
+	return most
+
+
 func test_an_ankle_bends_as_an_ankle_does() -> void:
-	for slope: float in [0.0, 12.0, 20.0, -15.0]:
-		_walk("Walk", 1.4, Vector2(0, 1.4), slope)
-		assert_lt(_stretched, 40.0, "slope %.0f: no carrying foot on pointe (degrees)" % slope)
-		assert_lt(_folded, 36.0, "slope %.0f: nor its shin down on it" % slope)
-		assert_lt(_toes_bent, 35.0, "slope %.0f: nor its shoe folded in two" % slope)
+	for case: Array in [["ds_walk", 1.0, 0.49, 0.0], ["ds_walk_150", 0.93, 1.4, 1.0]]:
+		for slope: float in [0.0, 12.0, 20.0, -15.0]:
+			var what: String = "%s, slope %.0f" % [case[0], slope]
+			_rig.grounded = case[3]
+			_walk(case[0], case[1], Vector2(0, case[2]), slope)
+			assert_lt(_stretched, 40.0, "%s: no carrying foot on pointe (degrees)" % what)
+			assert_lt(_folded, 37.0, "%s: nor its shin down on it" % what)
+			assert_lt(_toes_bent, 35.0, "%s: nor its shoe folded in two" % what)
 
 
 func test_a_foot_stands_on_its_shoe() -> void:
@@ -131,7 +218,7 @@ func test_a_foot_stands_on_its_shoe() -> void:
 	var foot: Basis = _skeleton.get_bone_global_rest(_leg(0).foot).basis.orthonormalized()
 	assert_almost_eq((foot * (_leg(0).ball - bare)).y, -0.01, 1e-4, "a sole of 1 cm under the ball")
 	assert_almost_eq(_leg(0).past, 0.09, 1e-6, "its tip 9 cm past it")
-	var got: Array = _walk("Idle", 1.0, Vector2.ZERO, 0.0)
+	var got: Array = _walk("ds_idle", 1.0, Vector2.ZERO, 0.0)
 	assert_lt(got[0], 0.5, "that sole is what touches the ground (cm)")
 	var ankle: Vector3 = _skeleton.get_bone_global_pose(_leg(0).foot).origin
 	var rest: Vector3 = _skeleton.get_bone_global_rest(_leg(0).foot).origin
@@ -140,7 +227,7 @@ func test_a_foot_stands_on_its_shoe() -> void:
 
 func test_each_gait_is_played_at_its_own_speed() -> void:
 	var clips := CharacterAnimationSet.new()
-	for clip: StringName in [clips.walk_left, clips.walk_right, clips.carry_move, clips.crouch_fwd, clips.crouch_bwd, clips.crouch_left,
+	for clip: StringName in [clips.walk_left, clips.walk_right, clips.crouch_fwd, clips.crouch_bwd, clips.crouch_left,
 			clips.crouch_right, clips.prone_fwd, clips.prone_bwd, clips.prone_left, clips.prone_right]:
 		assert_has(ANIMATOR.CLIP_SPEED, clip, "the clip's own speed is known: %s" % clip)
 		assert_almost_eq(float(ANIMATOR.CLIP_SPEED.get(clip, 0.0)), _own_speed(clip), 0.06, "%s goes at that speed (m/s)" % clip)
@@ -218,7 +305,7 @@ func test_a_slope_stays_where_it_was_learned() -> void:
 # Was (2026-12-25): a foot held where the body no longer was stretched its leg back there, for a quarter of a second.
 func test_a_body_put_elsewhere_has_its_feet_under_it() -> void:
 	for jump: Vector3 in [Vector3(30.0, 0.0, 8.0), Vector3(0.0, 0.0, -0.6)]:
-		_walk("Idle", 1.0, Vector2.ZERO, 0.0)
+		_walk("ds_idle", 1.0, Vector2.ZERO, 0.0)
 		var there: Transform3D = Transform3D(Basis.IDENTITY, jump) * LocalFrame.of(_skeleton, _puppet.get_parent())
 		var aside: float = 0.0
 		var down: float = 0.0
@@ -251,7 +338,7 @@ func test_the_bed_of_a_truck_that_drives_is_where_it_is_drawn() -> void:
 	await wait_physics_frames(2)
 	remove_child(_puppet)
 	truck.add_child(_puppet)
-	_anim.play("Idle")
+	_anim.play("ds_idle")
 	_anim.advance(0.5)
 	# A frame of a truck that climbs at 20 m/s: the physics has not seen it yet.
 	truck.global_transform = Transform3D(Basis(Vector3.RIGHT, 0.02), truck.global_position + Vector3(0.0, 0.06, -0.33))

@@ -488,6 +488,9 @@ var god_mode: bool = false
 @export var offline_local_authority: bool = false
 
 var hands_item: Node3D = null
+## CLIENT: a crate taken off the ground, or laid there, with the whole body (crate_gesture.gd), while this one is drawn: made by
+## CharacterAnimator. Null: a crate is in the arms, or down, at once.
+var crate_gesture: RefCounted = null
 
 # Admin cleanup tool (key 2). Built at runtime for the local player only (see _ready).
 var admin_cleanup_tool: AdminCleanupTool = null

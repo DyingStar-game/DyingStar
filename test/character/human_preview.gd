@@ -130,7 +130,7 @@ func _ready() -> void:
 				", live head %.1f ms" % live.build_ms if live != null else ""])
 		var player: AnimationPlayer = puppet.get_node("AnimationPlayer")
 		for clip in player.get_animation_list():
-			if String(clip) == "Idle" and not args.has("still"):
+			if String(clip) == "ds_idle" and not args.has("still"):
 				player.play(clip)
 				break
 	var f := FileAccess.open("user://human_preview.txt", FileAccess.WRITE)

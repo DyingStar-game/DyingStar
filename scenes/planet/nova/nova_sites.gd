@@ -47,6 +47,8 @@ const MassifSite := preload("res://scenes/planet/nova/sites/massif_site.gd")
 const CrackSite := preload("res://scenes/planet/nova/sites/crack_site.gd")
 const PlainHillSite := preload("res://scenes/planet/nova/sites/plain_hill_site.gd")
 const PROVIDERS := [PackCanyonSite, MassifSite, CrackSite, PlainHillSite]
+## The sites with a rock of their own to stand on, and the landform that tells it (surface(state, up), lift_at).
+const CARRIERS := {"massif/slope": MassifSite, "massif/crest": MassifSite, "crack/wall_foot": CrackSite}
 
 ## The labels of SITES, in order (the Nova editor's list).
 static func labels() -> Array:
@@ -93,15 +95,31 @@ static func chunk_context(data: RefCounted, nside: int, ipix: int) -> Array:
 
 
 ## The rock an object of site [param here] stands on when that landform carries one (a massif's slopes and crests are
-## its fine mesh, high over the ground the chunk draws): Vector4(height over that ground (m), unit normal xyz), or
-## Vector4.ZERO to stand on the ground. Any thread.
+## its fine mesh, high over the ground the chunk draws; the foot of a canal's walls has its heap of fallen rock):
+## Vector4(height over that ground (m), unit normal xyz), or Vector4.ZERO to stand on the ground. Any thread.
 static func lift_at(context: Array, up: Vector3, here: String) -> Vector4:
-	if not (here == "massif/slope" or here == "massif/crest"):
-		return Vector4.ZERO
-	for entry: Array in context:
-		if entry[0] == MassifSite:
-			return MassifSite.surface(entry[1], up)
+	var carrier: GDScript = CARRIERS.get(here)
+	if carrier != null:
+		for entry: Array in context:
+			if entry[0] == carrier:
+				return carrier.surface(entry[1], up)
 	return Vector4.ZERO
+
+
+## How deep (m) the plateau's canals of [param context] go under its rim, 0 without any. Any thread.
+static func canal_depth_m(context: Array) -> float:
+	for entry: Array in context:
+		if entry[0] == CrackSite:
+			return entry[1][0].crack_depth_m
+	return 0.0
+
+
+## Whether a canal of the plateau reaches the chunk of [param context]. Any thread.
+static func has_canal(context: Array) -> bool:
+	for entry: Array in context:
+		if entry[0] == CrackSite:
+			return entry[1][3]
+	return false
 
 
 ## The massif's wall under a piece reaching [param reach] (m), [param from] the rock at [param up] (lift_at):

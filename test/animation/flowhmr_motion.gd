@@ -19,6 +19,8 @@ extends RefCounted
 ## direction without the over-curl that freezes the UAL fingers. finger_strength still scales them, from
 ## 0 (the character's rest hand) to 1 (the capture verbatim).
 
+const MocapRig := preload("res://test/animation/mocap_rig.gd")
+
 ## SMPL-H hand joints (22..51) -> humanoid profile bone, in SMPL-H order: per side index, middle, pinky,
 ## ring, thumb, three segments each, the first of each finger hanging off the wrist.
 const HAND_GROUPS: Array[String] = ["Index", "Middle", "Little", "Ring", "Thumb"]
@@ -96,9 +98,9 @@ static func load_capture(path: String) -> Capture:
 	if zip.open(path) != OK:
 		capture.error = "cannot open %s" % path
 		return capture
-	var poses: Dictionary = _read_npy(zip, "poses.npy")
-	var trans: Dictionary = _read_npy(zip, "trans.npy")
-	var rate: Dictionary = _read_npy(zip, "mocap_framerate.npy")
+	var poses: Dictionary = MocapRig.read_npy(zip, "poses.npy")
+	var trans: Dictionary = MocapRig.read_npy(zip, "trans.npy")
+	var rate: Dictionary = MocapRig.read_npy(zip, "mocap_framerate.npy")
 	zip.close()
 	for array in [poses, trans]:
 		if array.has("error"):
@@ -161,10 +163,10 @@ static func convert(
 
 	# SMPL frame -> skeleton space. Measured on the rig rather than assumed, so a skeleton node turned
 	# by the glTF import (Blender's -Z forward, a centimetre armature...) converts the same way.
-	var axes: Basis = _rig_axes(skeleton)
+	var axes: Basis = MocapRig.rig_axes(skeleton)
 	var to_rig: Quaternion = axes.get_rotation_quaternion()
 
-	var order: PackedInt32Array = _parents_first(skeleton)
+	var order: PackedInt32Array = MocapRig.parents_first(skeleton)
 	var global_rest: Dictionary = {}
 	for bone in order:
 		global_rest[bone] = skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
@@ -242,7 +244,10 @@ static func convert(
 		var flat: Vector3 = axes * Vector3(moved.x, 0.0, moved.z) * scale
 		var hips_rig: Vector3 = rig_hips - rig_up * rig_hips.dot(rig_up)  # the hips' rest, on the floor plane
 		hips_rig += rig_up * (rig_ankle.dot(rig_up) + lift) + flat
-		animation.position_track_insert_key(hips_track, time, parent_rest.affine_inverse() * hips_rig)
+		# The skeleton multiplies position tracks by its motion_scale (0.968 on our rig): divide it out, or the hips
+		# land 3 % nearer the origin (3 cm low, and further off the further the character walks).
+		animation.position_track_insert_key(hips_track, time,
+				parent_rest.affine_inverse() * hips_rig / skeleton.motion_scale)
 		result.travel_m = maxf(result.travel_m, Vector2(moved.x, moved.z).length())
 
 	result.animation = animation
@@ -311,20 +316,6 @@ static func _heading_fix(capture: Capture) -> Quaternion:
 	return Quaternion(Vector3.UP, -atan2(forward.x, forward.z))
 
 
-## The rig's own body axes in skeleton space: X = its left, Y = up, Z = forward, as SMPL's.
-static func _rig_axes(skeleton: Skeleton3D) -> Basis:
-	var left: Vector3 = _bone_origin(skeleton, &"LeftUpperLeg") - _bone_origin(skeleton, &"RightUpperLeg")
-	var up: Vector3 = _bone_origin(skeleton, &"Head") - _bone_origin(skeleton, &"Hips")
-	var forward: Vector3 = left.cross(up).normalized()
-	up = forward.cross(left).normalized()
-	return Basis(left.normalized(), up, forward)
-
-
-static func _bone_origin(skeleton: Skeleton3D, bone: StringName) -> Vector3:
-	var idx: int = skeleton.find_bone(bone)
-	return Vector3.ZERO if idx == -1 else skeleton.get_bone_global_rest(idx).origin
-
-
 ## Swing each target bone so it points along its SMPL twin; forks and leaves inherit their parent's swing.
 static func _align_rests(
 	skeleton: Skeleton3D, order: PackedInt32Array, smpl_of: Dictionary, global_rest: Dictionary, to_rig: Quaternion
@@ -366,52 +357,3 @@ static func _single_mapped_child(skeleton: Skeleton3D, bone: int, smpl_of: Dicti
 			return -1
 		found = child
 	return found
-
-
-static func _parents_first(skeleton: Skeleton3D) -> PackedInt32Array:
-	var order: PackedInt32Array = []
-	var pending: Array[int] = []
-	for idx in skeleton.get_bone_count():
-		if skeleton.get_bone_parent(idx) == -1:
-			pending.append(idx)
-	while not pending.is_empty():
-		var idx: int = pending.pop_front()
-		order.append(idx)
-		for child in skeleton.get_bone_children(idx):
-			pending.append(child)
-	return order
-
-
-## Minimal .npy reader: little-endian float32 / float64 / int64, C order.
-static func _read_npy(zip: ZIPReader, file: String) -> Dictionary:
-	if not zip.file_exists(file):
-		return {"error": "%s missing from the archive" % file}
-	var bytes: PackedByteArray = zip.read_file(file)
-	if bytes.size() < 10 or bytes[0] != 0x93 or bytes.slice(1, 6).get_string_from_ascii() != "NUMPY":
-		return {"error": "%s is not a .npy array" % file}
-	var header_len: int = bytes.decode_u16(8)
-	var start: int = 10 + header_len
-	if bytes[6] >= 2:
-		header_len = bytes.decode_u32(8)
-		start = 12 + header_len
-	var header: String = bytes.slice(10 if bytes[6] < 2 else 12, start).get_string_from_ascii()
-	if header.contains("'fortran_order': True"):
-		return {"error": "%s is Fortran-ordered" % file}
-	var regex: RegEx = RegEx.create_from_string("'shape':\\s*\\(([^)]*)\\)")
-	var shape: Array = []
-	var found: RegExMatch = regex.search(header)
-	if found != null:
-		for part in found.get_string(1).split(",", false):
-			shape.append(int(part.strip_edges()))
-	var payload: PackedByteArray = bytes.slice(start)
-	var data: PackedFloat32Array = []
-	if header.contains("'<f4'"):
-		data = payload.to_float32_array()
-	elif header.contains("'<f8'"):
-		data = PackedFloat32Array(payload.to_float64_array())
-	elif header.contains("'<i8'"):
-		for i in payload.size() / 8:
-			data.append(float(payload.decode_s64(i * 8)))
-	else:
-		return {"error": "%s has an unsupported dtype (%s)" % [file, header]}
-	return {"shape": shape, "data": data}

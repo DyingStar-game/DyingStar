@@ -29,7 +29,7 @@ func _someone(at: Vector3, yaw: float) -> BodyGaze:
 	add_child_autofree(puppet)
 	var anim: AnimationPlayer = puppet.get_node("AnimationPlayer")
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	anim.play("Idle")
+	anim.play("ds_idle")
 	anim.advance(0.5)
 	var skeleton: Skeleton3D = puppet.find_children("*", "Skeleton3D", true, false)[0]
 	var rig: BodyGaze = BodyGaze.attach(skeleton)
