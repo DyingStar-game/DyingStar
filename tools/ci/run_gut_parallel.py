@@ -6,9 +6,10 @@ own share of the test scripts and its own user:// (XDG_DATA_HOME and the like), 
 same file. The verdict is gut_report.py's over every report together, and every script given out must be in one of
 them: a process that dies, or a script nobody ran, fails the run.
 
-Usage: tools/ci/run_gut_parallel.py --out .godot/gut [--jobs 8] [--dir test/unit]
+Usage: tools/ci/run_gut_parallel.py --out .godot/gut [--jobs 8] [--dir test/unit | --scripts res://a.gd,res://b.gd]
   GODOT                 the Godot binary (default: godot)
   GITHUB_STEP_SUMMARY   when set, receives the Markdown summary.
+On Windows user:// does not follow those variables: keep --jobs 1 there.
 For one script, or to look for a test that depends on another: tools/ci/run_gut.sh.
 Python 3 standard library only.
 """
@@ -66,16 +67,24 @@ def start(godot, out, share):
         return subprocess.Popen(command, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT)
 
 
+def named_scripts(value):
+    """--scripts as paths from the project's root. One that does not exist stays: it must fail the run, not vanish."""
+    return sorted({name.strip().removeprefix("res://") for name in value.split(",") if name.strip()})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", required=True)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--dir", default="test/unit")
+    parser.add_argument("--scripts", type=named_scripts, help="only these test scripts, separated by commas")
     args = parser.parse_args()
 
-    scripts = sorted(p.relative_to(REPO).as_posix() for p in (REPO / args.dir).rglob("test_*.gd"))
+    scripts = args.scripts
+    if scripts is None:
+        scripts = sorted(p.relative_to(REPO).as_posix() for p in (REPO / args.dir).rglob("test_*.gd"))
     if not scripts:
-        print(f"::error::no test script in {args.dir}")
+        print(f"::error::no test script in {args.dir if args.scripts is None else '--scripts'}")
         return 1
     shares = share_out(scripts, args.jobs, read_weights(SLOWEST))
     out = Path(args.out).resolve()

@@ -132,10 +132,24 @@ jobs:
           & $env:GODOT --headless --path . --import
           exit 0
 
+      # Judged by GUT's report, like the suite on Linux (a failing test, a script that did not load or ran nowhere,
+      # no report): the engine exits 1 now and then while it shuts down after a run where every test passed.
       - name: C# twins against GDScript (bit for bit)
         run: |
-          & $env:GODOT --headless --path . -s addons/gut/gut_cmdln.gd "-gtest=$($env:NATIVE_TESTS)" -gexit
+          python tools/ci/run_gut_parallel.py --out .godot/gut --jobs 1 --scripts "$($env:NATIVE_TESTS)"
           exit $LASTEXITCODE
+
+      - name: Keep the GUT report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gut-report-windows
+          path: |
+            .godot/gut/*/gut.xml
+            .godot/gut/*/gut.log
+            .godot/gut/*/godot_file.log
+          include-hidden-files: true
+          if-no-files-found: ignore
 
       # Judged by the result line each test prints (tools/ci/run_marked.py): on Windows the engine
       # exits 1 now and then after a test that passed and called quit(0).
