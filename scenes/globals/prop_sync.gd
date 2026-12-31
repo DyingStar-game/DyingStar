@@ -324,6 +324,15 @@ func _server_tick(host: Node3D) -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	if _is_drawn():
+		return  # another draws it for now, and says so every frame (draw_at)
+	if _drawn_frame >= 0:
+		_drawn_frame = -1
+		_landing_last_pos = Vector3.INF  # it is watched from where it was laid
+		_landing_quiet = 0.0
+		if not PropNet.rides_parent(_body()):
+			_body().position = _ride_local_pos
+			_body().rotation = _ride_local_rot
 	PropNet.ride_pin(_body(), self)  # hold the constant local bed pose at render rate (no jitter)
 	if _interp != null and not PropNet.rides_parent(_body()):
 		_interp.update(_body(), delta)
@@ -355,7 +364,32 @@ func _client_refresh_process() -> void:
 	if Engine.is_editor_hint():
 		return
 	var body := _body()
-	set_process(_landing_watch or _gliding or (body != null and PropNet.rides_parent(body)))
+	set_process(_landing_watch or _gliding or _drawn_frame >= 0 or (body != null and PropNet.rides_parent(body)))
+
+
+## CLIENT: the host is drawn at [param pose] (its parent's frame) this frame, not where the server has it: a crate between the ground
+## and a player's arms (crate_gesture.gd). Not said again, it is back where the server has it on the next frame but one.
+func draw_at(pose: Transform3D) -> void:
+	_drawn_frame = Engine.get_process_frames()
+	_body().position = pose.origin
+	_body().quaternion = pose.basis.get_rotation_quaternion()
+	set_process(true)
+
+
+func _is_drawn() -> bool:
+	return _drawn_frame >= 0 and Engine.get_process_frames() - _drawn_frame <= 1
+
+
+## CLIENT: where the server has the host, in its parent's frame.
+func placed() -> Transform3D:
+	return Transform3D(Basis.from_euler(_ride_local_rot), _ride_local_pos)
+
+
+## CLIENT: the host is heard being picked up: now that it leaves the ground, when a player bent down for it.
+func sound_taken() -> void:
+	var body := _body()
+	if body != null and body.has_method("on_carry_changed"):
+		body.on_carry_changed(true)
 
 
 ## CLIENT: a prop we saw released is falling. Fire its landing sound the moment the replicated pose
@@ -419,6 +453,8 @@ func server_parent_change(parent: Node) -> void:
 ## Client: apply a new parent to the host and refresh ride / carry state.
 func client_parent_change(parent: Node) -> void:
 	var body := _body()
+	var before: Node = body.get_parent()
+	var held: Transform3D = body.transform
 	body.reparent(parent)
 	has_parent = true
 	if _interp != null:
@@ -427,9 +463,15 @@ func client_parent_change(parent: Node) -> void:
 	var was_carried := _carried_locally
 	_carried_locally = _is_carrier(parent)
 	_apply_carry_collision_exception(parent)
+	# The body that takes it, or lays it, may show it go (crate_gesture.gd): it is then heard once it is up.
+	var heard_later: bool = false
+	if _carried_locally and not was_carried and parent.crate_gesture != null:
+		heard_later = parent.crate_gesture.taken(self)
+	elif was_carried and not _carried_locally and is_instance_valid(before) and before is Player and before.crate_gesture != null:
+		before.crate_gesture.left(self, held)
 	# Tell a host that cares (a carriable crate wanting its pick-up sound). Optional method, like
 	# apply_prop_data below: a prop that does not implement it costs nothing.
-	if was_carried != _carried_locally and body != null and body.has_method("on_carry_changed"):
+	if was_carried != _carried_locally and not heard_later and body != null and body.has_method("on_carry_changed"):
 		body.on_carry_changed(_carried_locally)
 	# Just released: the DROP is voiced on impact, not here. Watch it fall (see _watch_landing).
 	if was_carried and not _carried_locally:
@@ -464,6 +506,9 @@ const LANDING_TIMEOUT_S: float = 10.0
 ## CLIENT: gliding to the last pose received (smooth_transform), until NetInterpolator.settle.
 var _gliding: bool = false
 
+## CLIENT: the frame another last drew the host in (draw_at), -1 when nobody does.
+var _drawn_frame: int = -1
+
 ## True while this prop hangs from a player -- ANY player, not just ours: a crate someone else picks
 ## up in front of us must sound the same. Derived from the replicated parent, so it costs no bytes.
 var _carried_locally: bool = false
@@ -497,6 +542,8 @@ func client_channel_data_update(data: Dictionary) -> void:
 	var body := _body()
 	if body != null and not PropNet.rides_parent(body) and (smooth_transform or _afloat(body, data)):
 		_set_smooth_target(body, data)
+	elif _is_drawn():
+		_note_pose(data)
 	else:
 		PropNet.apply_client_transform(body, self, data)
 	# Apply the name
@@ -525,13 +572,18 @@ func _set_smooth_target(body: Node3D, data: Dictionary) -> void:
 		_ride_local_rot = body.rotation
 	if not (data.has("position") or data.has("rotation")):
 		return
+	_note_pose(data)
+	_interp.set_target(body, _ride_local_pos, Basis.from_euler(_ride_local_rot))
+	_gliding = true
+	_client_refresh_process()
+
+
+## Client: the replicated LOCAL pose, kept for whoever draws the host.
+func _note_pose(data: Dictionary) -> void:
 	if data.has("position"):
 		_ride_local_pos = Vector3(data["position"]["x"], data["position"]["y"], data["position"]["z"])
 	if data.has("rotation"):
 		_ride_local_rot = Vector3(data["rotation"]["x"], data["rotation"]["y"], data["rotation"]["z"])
-	_interp.set_target(body, _ride_local_pos, Basis.from_euler(_ride_local_rot))
-	_gliding = true
-	_client_refresh_process()
 
 # ── Carry contract (issue #124): a carriable prop becomes pickable with E ──
 ## The one question both the "Carry [E]" prompt and the grab ask (PlayerServer). It must check

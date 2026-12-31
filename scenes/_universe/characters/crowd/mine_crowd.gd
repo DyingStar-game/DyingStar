@@ -69,7 +69,7 @@ const DRILLING := &"crowd/Press"
 const DRILLING_SHARE := 0.4
 const BUSY_SHARE := 0.6
 const BUSY := &"crowd/Kneel"
-const STANDING: Array[StringName] = [&"Idle", &"Idle_LookAround", &"Idle_Tired", &"Idle_FoldArms"]
+const STANDING: Array[StringName] = [&"ds_idle", &"ds_idle_2", &"Idle_Tired", &"ds_idle_5"]
 const TALKING := &"Idle_Talking"
 
 
@@ -123,7 +123,7 @@ static func posts(layout: Dictionary, dug: Dictionary) -> Array:
 			# Two who talk against each wall of the station, by the galleries, clear of the lift.
 			var at: Vector3 = level["station"] + Vector3(side * aside, 0.0, -2.0)
 			out.append({ "at": at, "faces": Vector3.FORWARD, "clip": TALKING })
-			out.append({ "at": at + Vector3.FORWARD * 1.3, "faces": Vector3.BACK, "clip": &"Idle_LookAround" })
+			out.append({ "at": at + Vector3.FORWARD * 1.3, "faces": Vector3.BACK, "clip": &"ds_idle_2" })
 	var wall := float(s["gallery_width_m"]) * 0.5 - WALL_M
 	for gallery: Dictionary in layout["galleries"]:
 		var id := int(gallery["id"])
@@ -320,7 +320,7 @@ func _wait_for_lift(here: Vector3, camera: Camera3D, working: PackedInt32Array, 
 		m.rider = _riders.wait_at(slot, level)
 		m.puppet.position = spot
 		m.puppet.rotation = Vector3.ZERO
-		_play(m, &"Idle_LookAround", village)
+		_play(m, &"ds_idle_2", village)
 
 
 ## Those who wait for the lift or ride it, where they are this frame.
@@ -355,9 +355,9 @@ func _ride(delta: float) -> void:
 		var way := r.to - r.at if r.walks() else (Vector2.DOWN if r.on_deck() else Vector2.UP)
 		var faces := MineSite.lift_basis() * Vector3(way.x, 0.0, way.y)
 		m.puppet.rotation.y = lerp_angle(m.puppet.rotation.y, atan2(faces.x, faces.z), minf(1.0, 6.0 * delta))
-		var clip := &"Walk" if r.walks() else (&"Idle" if r.on_deck() else &"Idle_LookAround")
+		var clip := CrowdBody.WALK if r.walks() else (&"ds_idle" if r.on_deck() else &"ds_idle_2")
 		if m.anim.current_animation != clip:
-			m.anim.play(clip, 0.25)
+			m.anim.play(clip, 0.25, MineLiftRiders.WALK_M_S / CrowdNear.WALK_SPEED_M if r.walks() else 1.0)
 
 
 func _lift() -> VehicleLift:

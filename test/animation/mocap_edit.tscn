@@ -1,0 +1,63 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/_universe/characters/humanoids/man_ddurieux.glb" id="1_1spl3"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_idle.res" id="2_qopaq"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_idle_2.res" id="3_bdrqi"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_idle_3.res" id="4_kot8c"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_idle_4.res" id="5_tb3th"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_idle_5.res" id="6_usx0w"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_idle_with_box.res" id="7_v3ece"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_lift_box_floor.res" id="8_hstmk"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_place_box_floor.res" id="9_kvf5j"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk.res" id="10_wc7ys"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_100.res" id="11_4v7aj"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_150.res" id="12_cw470"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_200.res" id="13_fyaj4"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_250.res" id="14_qogxq"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_300.res" id="15_wsoyb"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_now_we_are_free.res" id="16_l2d3f"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_with_box.res" id="17_8mka6"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_with_box_075.res" id="18_vases"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_with_box_100.res" id="19_4lm33"]
+[ext_resource type="Animation" path="res://assets/_universe/characters/humanoids/animations/ds_walk_with_box_150.res" id="20_nbohj"]
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_wse0u"]
+_data = {
+&"ds_idle": ExtResource("2_qopaq"),
+&"ds_idle_2": ExtResource("3_bdrqi"),
+&"ds_idle_3": ExtResource("4_kot8c"),
+&"ds_idle_4": ExtResource("5_tb3th"),
+&"ds_idle_5": ExtResource("6_usx0w"),
+&"ds_idle_with_box": ExtResource("7_v3ece"),
+&"ds_lift_box_floor": ExtResource("8_hstmk"),
+&"ds_place_box_floor": ExtResource("9_kvf5j"),
+&"ds_walk": ExtResource("10_wc7ys"),
+&"ds_walk_100": ExtResource("11_4v7aj"),
+&"ds_walk_150": ExtResource("12_cw470"),
+&"ds_walk_200": ExtResource("13_fyaj4"),
+&"ds_walk_250": ExtResource("14_qogxq"),
+&"ds_walk_300": ExtResource("15_wsoyb"),
+&"ds_walk_now_we_are_free": ExtResource("16_l2d3f"),
+&"ds_walk_with_box": ExtResource("17_8mka6"),
+&"ds_walk_with_box_075": ExtResource("18_vases"),
+&"ds_walk_with_box_100": ExtResource("19_4lm33"),
+&"ds_walk_with_box_150": ExtResource("20_nbohj")
+}
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_tgwod"]
+albedo_color = Color(0.55, 0.55, 0.5, 1)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_hr7e2"]
+material = SubResource("StandardMaterial3D_tgwod")
+size = Vector2(8, 8)
+
+[node name="MocapEdit" type="Node3D" unique_id=564635272]
+
+[node name="Body" type="Node3D" parent="." unique_id=580082435 instance=ExtResource("1_1spl3")]
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=1273863421]
+root_node = NodePath("../Body")
+libraries/ = SubResource("AnimationLibrary_wse0u")
+
+[node name="Floor" type="MeshInstance3D" parent="." unique_id=2005399506]
+mesh = SubResource("PlaneMesh_hr7e2")

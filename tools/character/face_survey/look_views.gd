@@ -335,7 +335,7 @@ class Booth:
 		stage.add_child(_puppet)
 		_skeleton = _puppet.get_node("Body/Armature/GeneralSkeleton") as Skeleton3D
 		var player: AnimationPlayer = _puppet.get_node("AnimationPlayer")
-		player.play(&"Idle")
+		player.play(&"ds_idle")
 		player.advance(0.0)
 		player.pause()
 		_skeleton.add_child(CreatorPreview.LevelHead.new())

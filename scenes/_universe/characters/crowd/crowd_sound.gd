@@ -44,7 +44,7 @@ const WALKERS := 6
 const STEPS_M := 11.0
 const STEP_DB := -16.0
 ## Seconds between two steps, walking and running (half a turn of their clips).
-const WALK_STEP_S := 1.333 / 2.0 / CrowdFar.WALK_RATE
+const WALK_STEP_S := 0.95 / 2.0 / CrowdFar.WALK_RATE
 const RUN_STEP_S := 0.933 / 2.0
 
 var _murmurs: Array[AudioStreamPlayer3D] = []

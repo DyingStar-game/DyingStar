@@ -119,8 +119,8 @@ func _render(plan: Array) -> void:
 func _settle_pose() -> void:
 	for node: Node in _preview.find_children("*", "AnimationPlayer", true, false):
 		var player := node as AnimationPlayer
-		if player.has_animation(&"Idle"):
-			player.play(&"Idle")
+		if player.has_animation(&"ds_idle"):
+			player.play(&"ds_idle")
 			player.seek(0.0, true)
 			player.pause()
 	for face: Node in _preview.find_children("*", "FaceLife", true, false):

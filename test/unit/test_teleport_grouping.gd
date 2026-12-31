@@ -72,6 +72,7 @@ func test_the_screen_sends_the_destination_picked_in_its_tree() -> void:
 
 
 func test_the_beautiful_places_of_tarsis_4_are_offered() -> void:
+	StreamChannel.reset()  # a test before this one may have read a channel that serves an older map: no place fits that one
 	var screen := TeleporterUI.new()
 	add_child_autofree(screen)
 	screen.load_systems(TeleportCatalog.systems(), "tarsis")
