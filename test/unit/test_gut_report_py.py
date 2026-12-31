@@ -156,6 +156,11 @@ class TestSeveralProcesses(unittest.TestCase):
         self.assertIn([scripts[3]], shares, "the longest is alone")
         self.assertEqual(len(run_gut_parallel.share_out(scripts[:3], 8, {})), 3, "no process without a script")
 
+    def test_scripts_named_on_the_command_line(self) -> None:
+        self.assertEqual(run_gut_parallel.named_scripts("res://test/unit/test_b.gd, test/unit/test_a.gd,"),
+                         ["test/unit/test_a.gd", "test/unit/test_b.gd"], "as the reports name them")
+        self.assertEqual(run_gut_parallel.named_scripts(""), [], "an empty list is no list: the run fails")
+
     def test_the_longest_scripts_file_reads(self) -> None:
         self.assertTrue(run_gut_parallel.read_weights(run_gut_parallel.SLOWEST))
 
