@@ -219,6 +219,7 @@ func test_a_new_fault_does_not_carve_again() -> void:
 	var fault := _cut(Vector3(0, 0, 90), 0.0, 1, 1)
 	fault.fractured = false
 	rock.fractures = [cuts[0], fault]
+	await get_tree().process_frame  # a frame of its own: the first wearing may have spent this one's time (RockCarve.may_wear)
 	rock._apply_cuts()
 	assert_false(rock._apply_cuts_running, "known already: worn within the call")
 	assert_eq(rock._rendered_mesh(), mesh)
