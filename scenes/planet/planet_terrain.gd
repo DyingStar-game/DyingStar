@@ -1244,6 +1244,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# (DuneMesh), the scatter stands on that cut, and the vertices carry how much of a hollow they are (UV2.x's fraction).
 		# v106, v107 → v108: the two together, those dunes and Tarsis 4's ground (HEALPix neighbours across the base faces, overlays
 		# lit on the side they face).
+		# v108 → v109: the floor of the canals keeps where the fallen rock lies at the foot of their walls, in the mesh and in the
+		# collision (CanalTalus).
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1252,7 +1254,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v108%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v109%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -7662,8 +7664,8 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 				# The zones and the ground kept clear round the chunk, read here and not on the main thread: their
 				# modifier tiles may be decoded, the roads, pads and village beds gathered (as the chunk builders do).
 				var zones := NovaScatter.zone_context(data, nside, ipix)
-				var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(res, grid, vid, center, fine), zones,
-						cancel, false, masks)
+				var laid := NovaScatter.split_canals(NovaScatter.lay_chunk(descs, nside, ipix,
+						NovaScatter.Ground.new(res, grid, vid, center, fine), zones, cancel, false, masks), descs, zones, data, center)
 				PerfTasks.deferred("nova:scatter_done", _nova_scatter_done.bind(slot, job_id, mi_id, gen, epoch, cancel, masks,
 						laid, zones.get("candidates", {}))))
 			_nova_scatter_tasks[slot[0]] = cancel

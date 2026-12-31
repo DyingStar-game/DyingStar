@@ -18,6 +18,7 @@ const CHUNK_SCRIPTS: PackedStringArray = [
 	"res://scenes/planet/cave/CaveNetworkMesher.cs",
 	"res://scenes/planet/lava/LavaStepNative.cs",
 	"res://scenes/planet/lava/LavaSummaryNative.cs",
+	"res://scenes/planet/native/CanalTalusNative.cs",
 	"res://scenes/planet/native/CanalWallNative.cs",
 	"res://scenes/planet/native/CanyonBlocksNative.cs",
 	"res://scenes/planet/native/CanyonPackSetNative.cs",

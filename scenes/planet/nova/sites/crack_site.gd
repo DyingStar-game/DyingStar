@@ -4,13 +4,15 @@ extends RefCounted
 ## walls, where the fallen rock lies, and their bed. Read from the network itself, so the rocks follow the carved walls.
 ## The ground's zone is not asked: a layer lies on its own variant's ground, and the plateaus' variants are the carved ones.
 
-## How far from a wall its foot goes (m).
-const FOOT_M := 34.0
+## How far past the toe of the heap at a wall's foot (CanalTalus) its last stones lie (m).
+const PAST_TOE_M := 5.0
 const PlateauBlocks := preload("res://scenes/planet/plateau_blocks.gd")
+const CanalTalus := preload("res://scenes/planet/canal_talus.gd")
 
 
 ## What [method zone] reads on chunk ([param nside], [param ipix]): [data, half a canal's width (m), whether something keeps
-## the network off part of the chunk]; null on a body without the network and on a chunk no canal reaches.
+## the network off part of the chunk, whether a canal reaches it, the plateau's blocks, the heaps at the walls' foot]; null on
+## a body without the network and on a chunk no canal reaches.
 static func chunk(data: RefCounted, nside: int, ipix: int) -> Variant:
 	if not data.get("corundum_default_biome") or data.crack_width_m <= 0.0 or data.crack_spacing_m <= 0.0:
 		return null
@@ -30,7 +32,7 @@ static func chunk(data: RefCounted, nside: int, ipix: int) -> Variant:
 			break
 		var at := Vector2(0.5, 0.5) if k == 4 else Vector2(k % 2, floorf(k * 0.5))
 		masked = data.crack_factor(HEALPix._face_xy_to_vec(fxy.face, fxy.ix + at.x, fxy.iy + at.y, nside)) < 0.999
-	return [data, half, masked, canal, blocks]
+	return [data, half, masked, canal, blocks, CanalTalus.native_for(data, up * data.radius, 0.0) if canal else null]
 
 
 static func zone(state: Variant, up: Vector3, _altitude_m: float) -> String:
@@ -40,12 +42,17 @@ static func zone(state: Variant, up: Vector3, _altitude_m: float) -> String:
 		return "block/passage" if state[4].PassageAt(up * state[0].radius) > 0.6 else "block"
 	if into <= 0.0 or (state[2] and state[0].crack_factor(up) < 0.5):
 		return ""
-	return crack_zone(into)
+	return "crack/wall_foot" if state[5] != null and state[5].Holds(up, PAST_TOE_M) else "crack/bed"
 
 
-## The zone of a point [param into] metres inside a canal's wall.
-static func crack_zone(into: float) -> String:
-	return "crack/wall_foot" if into <= FOOT_M else "crack/bed"
+## The heap of fallen rock at unit [param up] (NovaSites.lift_at): its height over the canal's floor and its normal.
+static func surface(state: Variant, up: Vector3) -> Vector4:
+	if state[5] == null:
+		return Vector4.ZERO
+	var heap: Vector4 = state[5].Surface(up)
+	if heap.x > 0.0 and state[2]:
+		heap.x *= state[0].crack_factor(up)
+	return heap
 
 
 static func _edge(data: RefCounted, up: Vector3) -> float:

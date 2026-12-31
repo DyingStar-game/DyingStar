@@ -8028,11 +8028,25 @@ func bare_rock_tone_at(dir: Vector3, vertex: Color) -> Color:
 	return vertex if shown.is_empty() else (shown.colour as Color) / 0.72
 
 
-## The colour of a corundum plateau's rock at [param dir] at the depth of its canals (richer than on the plateau): what
-## fell from their walls wears it.
+## What has fallen from a canal's walls wears the colour they have this far up, from their foot's (0) to their rim's (1).
+const FALLEN_FROM := 0.25
+
+
+## The colour of a corundum plateau's rock at [param dir] for what lies in its canals (FALLEN_FROM; the walls' as the chunks'
+## vertices say).
 func canal_rock_tint_at(dir: Vector3) -> Color:
-	return PlanetChunk.road_ground_tint(self, dir, first_zone_at(dir), get_biome_by_type(ArideDesertCorundumPlateauTerrain.BIOME_TYPE),
-			NAN, crack_depth_m)
+	var zone := first_zone_at(dir)
+	var plateau := get_biome_by_type(ArideDesertCorundumPlateauTerrain.BIOME_TYPE)
+	var height := sample_height_for_direction(dir, -1, -1, Vector2i(-1, -1), null, -1, null, 0.0, CrackCarve.NONE)
+	return PlanetChunk.road_ground_tint(self, dir, zone, plateau, height, crack_depth_m, 0.0).lerp(
+			PlanetChunk.road_ground_tint(self, dir, zone, plateau, height, 0.0, 0.0), FALLEN_FROM)
+
+
+## Is [param dir] in a canal of the corundum plateau?
+func in_canal(dir: Vector3) -> bool:
+	return corundum_default_biome and crack_width_m > 0.0 and crack_spacing_m > 0.0 \
+			and ArideDesertCorundumPlateauTerrain.crack_edge_distance_m(dir, radius, crack_spacing_m, crack_width_m, 0.0,
+					crack_noise()) < 0.5 * crack_width_m and crack_factor(dir) > 0.5
 
 
 ## The BiomeDefinition covering a body-fixed direction, or null when we cannot tell.

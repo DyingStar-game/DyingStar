@@ -17,7 +17,7 @@ public partial class NovaLayNative : RefCounted
     private enum N
     {
         Variant, Seed, ClumpSeed, Density, Side, X0, Y0, R, ClumpCells, ClumpShare, Blocks, ScaleMin, ScaleMax, Sink, Align, Regular,
-        ShoreMin, ShoreMax, BankMin, BankMax, BankCoarse, BankFace, CosSlope, Spill, Slot, BodyWide, Solid, Keeps, Scree, OnMassif, View, Carpet,
+        ShoreMin, ShoreMax, BankMin, BankMax, BankCoarse, BankFace, CosSlope, Spill, Slot, BodyWide, Solid, Keeps, Scree, OnMassif, View, Carpet, Heap,
     }
 
     /// <summary>Numbers per model: height (m), reach (m), the scale it collides from, half the side of a piece of the far carpet
@@ -59,6 +59,8 @@ public partial class NovaLayNative : RefCounted
     private int[] _fineFrom;
     private float[] _fineHeights;
     private double _fineRadius;
+    private CanalTalusNative _heaps;
+    private double _pastToe;
 
     [ThreadStatic] private static float[] _rows;
     [ThreadStatic] private static float[] _sorted;
@@ -128,6 +130,14 @@ public partial class NovaLayNative : RefCounted
         _hills = new MountainZoneNative[hills.Count];
         for (int i = 0; i < _hills.Length; i++)
             _hills[i] = hills[i].AsGodotObject() as MountainZoneNative;
+    }
+
+    /// <summary>The heaps at the foot of a plateau's canal walls, null without them: a layer kept to them (Heap) lies no farther
+    /// than pastToe (m) from their toe.</summary>
+    public void SetHeaps(GodotObject heaps, double pastToe)
+    {
+        _heaps = heaps as CanalTalusNative;
+        _pastToe = pastToe;
     }
 
     /// <summary>The ground round a wide object (direction -> height, m): zone_context's "ground_at".</summary>
@@ -209,7 +219,7 @@ public partial class NovaLayNative : RefCounted
         double beltMin = v[(int)N.ShoreMin], beltMax = v[(int)N.ShoreMax];
         double bankMin = v[(int)N.BankMin], bankMax = v[(int)N.BankMax], bankCoarse = v[(int)N.BankCoarse], bankFace = v[(int)N.BankFace];
         double cosSlope = v[(int)N.CosSlope], spill = v[(int)N.Spill], slot = v[(int)N.Slot];
-        bool bodyWide = v[(int)N.BodyWide] != 0.0, solid = v[(int)N.Solid] != 0.0;
+        bool bodyWide = v[(int)N.BodyWide] != 0.0, solid = v[(int)N.Solid] != 0.0, heap = v[(int)N.Heap] != 0.0;
         int models = m.Length / ModelRow, n = _res + 1, kept = 0;
         int keeps = (int)v[(int)N.Keeps];  // the layer's site: a bit per place it is kept to (NovaLay.PLACES), -1 without one
         bool scree = v[(int)N.Scree] != 0.0, onMassif = v[(int)N.OnMassif] != 0.0;
@@ -272,6 +282,8 @@ public partial class NovaLayNative : RefCounted
                 if (normal.Dot(up) < 0.0)
                     normal = -normal;
                 if (normal.Dot(up) < cosSlope)
+                    continue;
+                if (heap && _heaps != null && !_heaps.Holds(up, _pastToe))
                     continue;
                 double reach = m[at + 1] * sc;
                 if (beltMin > 0.0 || beltMax > 0.0)
