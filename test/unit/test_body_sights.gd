@@ -10,14 +10,22 @@ func after_each() -> void:
 	StreamChannel.reset()
 
 
-## The channel serves [param version] of tarsis_4.
-func _serve(version: String) -> void:
-	var body := JSON.stringify({"planets": {"tarsis_4": {"data_version": version}}}).to_utf8_buffer()
-	StreamChannel.resolve("http://h", func(_url: String) -> Array: return [200, body], "tarsis_4")
+## The channel serves [param version] of [param planet].
+func _serve(planet: String, version: String) -> void:
+	var body := JSON.stringify({"planets": {planet: {"data_version": version}}}).to_utf8_buffer()
+	StreamChannel.resolve("http://h", func(_url: String) -> Array: return [200, body], planet)
+
+
+func test_every_place_of_tarsis_3_can_be_stood_in() -> void:
+	_assert_places_stood_in("tarsis_3")
 
 
 func test_every_place_of_tarsis_4_can_be_stood_in() -> void:
-	var sights := BodySights.of("tarsis_4")
+	_assert_places_stood_in("tarsis_4")
+
+
+func _assert_places_stood_in(body: String) -> void:
+	var sights := BodySights.of(body)
 	assert_gt(sights.size(), 10)
 	var names := {}
 	var on_foot := {}
@@ -59,13 +67,15 @@ func test_a_place_seen_from_the_air_says_what_one_sees_on_foot() -> void:
 
 
 func test_the_places_go_with_the_map_they_were_picked_on() -> void:
-	StreamChannel.reset()
-	assert_true(BodySights.fit_map("tarsis_4"), "no map known yet")
-	var map: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BodySights.MAP_FMT % "tarsis_4"))
-	_serve(str(map["data_version"]))
-	assert_true(BodySights.fit_map("tarsis_4"))
-	assert_eq(TeleportCatalog.sight_destinations("tarsis_4").size(), BodySights.of("tarsis_4").size())
-	StreamChannel.reset()
-	_serve("an_older_map")
-	assert_false(BodySights.fit_map("tarsis_4"))
-	assert_eq(TeleportCatalog.sight_destinations("tarsis_4").size(), 0, "their relief is not there")
+	for planet: String in ["tarsis_3", "tarsis_4"]:
+		StreamChannel.reset()
+		assert_true(BodySights.fit_map(planet), "no map known yet")
+		var map: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BodySights.MAP_FMT % planet))
+		_serve(planet, str(map["data_version"]))
+		assert_true(BodySights.fit_map(planet))
+		assert_gt(BodySights.of(planet).size(), 0, planet)
+		assert_eq(TeleportCatalog.sight_destinations(planet).size(), BodySights.of(planet).size())
+		StreamChannel.reset()
+		_serve(planet, "an_older_map")
+		assert_false(BodySights.fit_map(planet))
+		assert_eq(TeleportCatalog.sight_destinations(planet).size(), 0, "their relief is not there")
