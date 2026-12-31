@@ -33,7 +33,7 @@ const TIMEOUT_S: float = 10.0
 ## Environment override for the social base url (the chart/kube way). Wins over server.ini.
 const ENV_URL: String = "SOCIAL_API_URL"
 ## Base url when neither the environment nor server.ini says otherwise: the in-cluster gateway.
-const DEFAULT_URL: String = "http://service.dyingstar.local/social"
+const DEFAULT_URL: String = "http://services.dyingstar.local/social"
 ## server.ini section and key holding the base url. `url=""` there disables the heartbeat even
 ## when auth is configured.
 const INI_SECTION: String = "social"

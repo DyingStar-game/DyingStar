@@ -39,6 +39,8 @@ const CARRY_FREE_ROTATE_GAIN := 6.0
 const GROUND_SEARCH := 30.0
 ## Seconds a dialog line stays up before the queue releases the next one (see _server_update_dialog).
 const _DIALOG_LINE_INTERVAL := 4.0
+## A player's next line replaces the one shown after this long (s): whoever they talk to hears it without waiting.
+const _DIALOG_PLAYER_INTERVAL := 1.0
 ## Max distance (m) between the player and a shelf for a drop to snap into it (see _shelf_for_drop).
 const _SHELF_DROP_RANGE := 4.0
 ## Seconds a refitted loose wheel rests on its hub before it is deleted: many replication flushes (one every
@@ -251,13 +253,16 @@ var _glide_frame: Node = null
 # conversation in one burst, and replicating it as fast as it arrives would leave only the last line
 # on screen. Lines queue here instead and _server_update_dialog releases the OLDEST one every
 # _DIALOG_LINE_INTERVAL seconds, so they read one after the other.
-## Lines still waiting to be said, oldest first (FIFO).
-var _dialog_queue: Array[String] = []
+## Lines still waiting to be said, oldest first (FIFO), each as the properties to replicate: `conversation`, its
+## language and who it is said to ("" where its speaker said nothing of it).
+var _dialog_queue: Array[Dictionary] = []
 ## Seconds left before the current line is replaced by the next one (or cleared).
 var _dialog_timer: float = 0.0
 ## True while a line is on the clients' screens, i.e. while we still owe them a clearing null. This is
 ## what stops the empty queue from re-sending that null every 2 s forever.
 var _dialog_active: bool = false
+## The property the current line is replicated in: `conversation`, or `shout`, which goes farther.
+var _dialog_property := "conversation"
 
 # NPC — the `is_npc` flag and `npc_go_to_position` target live on the Player facade (set by server.gd
 # / external AI); everything below is server-only working state owned by this role.
@@ -618,6 +623,17 @@ func server_action_received(data: Dictionary) -> void:
 							% [player.client_uuid, str(data.get("uuid", "")), refused])
 		"set_appearance":
 			_set_appearance(str(data.get("appearance", "")))
+		"crowd_talk":
+			# A player asks to talk to a citizen of a village's background crowd: the server checks it against the
+			# plan and lends the citizen to a parleur NPC (CrowdBorrowServer). Never from an NPC.
+			var agent: Node = NetworkOrchestrator.network_agent
+			if not player.is_npc and agent != null and "crowd_borrow" in agent:
+				agent.crowd_borrow.talk(player, data)
+		"crowd_settle":
+			# An NPC stands for a citizen for good (CrowdBorrowServer.settle). Never from a player.
+			var agent: Node = NetworkOrchestrator.network_agent
+			if player.is_npc and agent != null and "crowd_borrow" in agent:
+				agent.crowd_borrow.settle(player, data)
 		"update_property":
 			# Generic player-property update (tech-debt A): apply the authoritative side-effects we
 			# know about, then replicate every property to nearby clients.
@@ -1008,7 +1024,8 @@ func server_action_received(data: Dictionary) -> void:
 			# the same check (SayMessage.check); a rejected line is reported to its speaker, never dropped silently.
 			var text = data.get("text", null)
 			if text != null:
-				_server_say(str(text))
+				_server_say(str(text), SayMessage.language_of(data.get("lang", null)), str(data.get("to", "")),
+						data.get("shout", false) == true)
 		"action":
 			print("action key pressed by player")
 			if player.hands_item != null:
@@ -3730,17 +3747,22 @@ func _server_update_dialog(delta: float) -> void:
 		return  # nothing to say, and the clearing null has already gone out
 	_dialog_timer -= delta
 	if _dialog_timer > 0.0:
-		return  # the current line has not had its time on screen yet
-	print("2 seconds?")
+		var next_player_line: bool = not player.is_npc and not _dialog_queue.is_empty() \
+				and _dialog_timer <= _DIALOG_LINE_INTERVAL - _DIALOG_PLAYER_INTERVAL
+		if not next_player_line:
+			return  # the current line has not had its time on screen yet
 	if _dialog_queue.is_empty():
 		# Said everything: wipe the bubble. _dialog_active going false means this branch is not
 		# reachable again until a new line is queued, so the null is sent ONCE, not every 2 s.
-		print("end")
-		player.server_send_properties_to_client({"conversation": null})
+		player.server_send_properties_to_client({_dialog_property: null})
 		_dialog_active = false
 		return
-	print(_dialog_queue)
-	player.server_send_properties_to_client({"conversation": _dialog_queue.pop_front()})
+	var said: Dictionary = _dialog_queue.pop_front()
+	if _dialog_active and not said.has(_dialog_property):
+		said[_dialog_property] = null  # said, then shouted: the first is over
+	_dialog_property = "shout" if said.get("shout") != null else "conversation"
+	player.server_send_properties_to_client(said)
+	player.lines_said += 1
 	_dialog_active = true
 	_dialog_timer = _DIALOG_LINE_INTERVAL
 
@@ -3750,13 +3772,25 @@ var _say_since_last: float = 1000.0
 ## Server: a line said by this body, a player's (SAY channel) or an NPC's (AI). It goes into the dialog
 ## queue, so it is paced, replicated (`conversation`) and shown the same way for both. SayMessage.check
 ## decides; a rejected line is not queued and its speaker is told why ([method _server_say_rejected]).
-func _server_say(raw: String) -> void:
+## [param to]: the player or NPC spoken to, kept only when it is one of this server's. [param shout]: heard from farther, by
+## everyone.
+func _server_say(raw: String, lang: String = "", to: String = "", shout: bool = false) -> void:
 	var error := SayMessage.check(raw, _say_since_last, _dialog_queue.size(), player.is_npc)
 	if error != "":
 		_server_say_rejected(error)
 		return
 	_say_since_last = 0.0
-	_dialog_queue.append(SayMessage.sanitize(raw))
+	var listener: String = to if _is_here(to) else ""
+	for line: String in SayMessage.split(SayMessage.sanitize(raw)):
+		_dialog_queue.append({"shout": line, "shout_lang": lang} if shout
+				else {"conversation": line, "conversation_lang": lang, "conversation_to": listener})
+
+
+## Whether [param uuid] is another player or NPC of this server.
+func _is_here(uuid: String) -> bool:
+	var agent: Node = NetworkOrchestrator.network_agent
+	return uuid != "" and uuid != player.client_uuid and agent != null and "players_list" in agent \
+			and is_instance_valid(agent.players_list.get(uuid))
 
 ## Tell the speaker its line was rejected so it can try again: the reason travels as the `say_rejected`
 ## property of the speaker's GORC object, for a player and for an NPC alike (whoever controls the body

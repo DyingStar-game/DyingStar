@@ -136,6 +136,17 @@ static func ares_of(control: Control, size: int = 0) -> void:
 		control.add_theme_font_size_override("font_size", size)
 
 
+## [param label] drawn over the 3D world at [param size]: centred, outlined to be read on anything, never in the way of the
+## mouse. Returned, to be made and dressed at once.
+static func over_the_world(label: Label, size: int, outline: int = 6) -> Label:
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_constant_override("outline_size", outline)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
 ## A ready label: [param text] in [param colour], Poppins (bold or not) at [param size].
 static func label(text: String, colour: Color = TEXT, size: int = SIZE_BODY, bold: bool = false) -> Label:
 	var made := Label.new()

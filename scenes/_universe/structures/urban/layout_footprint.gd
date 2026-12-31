@@ -59,6 +59,12 @@ static func of_layout(layout: Node) -> Dictionary:
 			"half": ((hi - lo) * 0.5).snappedf(PadSettings.Q_M)}
 
 
+## The corners of the ground [param item] levels, in [param layout]'s frame (see [method _ground_corners]); the crowd's
+## buildings take their doors from it.
+static func ground_of(item: Node, layout: Node) -> Array[Vector3]:
+	return _ground_corners(item, layout)
+
+
 ## The corners of the ground [param item] levels, in [param layout]'s frame: its TerrainPad boxes
 ## (a spawn building's sized by its rows and cols), or its origin alone when it levels nothing
 ## (a heap, a field of masts).

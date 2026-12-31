@@ -58,6 +58,19 @@ func test_the_posture_goes_out_on_the_player_update() -> void:
 	player.client_uuid = "p1"
 	watch_signals(player)
 	player.server_publish_spawn_state()
-	assert_signal_emitted_with_parameters(player, "hs_server_player_update", ["p1", STANDING])
+	assert_signal_emitted_with_parameters(player, "hs_server_player_update",
+			["p1", STANDING.merged({ "conversation": null, "shout": null, "lent": null })])
+	role.free()
+	player.free()
+
+
+func test_whom_a_body_stands_for_outlives_a_change_of_server() -> void:
+	var player := Player.new()
+	var role := _role_of(player)
+	player.client_uuid = "p1"
+	watch_signals(player)
+	player.server_publish_spawn_state(true)
+	assert_signal_emitted_with_parameters(player, "hs_server_player_update",
+			["p1", STANDING.merged({ "conversation": null, "shout": null })])
 	role.free()
 	player.free()

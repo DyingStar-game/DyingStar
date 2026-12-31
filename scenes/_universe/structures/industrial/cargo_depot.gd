@@ -381,7 +381,7 @@ func _server_player_exists(uuid: String) -> bool:
 
 ## SERVER: a storekeeper says [param line] of the crate [param crate_id] left on the counter at
 ## [param at]. The line is a translation key: it travels as it is and each player reads it in their own
-## language (PlayerClient.said_text). The NPC nearest the counter speaks, the one the player is facing --
+## language (PlayerSpeech.text_of). The NPC nearest the counter speaks, the one the player is facing --
 ## the reception's holder may be in the back (playtest 2026-11-19: they spoke, out of sight). Nobody
 ## within SAY_RANGE_M: nothing is said, the crate just stays. Once per crate every SAY_AGAIN_S.
 func _counter_says(crate_id: String, line: String, at: Vector3) -> void:

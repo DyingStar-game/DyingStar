@@ -25,6 +25,8 @@ enum EmotePhase { NONE, ENTER, HOLD, EXIT }
 
 ## Crossfade time (s) between clips.
 const BLEND: float = 0.15
+## Out of a pose taken up from somebody else (take_pose), s: arms unfold.
+const TAKEN_POSE_BLEND: float = 0.5
 ## How many crossfades the head camera waits after a posture change with no transition clip before it
 ## takes the new posture's eye point (HeadCam.stance_switched): the fade itself, and a margin.
 const STANCE_SWITCH_SETTLE: float = 2.0
@@ -241,6 +243,7 @@ const LYING_EYE := Vector3(0.0, 0.12, 0.08)
 var _player  # the Player facade this body belongs to (untyped: typing Player would cycle, see PlayerClient)
 var _is_local: bool = false
 var _anim: AnimationPlayer = null
+var _blend: float = BLEND  # of the next clip (s)
 var _skeleton: Skeleton3D = null
 var _puppet: Node3D = null  # the puppet root (our parent); shifted down while seated (see _process)
 var _puppet_base_position: Vector3 = Vector3.ZERO
@@ -409,6 +412,7 @@ func setup(player_body, is_local: bool) -> void:
 		_head_cam.stance_switched(BLEND * STANCE_SWITCH_SETTLE)
 	if _anim != null:
 		_anim.animation_finished.connect(_on_anim_finished)
+		GestureClips.add_to(_anim)
 		_idle = _resolve_idle()
 		_play(_idle)  # start on idle at once — never a bare T-pose, even before the state logic runs
 	set_process(_anim != null and anim_set != null)
@@ -1559,8 +1563,28 @@ func _clip_or(clip: StringName, fallback: StringName) -> StringName:
 func _play(clip: StringName) -> void:
 	if clip == &"" or clip == _current or not _anim.has_animation(clip):
 		return
-	_anim.play(clip, BLEND)
+	_anim.play(clip, _blend)
+	_blend = BLEND
 	_current = clip
+
+## Take up [param clip] at [param at] (s) with no blend: the pose somebody else just left (a citizen of the crowd this
+## body stands in for). The body's own clip follows, slowly blended.
+func take_pose(clip: StringName, at: float) -> void:
+	if _anim == null or not _anim.has_animation(clip):
+		return
+	set_dormant(false)  # it comes from out of view
+	_anim.play(clip, 0.0)
+	_anim.seek(at, true)
+	_current = clip
+	_blend = TAKEN_POSE_BLEND
+
+
+## The puppet's size against its look's: [param width] and [param height], 1 = as it is.
+func set_size(width: float, height: float) -> void:
+	if _puppet != null:
+		_puppet_base_basis = Basis.from_scale(Vector3(width, height, width)) * _puppet_base_basis.orthonormalized()
+		_puppet.basis = _puppet_base_basis
+
 
 ## The idle clip if the set names one that exists, else the puppet's FIRST animation — so a name
 ## mismatch shows some idle rather than a bare T-pose (the diagnosis print reveals the real names).
