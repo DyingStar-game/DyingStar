@@ -11,6 +11,8 @@ const Library := preload("res://scenes/planet/nova/foliage/foliage_library.gd")
 const Scars := preload("res://scenes/planet/nova/nova_scars.gd")
 const KarstTower := preload("res://scenes/planet/nova/karst_tower.gd")
 const Cyclone := preload("res://scenes/planet/weather/cyclone.gd")
+## The moons' lights (MoonLights).
+const MOON_LIGHT_GROUP := &"moon_light"
 ## Loaded when a field starts, not with the script: a project imported for the first time reads its scripts before it.
 const CULL := "res://scenes/planet/nova/foliage/foliage_cull.glsl"
 
@@ -111,7 +113,8 @@ static var forest := 0.0
 ## How closed the canopy is over a camera that stands under it, 0..1: what it keeps of the rain (CloudSky).
 static var roofed := 0.0
 
-## The scene's sun, found by the field; its light on the crowns is what the forest's shade is made of.
+## The scene's sun, or the moon that stands in for it, found by the field (_find_sun); its light on the crowns is what the forest's
+## shade is made of.
 var sun: DirectionalLight3D = null
 
 ## Every distance is judged times this: under 1, what coming nearer would change, without moving (the workshop's measure).
@@ -550,29 +553,30 @@ func _set_leaf_light(direct: Color) -> Vector3:
 	return Vector3(direct.r + soft.r, direct.g + soft.g, direct.b + soft.b)
 
 
+## The sun while it shines, else the brightest light there is, null without any. A moon only stands in for the sun, so the look for
+## the sun goes on: kept for as long as it was up, the moon left the forest black by day once a storm had passed. A look goes through
+## the whole scene (2.5 ms for 20 000 nodes): one a second at most, and none while the sun shines.
+func _find_sun() -> void:
+	if not is_instance_valid(sun) or not sun.is_visible_in_tree():
+		sun = null
+	var now := Time.get_ticks_msec()
+	if (sun == null or sun.is_in_group(MOON_LIGHT_GROUP)) and now - _sun_look_msec >= DayLight.SUN_EVERY_MS:
+		_sun_look_msec = now
+		sun = DayLight.brightest_sun(self)
+
+
 ## The sun on the crowns, for the shade under them.
 func _light(frame: Transform3D, eye: Vector3) -> void:
-	if not is_instance_valid(sun) or not sun.is_visible_in_tree():
-		var now := Time.get_ticks_msec()
-		if now - _sun_look_msec < 1000:
-			return
-		_sun_look_msec = now
-		sun = null
-		for node in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
-			var l := node as DirectionalLight3D
-			if l.get_viewport() != get_viewport():
-				continue  # a preview's own lamp (Nova's library, a menu), not this sky's
-			if l.is_visible_in_tree() and (sun == null or l.light_energy > sun.light_energy):
-				sun = l
-		if sun == null:  # night, or a closed ceiling of cloud: the sun is put out
-			var sky := _set_leaf_light(Color.BLACK)
-			_lay_shades(Vector3.UP if eye.length() < 100000.0 else (frame.basis * eye).normalized(), 0.0, 1.0)
-			for m in _ground_mats:
-				m.set_shader_parameter("day_light", sky)
-			for m in _near_mats + _card_mats + KarstTower.wearers():
-				m.set_shader_parameter("day_light", sky)
-				m.set_shader_parameter("wind", CloudSky.wind)
-			return
+	_find_sun()
+	if sun == null:  # night, or a closed ceiling of cloud: the sun is put out
+		var sky := _set_leaf_light(Color.BLACK)
+		_lay_shades(Vector3.UP if eye.length() < 100000.0 else (frame.basis * eye).normalized(), 0.0, 1.0)
+		for m in _ground_mats:
+			m.set_shader_parameter("day_light", sky)
+		for m in _near_mats + _card_mats + KarstTower.wearers():
+			m.set_shader_parameter("day_light", sky)
+			m.set_shader_parameter("wind", CloudSky.wind)
+		return
 	var up := (frame.basis * eye).normalized() if eye.length() > 100000.0 else Vector3.UP
 	var high := clampf(sun.global_basis.z.normalized().dot(up) * 1.6 + 0.06, 0.0, 1.0)
 	var direct := sun.light_color.srgb_to_linear() * minf(sun.light_energy, 4.0) * high
