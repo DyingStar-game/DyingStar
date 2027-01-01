@@ -17,7 +17,6 @@ extends RefCounted
 const _BUILDINGS := "res://assets/_universe/structures/"
 const _SCENES := "res://scenes/_universe/"
 const _HUMANS := "res://assets/_universe/characters/humanoids/"
-const _MANNEQUIN := "res://assets/Universal Animation Library/Female Mannequin/Unreal-Godot/Mannequin_F.glb"
 
 ## The library's families of decors.
 const CATEGORIES: Array[String] = ["props", "furniture", "buildings", "vehicles", "characters"]
@@ -156,9 +155,6 @@ const ENTRIES: Dictionary = {
 	},
 	"man": {
 		"name": "%%LD_DECOR_MAN", "scene": _HUMANS + "man_ddurieux.glb", "category": "characters", "pose": "ds_idle",
-	},
-	"mannequin": {
-		"name": "%%LD_DECOR_MANNEQUIN", "scene": _MANNEQUIN, "category": "characters",
 	},
 }
 

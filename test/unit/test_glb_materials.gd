@@ -29,7 +29,6 @@ const OUTSIDE: PackedStringArray = [
 	"res://assets/planets/tarsis_3/environment/raw_mountain/",
 	"res://assets/planets/tarsis_3/environment/crystal_field/",
 	"res://assets/_universe/characters/",
-	"res://assets/Universal Animation Library/",
 ]
 ## The models still to fix, by author: their materials go into the library, or are renamed after the model when
 ## only it uses them. Empty since 2026-12-06: a model added here is one the team chose to fix later, named with its

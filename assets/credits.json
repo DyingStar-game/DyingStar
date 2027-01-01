@@ -9860,6 +9860,24 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "UALDyingStar.glb",
+			"path": "res://assets/_universe/characters/humanoids/UALDyingStar.glb",
+			"author": "Quaternius",
+			"source": "Quaternius",
+			"id": "",
+			"url": "https://quaternius.com/packs/universalanimationlibrary.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "UALDyingStar.glb",
+			"path": "res://assets/_universe/characters/humanoids/UALDyingStar.glb",
+			"author": "Quaternius",
+			"source": "Quaternius",
+			"id": "",
+			"url": "https://quaternius.com/packs/universalanimationlibrary2.html",
+			"license": "CC0"
+		},
+		{
 			"asset": "vehicle_lift.png",
 			"path": "res://assets/textures/map_markers/vehicle_lift.png",
 			"author": "WarpZone",
