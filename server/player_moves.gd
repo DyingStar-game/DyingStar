@@ -10,7 +10,7 @@ const LIFT_M := 1.0
 
 ## Take the orders for [param players] ({uuid -> body}) and carry them out. [param call] is the simulator's
 ## internal API: func(method, path, body) -> {ok, data | error}. Returns how many were moved.
-static func sync(call: Callable, tree: SceneTree, players: Dictionary) -> int:
+static func sync(call: Callable, players: Dictionary) -> int:
 	var held: Array = players.keys().filter(func(id: String) -> bool: return is_instance_valid(players[id]))
 	if held.is_empty():
 		return 0
@@ -20,10 +20,11 @@ static func sync(call: Callable, tree: SceneTree, players: Dictionary) -> int:
 	var moved := 0
 	for order: Dictionary in orders_of(answer.get("data")):
 		var body: Variant = players.get(order["player"])
-		var planet := _planet(tree, order["planet"])
-		if not is_instance_valid(body) or planet == null or not body.has_method("server_teleport_to"):
+		var planet := PlanetRegistry.find_by_name(order["planet"])
+		if not is_instance_valid(body) or planet == null or planet.planet_terrain == null \
+				or not body.has_method("server_teleport_to"):
 			continue
-		body.server_teleport_to(planet, ground_at(planet.planet_data, order["direction"]))
+		body.server_teleport_to(planet, above(planet.planet_terrain.surface_point_for_direction(order["direction"])))
 		print("[PlayerMove] %s moved from the admin map" % order["player"])
 		moved += 1
 	return moved
@@ -46,16 +47,6 @@ static func orders_of(data: Variant) -> Array:
 	return out
 
 
-## Where one stands on [param data]'s ground in [param direction], in the planet's frame.
-static func ground_at(data: PlanetData, direction: Vector3) -> Vector3:
-	var height: float = data.sample_height_for_direction(direction, -1, -1, Vector2i(-1, -1), null, -1, null, 0.0,
-			CrackCarve.NONE)
-	return direction * (data.radius + height + LIFT_M)
-
-
-static func _planet(tree: SceneTree, planet_name: String) -> Planet:
-	for node: Node in tree.get_nodes_in_group(&"planet"):
-		var planet := node as Planet
-		if planet != null and planet.planet_data != null and str(planet.planet_data.planet_name) == planet_name:
-			return planet
-	return null
+## Where one stands over [param ground], a point of the surface in the planet's frame. Pure.
+static func above(ground: Vector3) -> Vector3:
+	return ground + ground.normalized() * LIFT_M

@@ -460,7 +460,7 @@ func _take_moves() -> void:
 	if _usim_url == "" or not _is_active() or _moving:
 		return
 	_moving = true
-	await load(PLAYER_MOVES_SCRIPT).sync(usim_internal, get_tree(), _bodies)
+	await load(PLAYER_MOVES_SCRIPT).sync(usim_internal, _bodies)
 	_moving = false
 
 

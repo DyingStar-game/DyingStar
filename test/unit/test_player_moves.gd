@@ -12,3 +12,7 @@ func test_orders_read_from_the_answer() -> void:
 	assert_eq(orders.size(), 1)
 	assert_eq(orders[0]["direction"], Vector3.UP)
 	assert_eq(PlayerMoves.orders_of(null), [])
+
+
+func test_they_arrive_just_over_the_ground() -> void:
+	assert_almost_eq(PlayerMoves.above(Vector3(0, 100, 0)), Vector3(0, 101, 0), Vector3.ONE * 0.001)
