@@ -1033,6 +1033,8 @@ func _retire(node: Node) -> void:
 			(n as CaveSite).keep_on_exit = true  # nor does a cave's opening
 		elif n is MineSite:
 			(n as MineSite).keep_on_exit = true  # nor a mine's hole
+		elif n is CrowdNear:
+			(n as CrowdNear).set_aside()  # its people are for the next village: taken apart below, they would be freed
 		stack.append_array(n.get_children())
 	if node is Node3D:
 		(node as Node3D).visible = false
