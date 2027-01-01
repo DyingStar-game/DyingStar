@@ -12,6 +12,7 @@ extends RefCounted
 ## Settings. Resolution walks variant → body biome → archetype → NovaSchema default (see chain_paths).
 ## Editing a ground setting rewrites a small parameter texture: no chunk is rebuilt.
 
+const MEMORY := preload("res://scenes/planet/nova/nova_memory.gd")
 ## Root of every Nova file.
 const ROOT := "res://nova"
 ## Key and file stem of the body's ground outside any zone.
@@ -98,6 +99,9 @@ var _scatter_thread: Thread = null
 var _scatter_waiting: Array[Callable] = []
 ## Bumped by each reading: an older one's answer is dropped.
 var _scatter_gen := 0
+## The terrain that draws it (WeakRef), and whether what it lays was let go, the camera on another body (nova_memory.gd).
+var drawn_by: WeakRef = null
+var scatter_gone := false
 ## The texture arrays asked for (_refresh_textures_later) are not on the material yet: the ground is drawn
 ## without its textures meanwhile.
 var _textures_pending := false
@@ -1086,6 +1090,7 @@ func _scatter_read(slot: Array, gen: int, descs: Array, stopped: bool) -> void:
 	if stopped or gen != _scatter_gen:
 		return
 	_scatter_descs = descs
+	MEMORY.holds(self, descs)
 	var waiting := _scatter_waiting
 	_scatter_waiting = []
 	for done in waiting:

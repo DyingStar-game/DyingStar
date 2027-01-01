@@ -923,13 +923,31 @@ static func load_mesh(path: String) -> Mesh:
 	return mesh
 
 
-## Lets go of every model read, with their materials and textures (Nova's view leaving a body): read again when named.
-static func forget_models() -> void:
-	Foliage.forget()
-	KarstTower.forget()
+## The files of the models [param descs] (layer_descs) lay, and of the plants that grow on them: path -> true.
+static func models_of(descs: Array) -> Dictionary:
+	var out := {}
+	for d: Dictionary in descs:
+		var laid: Array = (d.meshes as Array).duplicate()
+		for on: Array in d.get("riders", []):
+			for rider: Array in on:
+				laid.append(rider[0])
+		for mesh: Mesh in laid:
+			for meta: StringName in [&"nova_path", Foliage.PLANT_META]:
+				if mesh.has_meta(meta):
+					out[str(mesh.get_meta(meta))] = true
+	return out
+
+
+## Lets go of the models read, with their materials and textures: read again when named. [param left]: those of a body that is left
+## only (path -> true, models_of); empty, every one.
+static func forget_models(left := {}) -> void:
+	Foliage.forget(left)
+	KarstTower.forget(left)
 	for kept: Array in [[_meshes_read, _meshes_mutex], [_shapes_made, _shapes_mutex]]:
 		(kept[1] as Mutex).lock()
-		(kept[0] as Dictionary).clear()
+		for of: Variant in (kept[0] as Dictionary).keys():
+			if left.is_empty() or left.has(of):
+				(kept[0] as Dictionary).erase(of)
 		(kept[1] as Mutex).unlock()
 
 
