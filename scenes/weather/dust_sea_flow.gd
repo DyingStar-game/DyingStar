@@ -324,15 +324,9 @@ func _setup(renderer: AtmosphereRenderer, planet: Planet, top: float) -> bool:
 		_broken = _rd == null
 		return false
 	_n = LOW_TEXELS if renderer.view_steps <= LOW_STEPS else TEXELS
-	var head := "#version 450\n#define SET set = 0,\n#define OUT_FORMAT rgba16f\n#define PASS %d\n"
-	var flow := Shaders.FLOW_GLSL.replace("#include_pattern", (load(PATTERN) as ShaderInclude).code) \
-			.replace("#include_ground", Shaders.GROUND_GLSL)
-	for k in 3:
-		_compile("flow%d" % k, head % k + flow)
-	_compile("shadow", "#version 450\n#define SET set = 0,\n#define PARAMS push_constant, std430\n" + Shaders.SHADOW_GLSL)
-	_compile("blend", "#version 450\n" + Shaders.BLEND_GLSL)
-	_compile("inland", "#version 450\n" + Shaders.INLAND_GLSL.replace("#include_ground", Shaders.GROUND_GLSL))
-	_compile("eye", "#version 450\n" + Shaders.EYE_GLSL)
+	var sources := compute_shaders()
+	for pass_name: String in sources:
+		_compile(pass_name, sources[pass_name])
 	if _broken:
 		free_resources()
 		return false
@@ -352,6 +346,21 @@ func _setup(renderer: AtmosphereRenderer, planet: Planet, top: float) -> bool:
 	for k in SPANS.size():
 		renderer.set_dust_param(names[k], _planes[k].texture)
 	return true
+
+
+## Its compute shaders, put together: pass -> GLSL. For the warm-up too (world_surfaces.gd), which compiles them ahead.
+static func compute_shaders() -> Dictionary:
+	var out := {}
+	var head := "#version 450\n#define SET set = 0,\n#define OUT_FORMAT rgba16f\n#define PASS %d\n"
+	var flow := Shaders.FLOW_GLSL.replace("#include_pattern", (load(PATTERN) as ShaderInclude).code) \
+			.replace("#include_ground", Shaders.GROUND_GLSL)
+	for k in 3:
+		out["flow%d" % k] = head % k + flow
+	out["shadow"] = "#version 450\n#define SET set = 0,\n#define PARAMS push_constant, std430\n" + Shaders.SHADOW_GLSL
+	out["blend"] = "#version 450\n" + Shaders.BLEND_GLSL
+	out["inland"] = "#version 450\n" + Shaders.INLAND_GLSL.replace("#include_ground", Shaders.GROUND_GLSL)
+	out["eye"] = "#version 450\n" + Shaders.EYE_GLSL
+	return out
 
 
 func _own(rid: RID) -> RID:
