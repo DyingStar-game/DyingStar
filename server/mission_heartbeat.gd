@@ -52,6 +52,9 @@ const INTERVAL_S: float = 10.0
 ## Seconds between two looks for a move ordered from the admin map (PlayerMoves): short, someone waits for it.
 const MOVES_INTERVAL_S: float = 3.0
 const PLAYER_MOVES_SCRIPT := "res://server/player_moves.gd"
+## Seconds between two reports of what this server holds to the admin map (MapReport).
+const MAP_INTERVAL_S: float = 20.0
+const MAP_REPORT_SCRIPT := "res://server/map_report.gd"
 ## Seconds between two looks at the simulator's inspection sites to lay on the ground (InspectionGround),
 ## and before the first, once the planets are there: sites are made once per village, rarely one waits.
 const GROUND_INTERVAL_S: float = 300.0
@@ -182,11 +185,8 @@ func _ready() -> void:
 	_timer.autostart = true
 	_timer.timeout.connect(_on_timer)
 	add_child(_timer)
-	var moves := Timer.new()
-	moves.wait_time = MOVES_INTERVAL_S
-	moves.autostart = true
-	moves.timeout.connect(_take_moves)
-	add_child(moves)
+	_every(MOVES_INTERVAL_S, _take_moves)
+	_every(MAP_INTERVAL_S, _report_map)
 	get_tree().create_timer(GROUND_FIRST_S).timeout.connect(_lay_inspection_sites)
 	var ground := Timer.new()
 	ground.wait_time = GROUND_INTERVAL_S
@@ -453,6 +453,20 @@ func mission_internal(method: HTTPClient.Method, path: String, body: Variant) ->
 ## The same, for the universe simulator's internal API.
 func usim_internal(method: HTTPClient.Method, path: String, body: Variant) -> Dictionary:
 	return await _internal(_usim_url != "" and _is_active(), _usim_url, method, path, body)
+
+
+func _every(seconds: float, what: Callable) -> void:
+	var timer := Timer.new()
+	timer.wait_time = seconds
+	timer.autostart = true
+	timer.timeout.connect(what)
+	add_child(timer)
+
+
+## Say what this server holds (zones, caves) to the admin map.
+func _report_map() -> void:
+	if _usim_url != "" and _is_active():
+		await load(MAP_REPORT_SCRIPT).sync(usim_internal, NetworkOrchestrator.network_agent)
 
 
 ## Carry out the moves ordered from the admin map for the players this server holds.

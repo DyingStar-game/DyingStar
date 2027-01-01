@@ -211,6 +211,11 @@ func set_site(placement: CavePlacement) -> String:
     return ""
 
 
+## The caves registered at run time.
+func networked_sites() -> Array:
+    return _networked.values()
+
+
 ## Drop a cave registered at run time; false when there was none under [param id].
 func remove_site(id: String) -> bool:
     if not _networked.has(id):
