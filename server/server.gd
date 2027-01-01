@@ -3677,6 +3677,19 @@ func interest_fetch_done(message: Dictionary) -> void:
 	_interest.on_fetch_done(message.get("data", {}))
 
 
+## What stands at a point of a planet, whichever server simulates it (ServerInterest.locate).
+func locate(object_type: String, planet_uuid: String, local: Vector3, within: float, told: Callable) -> void:
+	if _interest == null:
+		told.call({})
+		return
+	_interest.locate(object_type, planet_uuid, local, within, told)
+
+
+## server/located (ServerNetwork).
+func interest_located(message: Dictionary) -> void:
+	_interest.on_located(message.get("data", {}))
+
+
 ## A slice of the registry per sweep: the roots far from every interest point for _release_delay_ms are let
 ## go of — their last state sent, their data dropped, Horizon told (props/released) — and come back from
 ## Horizon when someone is near again. Only in interest mode: otherwise Horizon would never send them again.

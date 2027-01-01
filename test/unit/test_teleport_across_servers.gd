@@ -166,6 +166,32 @@ func test_the_truck_may_go_only_after_the_seats_were_given_back() -> void:
 	assert_false(cabin.is_physics_processing(), "the cabin rests again")
 
 
+## Horizon's word on a village comes a moment after the button: it moves the one who pressed, unless another
+## trip was asked for since, or they are gone.
+class _Cabin extends Teleporter:
+	var gone: Array = []
+
+	func _go_to_ground(_body: Planet, dest: TeleportDestination, _arrival: Dictionary) -> void:
+		gone.append([_actor, dest.label])
+
+
+func test_horizon_s_word_on_a_village_is_for_the_last_trip_asked() -> void:
+	var cabin: _Cabin = autofree(_Cabin.new())
+	var first: Player = autofree(Player.new())
+	var second: Player = autofree(Player.new())
+	var dest := TeleportDestination.new("M0017", "a", 0.0, 0.0, 2.0)
+	cabin._trip_asked = 2
+	cabin._actor = second
+	cabin._on_village_told({}, 1, first, _planet, dest)
+	assert_eq(cabin.gone, [], "the first trip was given up for another")
+	cabin._on_village_told({}, 2, first, _planet, dest)
+	assert_eq(cabin.gone, [[first, "M0017"]], "who pressed, not who stands at the screen now")
+	var left := Player.new()
+	left.free()
+	cabin._on_village_told({}, 2, left, _planet, dest)
+	assert_eq(cabin.gone.size(), 1, "disconnected meanwhile")
+
+
 ## A live body the network registry answers [param key] with, one of Sandbox's size.
 func _registered_body(key: String) -> Planet:
 	_planet.planet_data = PlanetData.new()

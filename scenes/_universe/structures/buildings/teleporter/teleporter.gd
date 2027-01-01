@@ -69,6 +69,9 @@ var _reseat_wait: int = 0
 ## physics frames left before that. See _keep_for_the_trip.
 var _kept_here: Array[Node3D] = []
 var _hand_over_wait: int = 0
+## Server: counts the destinations chosen. Horizon's word on a village (VillageArrival.ask) comes a moment
+## later: it is for the trip that was last asked for, or for none.
+var _trip_asked: int = 0
 
 
 func _ready() -> void:
@@ -184,6 +187,7 @@ func update_screen(data: Dictionary) -> void:
 	if not is_instance_valid(_actor):
 		push_warning("[Teleporter] refused: no actor — the screen was not told who pressed")
 		return
+	_trip_asked += 1
 	var dest: TeleportDestination = TeleportDestination.from_payload(data)
 	if not dest.is_valid():
 		push_warning("[Teleporter] refused: '%s' is not a usable destination" % dest.describe())
@@ -201,6 +205,24 @@ func update_screen(data: Dictionary) -> void:
 	# A village is listed by its centre, and its centre is under a building as often as not: the trip
 	# ends at the village's own cabin instead (VillageArrival). Anything else lands where it says.
 	var arrival: Dictionary = VillageArrival.resolve(body, dest)
+	if arrival.is_empty() and VillageArrival.ask(NetworkOrchestrator.network_agent, body, dest,
+			_on_village_told.bind(_trip_asked, _actor, body, dest)):
+		return  # not a village this server knows: _on_village_told goes on
+	_go_to_ground(body, dest, arrival)
+
+
+## SERVER: Horizon said which village [param dest] is the centre of ({}: none), which another server may
+## simulate. [param actor] and [param body] untyped: they may have been freed while it was asked.
+func _on_village_told(zone: Dictionary, trip: int, actor: Variant, body: Variant, dest: TeleportDestination) -> void:
+	if trip != _trip_asked or not is_instance_valid(actor) or not is_instance_valid(body):
+		return
+	_actor = actor
+	_go_to_ground(body, dest, VillageArrival.resolve(body, dest, zone))
+
+
+## SERVER: a trip to [param dest] on [param body], or before the village cabin [param arrival] names
+## (VillageArrival.resolve).
+func _go_to_ground(body: Planet, dest: TeleportDestination, arrival: Dictionary) -> void:
 	if not arrival.is_empty():
 		dest = arrival["dest"]
 	var tile: Array = []

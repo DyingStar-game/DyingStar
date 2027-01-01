@@ -272,6 +272,8 @@ func dispatch_horizon_message(message: Dictionary):
 				NetworkOrchestrator.network_agent.interest_ready(message)
 			"fetch_done":
 				NetworkOrchestrator.network_agent.interest_fetch_done(message)
+			"located":
+				NetworkOrchestrator.network_agent.interest_located(message)
 
 
 	elif message['namespace'] == "player":

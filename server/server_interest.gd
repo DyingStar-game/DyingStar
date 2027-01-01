@@ -25,6 +25,9 @@ const MOVING_TYPES: Array[String] = ["vehicle"]
 ## server's lifetime.
 const IN_FLIGHT_MAX: int = 16
 
+## How long Horizon has to say what stands at a point (locate). A player waits for it.
+const LOCATE_TIMEOUT_S := 2.0
+
 ## The game server (server.gd), untyped: an autoload-free RefCounted must not name gameplay classes.
 var agent: Node = null
 ## Horizon sends by interest: what is not held near a point acknowledged by interest_ready does not exist.
@@ -46,6 +49,9 @@ var _in_flight: Dictionary = {}
 var _acked: Array = []
 ## request_id -> uuids of a fetch not answered yet.
 var _fetches: Dictionary = {}
+## request_id -> who waits for the answer of a locate (a Callable taking the object's Dictionary).
+var _locates: Dictionary = {}
+var _locates_asked: int = 0
 
 
 func _init(server: Node = null) -> void:
@@ -219,6 +225,39 @@ func on_fetch_done(data: Dictionary) -> void:
 	var uuids = _fetches.get(str(data.get("request_id", "")))
 	_fetches.erase(str(data.get("request_id", "")))
 	print("[Interest] fetch done: %s object(s) for %s" % [data.get("sent", 0), uuids])
+
+
+## Ask Horizon which object of [param object_type] stands within [param within] m of the vertical of
+## [param local] on [param planet_uuid], in our zones or not: [param told] is called once with {object_uuid,
+## object_type, object_data}, or {} when there is none or no answer in time (an older Horizon). Only told:
+## nothing is created here. Needed whatever the mode: whole zones are still only ours.
+func locate(object_type: String, planet_uuid: String, local: Vector3, within: float, told: Callable) -> void:
+	_locates_asked += 1
+	var request_id: String = str(_locates_asked)
+	_locates[request_id] = told
+	ServerNetwork.send_message({"namespace": "props", "event": "locate", "data": {"request_id": request_id,
+		"object_type": object_type, "within": within,
+		"point": {"planet": planet_uuid, "x": local.x, "y": local.y, "z": local.z}}}, "locate")
+	var timer: SceneTreeTimer = (Engine.get_main_loop() as SceneTree).create_timer(LOCATE_TIMEOUT_S)
+	timer.timeout.connect(_on_locate_late.bind(request_id))
+
+
+func on_located(data: Dictionary) -> void:
+	var found: Variant = data.get("object")
+	_tell(str(data.get("request_id", "")), found if found is Dictionary else {})
+
+
+func _on_locate_late(request_id: String) -> void:
+	if _locates.has(request_id):
+		push_warning("[Interest] Horizon did not say what stands there within %.0f s" % LOCATE_TIMEOUT_S)
+		_tell(request_id, {})
+
+
+func _tell(request_id: String, found: Dictionary) -> void:
+	var told: Variant = _locates.get(request_id)
+	_locates.erase(request_id)
+	if told is Callable and (told as Callable).is_valid():
+		(told as Callable).call(found)
 
 
 ## Tell Horizon this server let go of [param uuids] (after sending their last state).
