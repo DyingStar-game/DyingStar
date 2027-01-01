@@ -50,6 +50,10 @@ enum AltitudeMode {
 ## error grows with the distance over the orbit's radius. Past this radius the body falls back to its
 ## planet's frame.
 @export var eva_radius_m: float = DEFAULT_EVA_RADIUS_M
+## Where a traveller lands aboard, in metres, local to the station: the position of its scene's `Arrival`
+## marker, copied here for the game server that sends somebody to a station another server holds (it has no
+## station to ask, and does not load the scene for it). Moving the marker means changing this too.
+@export var arrival_local: Vector3 = Vector3.ZERO
 
 
 ## The uuid the station is seeded under. Derived, never stored: the seed, the server and every client

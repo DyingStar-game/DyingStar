@@ -38,6 +38,13 @@ const PASSENGER_CLEARANCE_M: float = 2.0
 ## move is an ordinary transition of the kind that works everywhere else in the game: the player
 ## arrives, then something drives into their zone.
 const RIDER_DELAY_FRAMES: int = 3
+## Physics frames between the seats given back and the vehicle free to be handed to another server (half a
+## second). Horizon hands a vehicle over with whoever hangs from it, and hears "seated in it" by another
+## channel than the vehicle's own moves: let go at once, the truck left without its driver.
+const HAND_OVER_DELAY_FRAMES: int = 30
+## Longest a trip keeps its travellers from being handed over (ms), should it never get to its end. Above
+## what a landing can take: it fetches its ground tile, on the spot.
+const TRIP_HOLD_MS: int = 15000
 
 ## The system whose bodies this cabin offers. Every cabin can offer a different one; today there is
 ## only Tarsis, and [TeleportCatalog] discovers the rest the day there are more.
@@ -58,6 +65,10 @@ var _rider_wait: int = 0
 ## back once their vehicle has landed, and the physics frames left before that. See _take_out_of_seat.
 var _seats_kept: Array[Dictionary] = []
 var _reseat_wait: int = 0
+## Server: the vehicles (and whoever lost their seat) this server keeps until the trip is over, and the
+## physics frames left before that. See _keep_for_the_trip.
+var _kept_here: Array[Node3D] = []
+var _hand_over_wait: int = 0
 
 
 func _ready() -> void:
@@ -100,7 +111,7 @@ func _physics_process(_delta: float) -> void:
 		var own: Vehicle = _vehicle_of(_actor)
 		if own != null and trip["body"] is Planet and not _riders.has(own):
 			_riders.append(own)
-		call_deferred("_move_actor", trip["body"], trip["pos"])
+		call_deferred("_move_actor", trip)
 		if not _riders.is_empty():
 			# The garage follows a few frames later, on its own — see RIDER_DELAY_FRAMES.
 			_rider_trip = trip
@@ -113,7 +124,11 @@ func _physics_process(_delta: float) -> void:
 		_reseat_wait -= 1
 		if _reseat_wait == 0:
 			call_deferred("_reseat")
-	set_physics_process(_rider_wait > 0 or _reseat_wait > 0)
+	elif _hand_over_wait > 0:
+		_hand_over_wait -= 1
+		if _hand_over_wait == 0:
+			call_deferred("_let_hand_over")
+	set_physics_process(_rider_wait > 0 or _reseat_wait > 0 or _hand_over_wait > 0)
 
 
 ## CLIENT: Escape gives the keyboard back to the game rather than opening the pause menu — but only
@@ -205,17 +220,34 @@ func update_screen(data: Dictionary) -> void:
 
 
 ## SERVER: a trip to a station. The uuid comes from a client, so it must name a station this server
-## really holds — a player cannot be sent under an arbitrary node.
+## really holds, or one of the system's that another server does (_site_elsewhere) — a player cannot be
+## sent under an arbitrary node.
 func _request_station(dest: TeleportDestination) -> void:
 	var station: OrbitalStation = find_station(NetworkOrchestrator.network_agent, dest.station_uuid)
-	if station == null:
+	var site: StationSite = null if station != null \
+			else _site_elsewhere(NetworkOrchestrator.network_agent, dest.station_uuid)
+	if station == null and site == null:
 		push_warning("[Teleporter] refused: station %s is not on this server" % dest.station_uuid)
 		return
-	var local_pos: Vector3 = station.arrival_position()
-	print("[Teleporter] %s -> %s local (%.1f, %.1f, %.1f)"
-			% [_actor.client_uuid, dest.describe(), local_pos.x, local_pos.y, local_pos.z])
-	_pending = {"body": station, "pos": local_pos, "mode": dest.height_mode}
+	var local_pos: Vector3 = station.arrival_position() if station != null else site.arrival_local
+	print("[Teleporter] %s -> %s local (%.1f, %.1f, %.1f)%s"
+			% [_actor.client_uuid, dest.describe(), local_pos.x, local_pos.y, local_pos.z,
+			"" if station != null else ", on another server"])
+	_pending = {"body": station, "station": dest.station_uuid, "pos": local_pos, "mode": dest.height_mode}
 	set_physics_process(true)
+
+
+## SERVER: the site of the station [param uuid] when ANOTHER server simulates it, null otherwise: a uuid
+## no site answers to, or a station of our own zones that is only not loaded yet. Where it stands is its
+## orbital pose at t = 0, the one it is seeded at and never leaves (tools/stations/station_seed.gd).
+func _site_elsewhere(agent: Object, uuid: String) -> StationSite:
+	if agent == null or not agent.has_method("is_ours"):
+		return null
+	var site: StationSite = StationSites.by_uuid(system, uuid)
+	var body: Planet = PlanetRegistry.find_by_name(site.body_key) if site != null else null
+	if body == null or agent.is_ours(body, site.orbit(StationSite.body_props_of(body)).position_at(0.0)):
+		return null
+	return site
 
 
 ## SERVER: the station [param uuid] names, among the props [param agent] (the game server) holds; null
@@ -231,14 +263,28 @@ static func find_station(agent: Object, uuid: String) -> OrbitalStation:
 	return station
 
 
-## SERVER, deferred: send the actor. Deferred because it reparents a body. [param frame] is a Planet
-## or an OrbitalStation; the Player API takes either.
-func _move_actor(frame: Node3D, local_pos: Vector3) -> void:
-	if not is_instance_valid(_actor) or not is_instance_valid(frame):
+## SERVER, deferred: send the actor. Deferred because it reparents a body. The trip's "body" is a Planet
+## or an OrbitalStation; the Player API takes either. Null for a station another server holds.
+func _move_actor(trip: Dictionary) -> void:
+	if not is_instance_valid(_actor):
+		return
+	if trip.has("station"):
+		_take_out_of_seat(_actor, false)
+		_send_aboard(_actor, trip, trip["pos"])
+		return
+	if not is_instance_valid(trip["body"]):
 		return
 	# _riders still holds the sweep of this very trip: it is taken by _move_riders, frames from now.
-	_take_out_of_seat(_actor, frame is Planet and _riders.has(_vehicle_of(_actor)))
-	_actor.server_teleport_to(frame, local_pos)
+	_take_out_of_seat(_actor, _riders.has(_vehicle_of(_actor)))
+	_actor.server_teleport_to(trip["body"], trip["pos"])
+
+
+## SERVER: put [param player] aboard the station of [param trip], at [param local_pos] in its frame.
+func _send_aboard(player: Player, trip: Dictionary, local_pos: Vector3) -> void:
+	if is_instance_valid(trip["body"]):
+		player.server_teleport_to(trip["body"], local_pos)
+	elif _site_elsewhere(NetworkOrchestrator.network_agent, trip["station"]) != null:
+		NetworkOrchestrator.network_agent.hand_over_to(player, trip["station"], local_pos)
 
 
 ## The vehicle [param player] is seated in, null on foot.
@@ -263,10 +309,35 @@ static func _vehicle_of(player: Player) -> Vehicle:
 func _take_out_of_seat(traveller: Player, follows: bool) -> void:
 	if _vehicle_of(traveller) == null:
 		return
+	if follows:
+		_keep_for_the_trip(traveller)
+		_keep_for_the_trip(_vehicle_of(traveller))
 	var kept: Dictionary = traveller.server_unseat_in_place(not follows)
 	if follows and not kept.is_empty():
 		kept["player"] = traveller
 		_seats_kept.append(kept)
+
+
+## SERVER: [param node] stays on this server until the trip is over, wherever it lands. The destination may
+## belong to another one: handed over at the first of the three moves, the traveller was gone when the seat
+## was to be given back, and their truck arrived without them (preprod 2027-01-01). Sat down again, they
+## cross with it, the way a truck driven over a border does.
+func _keep_for_the_trip(node: Node3D) -> void:
+	var agent: Node = NetworkOrchestrator.network_agent
+	if agent != null and agent.has_method("hold_hand_over"):
+		agent.hold_hand_over(node, TRIP_HOLD_MS)
+
+
+## SERVER, deferred: the trip is over, what was kept here may go to the server it landed on.
+func _let_hand_over() -> void:
+	var kept: Array[Node3D] = _kept_here
+	_kept_here = []
+	var agent: Node = NetworkOrchestrator.network_agent
+	if agent == null or not agent.has_method("end_hand_over_hold"):
+		return
+	for node in kept:
+		if is_instance_valid(node) and node.is_inside_tree():
+			agent.end_hand_over_hold(node)
 
 
 ## SERVER, deferred, a few frames after the vehicles landed: the travellers taken out of their seats
@@ -276,10 +347,19 @@ func _reseat() -> void:
 	_seats_kept = []
 	var seated: int = 0
 	for seat: Dictionary in kept:
-		var traveller := seat.get("player") as Player
-		if is_instance_valid(traveller) and traveller.is_inside_tree() and traveller.server_reseat(seat):
+		var vehicle: Variant = seat.get("vehicle")  # untyped: it may have been freed since
+		if is_instance_valid(vehicle) and not _kept_here.has(vehicle):
+			_kept_here.append(vehicle)
+		var traveller: Variant = seat.get("player")
+		if not is_instance_valid(traveller) or not traveller.is_inside_tree():
+			continue
+		if traveller.server_reseat(seat):
 			seated += 1
+		else:
+			_kept_here.append(traveller)  # on foot: handed over on their own
 	print("[Teleporter] %d of %d seated traveller(s) back in their seat" % [seated, kept.size()])
+	_hand_over_wait = HAND_OVER_DELAY_FRAMES
+	set_physics_process(true)
 
 
 ## SERVER, deferred: send what was parked in the garage, a few frames behind the actor.
@@ -291,9 +371,8 @@ func _move_riders() -> void:
 	var riders: Array[Node3D] = _riders
 	_rider_trip = {}
 	_riders = []
-	var station: OrbitalStation = trip.get("body") as OrbitalStation
-	if station != null:
-		_move_riders_aboard(station, trip["pos"], riders)
+	if trip.has("station"):
+		_move_riders_aboard(trip, riders)
 		return
 	var body: Planet = trip.get("body") as Planet
 	if not is_instance_valid(body):
@@ -360,9 +439,7 @@ static func _seated_in(vehicle: Vehicle) -> Array[Player]:
 ##
 ## No ground to find up there: the station's own frame IS the landing frame (+Y is its up), so the
 ## cabin offset is replayed as it is, in station-local axes.
-func _move_riders_aboard(station: OrbitalStation, local_pos: Vector3, riders: Array[Node3D]) -> void:
-	if not is_instance_valid(station):
-		return
+func _move_riders_aboard(trip: Dictionary, riders: Array[Node3D]) -> void:
 	var cabin_inv: Basis = global_transform.basis.orthonormalized().inverse()
 	var moved: int = 0
 	var left: int = 0
@@ -374,7 +451,7 @@ func _move_riders_aboard(station: OrbitalStation, local_pos: Vector3, riders: Ar
 			left += 1
 			continue
 		var offset: Vector3 = cabin_inv * (rider.global_position - global_position)
-		passenger.server_teleport_to(station, local_pos + Vector3(offset.x, 0.0, offset.z))
+		_send_aboard(passenger, trip, trip["pos"] + Vector3(offset.x, 0.0, offset.z))
 		moved += 1
 	print("[Teleporter] %d traveller(s) followed aboard, %d vehicle(s) left in the cabin" % [moved, left])
 
@@ -419,6 +496,10 @@ func _place_vehicle(vehicle: Vehicle, body: Planet, spot: Vector3, lift: float,
 	vehicle.global_transform = Transform3D(
 			_basis_facing(dir, nose),
 			body.global_position + body.global_basis * local)
+	# Still until its ground is built: with nobody on the other side of the world a moment ago, it is not.
+	var agent: Node = NetworkOrchestrator.network_agent
+	if agent != null and agent.has_method("_hold_if_no_ground"):
+		agent._hold_if_no_ground(vehicle)
 	# The parent_id and the new position go out together on the next tick: Vehicle._replicate_transform
 	# already puts them in ONE payload whenever the parent changes, which is exactly this case.
 

@@ -144,3 +144,26 @@ func test_a_station_wears_the_orbital_icon_not_the_capitals() -> void:
 	var poi := {"kind": StarMap.STATION_POI_KIND, "name": "tarsis_3/palaka_pital"}
 	assert_eq(icons.icon_for(poi).resource_path, "res://assets/textures/poi/orbital_station.png")
 	assert_eq(icons.kind_label(poi), tr("%%POI_KIND_ORBITAL"), "and reads as an orbital station")
+
+
+## The server that sends somebody to a station it does not hold lands them on the site's copy of the marker.
+func test_every_site_s_arrival_is_its_scene_s_marker() -> void:
+	for site: StationSite in StationSites.of_system("tarsis"):
+		var state: SceneState = (load(site.scene) as PackedScene).get_state()
+		var found: Variant = null
+		while state != null and found == null:  # an inherited scene keeps what it did not move in its base
+			found = _marker_in(state)
+			state = state.get_base_scene_state()
+		assert_true(found is Vector3, "%s has an Arrival marker" % site.id)
+		if found is Vector3:
+			assert_almost_eq(site.arrival_local, found as Vector3, Vector3.ONE * 0.001, site.id)
+
+
+func _marker_in(state: SceneState) -> Variant:
+	for node: int in state.get_node_count():
+		if state.get_node_name(node) != StringName(OrbitalStation.ARRIVAL_NODE):
+			continue
+		for property: int in state.get_node_property_count(node):
+			if state.get_node_property_name(node, property) == &"transform":
+				return (state.get_node_property_value(node, property) as Transform3D).origin
+	return null

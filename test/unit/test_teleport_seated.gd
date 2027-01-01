@@ -134,6 +134,59 @@ func test_the_teleporter_finds_the_seated_in_a_vehicle() -> void:
 	truck.remove_child(walker)
 
 
+# -- a destination another server owns ------------------------------------------------------------
+
+## What the teleporter asks of the game server, noted down.
+class _Agent extends Node:
+	var log: Array = []
+
+	func hold_hand_over(node: Node, _for_ms: int) -> void:
+		log.append(["hold", node])
+
+	func end_hand_over_hold(node: Node3D) -> void:
+		log.append(["end", node])
+
+
+var _agent_before: Node = null
+
+
+func _stand_in_agent() -> _Agent:
+	_agent_before = NetworkOrchestrator.network_agent
+	var agent: _Agent = autofree(_Agent.new())
+	NetworkOrchestrator.network_agent = agent
+	return agent
+
+
+## Handed over at the first move of the trip, the traveller was gone before the seat was given back and the
+## truck arrived alone (preprod 2027-01-01): both stay until the seat is theirs again, then the truck goes,
+## its rider with it.
+func test_traveller_and_truck_stay_until_the_seat_is_given_back() -> void:
+	var agent := _stand_in_agent()
+	var cabin: Teleporter = autofree(Teleporter.new())
+	var truck := _truck()
+	var player := _traveller("p1")
+	_seat(truck, player)
+	cabin._take_out_of_seat(player, true)
+	assert_eq(agent.log, [["hold", player], ["hold", truck]])
+	agent.log.clear()
+	assert_true(player.server_reseat(cabin._seats_kept[0]))
+	cabin._kept_here = [truck]
+	cabin._let_hand_over()
+	assert_eq(agent.log, [["end", truck]], "the truck: whoever sits in it crosses with it")
+	NetworkOrchestrator.network_agent = _agent_before
+
+
+func test_a_ride_that_ends_keeps_nobody() -> void:
+	var agent := _stand_in_agent()
+	var cabin: Teleporter = autofree(Teleporter.new())
+	var truck := _truck()
+	var player := _traveller("p1")
+	_seat(truck, player)
+	cabin._take_out_of_seat(player, false)
+	assert_eq(agent.log, [], "to a station, on foot: handed over as they land")
+	NetworkOrchestrator.network_agent = _agent_before
+
+
 # -- the owner's client -------------------------------------------------------------------------
 
 ## The client's body under [param truck], whose replicated seat map has it at the wheel.

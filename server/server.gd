@@ -1828,19 +1828,74 @@ func _on_player_move(client_uuid: String, position: Vector3, rotation: Vector3) 
 	players_list_last_rotation[client_uuid] = rotation
 	if _check_out_of_zone(client_uuid):
 		prep["out_of_zone"] = serverinfo_uuid
-		print("erase player (2): %s" % client_uuid)
-		players_list.erase(client_uuid)
-		_forget_player_moves(client_uuid)
-		# A hand-over, NOT a disembark: _unseat_for_transfer below nulls the seat and the seat flags
-		# must stay as they were until the destination server re-seats the player and calls
-		# on_player_live. Forget only the bookkeeping — a state left here would keep a body that has
-		# left this server inside every zone until the service's 30 s TTL expired.
-		MissionHeartbeat.forget(client_uuid)
-		SocialHeartbeat.on_player_handed_over(client_uuid)  # their playtime here is posted, not kept for later
-		_release_carried_for_transfer(player)
-		_unseat_for_transfer(player)
-		player.queue_free()
+		_let_go_of_player(client_uuid, player)
 	players_newposition[client_uuid] = prep
+
+
+## [param player] belongs to another server from here on: forgotten, and the body freed.
+func _let_go_of_player(client_uuid: String, player: Node) -> void:
+	print("erase player (2): %s" % client_uuid)
+	players_list.erase(client_uuid)
+	_forget_player_moves(client_uuid)
+	# A hand-over, NOT a disembark: _unseat_for_transfer below nulls the seat and the seat flags
+	# must stay as they were until the destination server re-seats the player and calls
+	# on_player_live. Forget only the bookkeeping — a state left here would keep a body that has
+	# left this server inside every zone until the service's 30 s TTL expired.
+	MissionHeartbeat.forget(client_uuid)
+	SocialHeartbeat.on_player_handed_over(client_uuid)  # their playtime here is posted, not kept for later
+	_release_carried_for_transfer(player)
+	_unseat_for_transfer(player)
+	player.queue_free()
+
+
+## Send [param player] to [param local_pos] in the frame of [param frame_uuid], an object ANOTHER server
+## simulates: there is no node to put them under here (Player.server_teleport_to needs one). Horizon
+## creates them on the server whose zones hold that object, which fetches it if it has to (create_player).
+##
+## The caller makes sure the object exists and lies outside our zones (is_ours): Horizon never hands a
+## player back to the server that sends them, they would be on none.
+func hand_over_to(player: Node3D, frame_uuid: String, local_pos: Vector3) -> void:
+	if not is_instance_valid(player) or not players_list.has(player.client_uuid):
+		return
+	var client_uuid: String = player.client_uuid
+	print("[Server] player %s handed over to frame '%s' at local %s" % [client_uuid, frame_uuid, local_pos])
+	_let_go_of_player(client_uuid, player)
+	players_newposition[client_uuid] = {
+		"player_id": client_uuid,
+		"pos": {"x": local_pos.x, "y": local_pos.y, "z": local_pos.z},
+		"rot": {"x": 0.0, "y": 0.0, "z": 0.0},  # upright in that frame
+		"parent_id": frame_uuid,
+		"out_of_zone": serverinfo_uuid,
+	}
+
+
+## Keep [param node] (a player or a prop) here for [param for_ms] whatever zone it stands in: it is in the
+## middle of a trip made of several moves (Teleporter), and handed over between two of them it would miss
+## the rest. end_hand_over_hold ends it; the delay is for a trip that never gets there.
+func hold_hand_over(node: Node, for_ms: int) -> void:
+	var until: int = Time.get_ticks_msec() + for_ms
+	if node is Player:
+		players_list_creationdate[node.client_uuid] = until
+	elif "uuid" in node:
+		props_list_creationdate[str(node.uuid)] = until
+
+
+## The trip of [param node] is over (hold_hand_over): zone-checked again, from now. Its pose is published
+## once more, since a body at rest publishes nothing and the check goes with the moves.
+func end_hand_over_hold(node: Node3D) -> void:
+	if node is Player:
+		if not players_list.has(node.client_uuid):
+			return
+		players_list_creationdate[node.client_uuid] = 0
+		players_list_last_movement.erase(node.client_uuid)
+		node.emit_move()
+		return
+	var uuid: String = str(node.uuid) if "uuid" in node else ""
+	for type: String in props_list:
+		if type != "planets" and props_list[type].has(uuid):
+			props_list_creationdate.erase(uuid)
+			_on_prop_update(uuid, {"position": node.position}, type)
+			return
 
 ## The simulation's time (unix ms at start, then 1/60 s per physics step), see _sim_epoch_ms.
 func _sim_ms() -> float:
@@ -4596,6 +4651,14 @@ func _in_server_zones(node: Node3D, margin: float = 0.0) -> bool:
 	var local: Vector3 = node.global_position
 	if planet == null:
 		local += _anchor_offset(node)  # a place of its own world (LdSandbox): its true position
+	return is_ours(planet, local, margin)
+
+
+## Whether [param local] in [param planet]'s world (null = space, universe coordinates) lies in one of this
+## server's zones, [param margin] m of slack included. Everything does before Horizon sent any zone.
+func is_ours(planet: Planet, local: Vector3, margin: float = 0.0) -> bool:
+	if not _zones_initialized:
+		return true
 	for zone in server_zones:
 		if _zone_contains_node(zone, planet, local, margin):
 			return true

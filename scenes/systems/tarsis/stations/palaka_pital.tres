@@ -9,3 +9,4 @@ body_key = "tarsis_3"
 proper_name = "Palaka-Pital"
 altitude_m = 400000.0
 inclination_deg = 51.6
+arrival_local = Vector3(-42.5, 0.17586637973924124, -50.34)
