@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2gnje8div2ms"
-path="res://.godot/imported/dust_yardang_02_dust_yardang_02_basecolor.png-5c195f34111d29acfafae3d3534fed6c.ctex"
+path.bptc="res://.godot/imported/dust_yardang_02_dust_yardang_02_basecolor.png-5c195f34111d29acfafae3d3534fed6c.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e44cb8d8118559824c3287ab66eb3515"
@@ -14,12 +15,12 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/planets/tarsis_3/environment/dusty_plain/dust_yardang_02_dust_yardang_02_basecolor.png"
-dest_files=["res://.godot/imported/dust_yardang_02_dust_yardang_02_basecolor.png-5c195f34111d29acfafae3d3534fed6c.ctex"]
+dest_files=["res://.godot/imported/dust_yardang_02_dust_yardang_02_basecolor.png-5c195f34111d29acfafae3d3534fed6c.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

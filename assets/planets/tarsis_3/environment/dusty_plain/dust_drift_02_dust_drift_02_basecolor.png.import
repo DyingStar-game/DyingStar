@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cxgyiwfki0gik"
-path="res://.godot/imported/dust_drift_02_dust_drift_02_basecolor.png-58e312e071fcfef64982e36c693cd33c.ctex"
+path.bptc="res://.godot/imported/dust_drift_02_dust_drift_02_basecolor.png-58e312e071fcfef64982e36c693cd33c.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e902054cc0e1ef1cb9cd5ed4931ed895"
@@ -14,12 +15,12 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/planets/tarsis_3/environment/dusty_plain/dust_drift_02_dust_drift_02_basecolor.png"
-dest_files=["res://.godot/imported/dust_drift_02_dust_drift_02_basecolor.png-58e312e071fcfef64982e36c693cd33c.ctex"]
+dest_files=["res://.godot/imported/dust_drift_02_dust_drift_02_basecolor.png-58e312e071fcfef64982e36c693cd33c.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

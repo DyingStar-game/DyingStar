@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dbmvsmpr2txhg"
-path="res://.godot/imported/rocky_block_03_rocky_block_03_basecolor.png-da4c0554eafb3382225db69b290aae06.ctex"
+path.bptc="res://.godot/imported/rocky_block_03_rocky_block_03_basecolor.png-da4c0554eafb3382225db69b290aae06.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "5563c00e4c25db12df1b7c7fac60ef5f"
@@ -14,12 +15,12 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_03_rocky_block_03_basecolor.png"
-dest_files=["res://.godot/imported/rocky_block_03_rocky_block_03_basecolor.png-da4c0554eafb3382225db69b290aae06.ctex"]
+dest_files=["res://.godot/imported/rocky_block_03_rocky_block_03_basecolor.png-da4c0554eafb3382225db69b290aae06.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

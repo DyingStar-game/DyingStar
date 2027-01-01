@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://7m1a40otj8ei"
-path="res://.godot/imported/rocky_whaleback_02_rocky_whaleback_02_orm.png-ad8cb25554cc65eea3cff226b80691d8.ctex"
+path.s3tc="res://.godot/imported/rocky_whaleback_02_rocky_whaleback_02_orm.png-ad8cb25554cc65eea3cff226b80691d8.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "571654e63c75c7b0629dfc79e2be7378"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_02_rocky_whaleback_02_orm.png"
-dest_files=["res://.godot/imported/rocky_whaleback_02_rocky_whaleback_02_orm.png-ad8cb25554cc65eea3cff226b80691d8.ctex"]
+dest_files=["res://.godot/imported/rocky_whaleback_02_rocky_whaleback_02_orm.png-ad8cb25554cc65eea3cff226b80691d8.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -31,8 +32,8 @@ mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5
-roughness/mode=0
-roughness/src_normal=""
+roughness/mode=8
+roughness/src_normal="res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_02_rocky_whaleback_02_normal.png"
 process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
