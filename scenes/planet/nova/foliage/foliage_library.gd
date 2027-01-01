@@ -74,13 +74,24 @@ static func _pictures(mat: ShaderMaterial, files: Dictionary, dir: String) -> Ar
 			func(want: Array) -> bool: return ResourceLoader.exists(want[2]))
 
 
-## Lets go of every plant read, with their materials and pictures (Nova's view leaving a body): read again when named.
-static func forget() -> void:
+## Lets go of the plants read, with their materials and pictures: read again when named. [param left]: only those (path -> true), and
+## the pictures of the folders where no other plant is left. Empty: every one. Main thread.
+static func forget(left := {}) -> void:
 	_mutex.lock()
-	_plants.clear()
-	_materials.clear()
+	for path: String in _plants.keys():
+		if left.is_empty() or left.has(path):
+			_plants.erase(path)
+	var lived_in := {}
+	for path: String in _plants:
+		if not (_plants[path] as Dictionary).is_empty():
+			lived_in[path.get_base_dir()] = true
+	for dir: String in _materials.keys():
+		if not lived_in.has(dir):
+			_materials.erase(dir)
 	_mutex.unlock()
-	_undressed.clear()
+	for dir: String in _undressed.keys():
+		if not lived_in.has(dir):
+			_undressed.erase(dir)
 
 
 ## Whether the plant at [param path] stops anyone: it has a trunk (its scene's collision shape), or its .json says "solide" (roots

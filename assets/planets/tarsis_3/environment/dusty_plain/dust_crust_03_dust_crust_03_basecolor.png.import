@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cu3vjx6rqis4j"
-path="res://.godot/imported/dust_crust_03_dust_crust_03_basecolor.png-cc841a1e2a6081ef1b6735e74a3346c9.ctex"
+path.bptc="res://.godot/imported/dust_crust_03_dust_crust_03_basecolor.png-cc841a1e2a6081ef1b6735e74a3346c9.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2516109cc4845568a1aa2423edd6c539"
@@ -14,12 +15,12 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/planets/tarsis_3/environment/dusty_plain/dust_crust_03_dust_crust_03_basecolor.png"
-dest_files=["res://.godot/imported/dust_crust_03_dust_crust_03_basecolor.png-cc841a1e2a6081ef1b6735e74a3346c9.ctex"]
+dest_files=["res://.godot/imported/dust_crust_03_dust_crust_03_basecolor.png-cc841a1e2a6081ef1b6735e74a3346c9.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

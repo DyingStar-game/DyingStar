@@ -24,7 +24,7 @@ const TURN := 0.7
 const STEP := 5
 
 static var _mutex := Mutex.new()
-static var _wearers: Array[ShaderMaterial] = []
+static var _wearers: Dictionary[ShaderMaterial, String] = {}  # -> the piece it was first seen on
 
 
 ## What grows on the piece at [param path], whose mesh is [param mesh]: [[plant's mesh, places, its tier (VIEWS_M), from which scale
@@ -38,7 +38,7 @@ static func riders(path: String, mesh: Mesh) -> Array:
 		push_warning("[KarstTower] unreadable plants: %s" % beside)
 		return []
 	mesh.set_meta(TOWER_META, true)
-	_wear(mesh)
+	_wear(mesh, path)
 	var out: Array = []
 	for tier in mini((said as Array).size(), VIEWS_M.size()):
 		for model: String in said[tier]:
@@ -54,19 +54,22 @@ static func riders(path: String, mesh: Mesh) -> Array:
 ## The rocks' materials, which the banks of mist of the forest hide as they do its trees: FoliageField sets both.
 static func wearers() -> Array[ShaderMaterial]:
 	_mutex.lock()
-	var out := _wearers.duplicate()
+	var out: Array[ShaderMaterial] = []
+	out.assign(_wearers.keys())
 	_mutex.unlock()
 	return out
 
 
-## Lets go of the rocks' materials, with the body that is left (NovaScatter.forget_models).
-static func forget() -> void:
+## Lets go of the rocks' materials, with the body that is left (NovaScatter.forget_models: [param left], empty for every one).
+static func forget(left := {}) -> void:
 	_mutex.lock()
-	_wearers.clear()
+	for mat: ShaderMaterial in _wearers.keys():
+		if left.is_empty() or left.has(_wearers[mat]):
+			_wearers.erase(mat)
 	_mutex.unlock()
 
 
-static func _wear(mesh: Mesh) -> void:
+static func _wear(mesh: Mesh, path: String) -> void:
 	for surface in mesh.get_surface_count():
 		var mat := mesh.surface_get_material(surface) as ShaderMaterial
 		if mat == null:
@@ -74,7 +77,7 @@ static func _wear(mesh: Mesh) -> void:
 		_mutex.lock()
 		if not _wearers.has(mat):
 			mat.set_shader_parameter("gaps", load("res://scenes/planet/nova/foliage/foliage_gaps.png"))
-			_wearers.append(mat)
+			_wearers[mat] = path
 		_mutex.unlock()
 
 

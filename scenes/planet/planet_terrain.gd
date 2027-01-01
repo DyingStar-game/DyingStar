@@ -3152,6 +3152,8 @@ func _update_terrain() -> void:
 	# the player's sun + shadows drive the surface. A per-planet switch, so your whole planet (horizon too)
 	# stays local while other planets go celestial. Re-tag existing chunks only on a transition.
 	if not is_server:
+		if planet_lod < 3 and not Engine.is_editor_hint():
+			NOVA_MEMORY.arrived(self)
 		var next_star_dir := _compute_star_dir()
 		var star_dir_changed := not next_star_dir.is_equal_approx(_star_dir_world)
 		_star_dir_world = next_star_dir
@@ -6936,10 +6938,6 @@ func _prefetch_register_one(info: Dictionary, pipeline: Dictionary) -> void:
 
 
 # ------------------------------------------------------------------
-# Chunk lifecycle
-# ------------------------------------------------------------------
-
-# ------------------------------------------------------------------
 # Nova (scenes/planet/nova, docs/NOVA.md)
 # ------------------------------------------------------------------
 
@@ -6949,6 +6947,8 @@ var _nova_descs: Array = []
 const PLANTS_KEPT := preload("res://scenes/planet/nova/foliage/foliage_stand_ins.gd")
 ## The grass round the camera, on the kinds of zone that wear some.
 const GRASS_KEEPER := preload("res://scenes/planet/nova/grass/grass_keeper.gd")
+## CLIENT: one body's scatter in memory at a time.
+const NOVA_MEMORY := preload("res://scenes/planet/nova/nova_memory.gd")
 const NOVA_ROCKS := preload("res://scenes/planet/nova/nova_rock_collision.gd")
 ## SERVER: the trunks among them that the great cyclone throws down.
 const NOVA_BLOWN := preload("res://scenes/planet/nova/nova_blown.gd")
@@ -7012,6 +7012,7 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	body.material.set_shader_parameter("nova_evening", _nova_evening)
 	tk = _pl_mark("nova_material", tk)
 	data.nova = body
+	NOVA_MEMORY.follow(self, body)
 	_nova_read_descs(data)
 	_pl_mark("nova_descs", tk)
 	# A game the editor runs listens to the Nova dock (NovaLink). One body at a time: the first on the line,

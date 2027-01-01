@@ -350,6 +350,19 @@ treizième flou de la texture, et un mélange large des projections y laissait d
   triangles.
 - Le SPOM est à zéro sur le corindon rouge (retiré : l'effet se voyait trop).
 
+### Une planète à la fois en mémoire (01/01/2027)
+
+- Les modèles du scatter sont lus une fois et gardés (`NovaScatter.load_mesh`), avec leurs matières et leurs
+  images. Un joueur passé de Tarsis 3 à Tarsis 4 portait les deux planètes : 7,1 Go demandés à une RTX 2060
+  qui en a 6, et 10 images par seconde.
+- Quand la caméra est sur une planète (moins de `lod2_distance`) et que le scatter de celle-ci est lu,
+  `nova_memory.gd` rend celui des autres (`let_go_others`) : `NovaScatter.forget_models` n'oublie que les
+  modèles que la planète d'ici ne pose pas, et le terrain quitté lâche les siens.
+- De retour sur la planète quittée, son scatter est relu (`arrived`), sur un fil à part : les rochers
+  reviennent après cette lecture. Dans l'espace, rien n'est rendu tant qu'on n'arrive pas ailleurs.
+- Les images des rochers s'importent en « VRAM Compressed » : en « Lossless », une image de 2048 px prend
+  21 Mo de la carte au lieu de 5 (`test_nova_scatter_let_go.gd` le vérifie).
+
 ### Objets posés sur le triangle affiché
 
 - Le scatter prenait la hauteur du sol par un mélange lissé des quatre coins de la maille ; le terrain

@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dugjv4i2v0eo4"
-path="res://.godot/imported/sand_dune_ridge_03_sand_dune_ridge_03_basecolor.png-7bf275f9777c8daba8aa2be5e74639eb.ctex"
+path.bptc="res://.godot/imported/sand_dune_ridge_03_sand_dune_ridge_03_basecolor.png-7bf275f9777c8daba8aa2be5e74639eb.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9533a369d5becbbd2c10e312c89a9666"
@@ -14,12 +15,12 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_ridge_03_sand_dune_ridge_03_basecolor.png"
-dest_files=["res://.godot/imported/sand_dune_ridge_03_sand_dune_ridge_03_basecolor.png-7bf275f9777c8daba8aa2be5e74639eb.ctex"]
+dest_files=["res://.godot/imported/sand_dune_ridge_03_sand_dune_ridge_03_basecolor.png-7bf275f9777c8daba8aa2be5e74639eb.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

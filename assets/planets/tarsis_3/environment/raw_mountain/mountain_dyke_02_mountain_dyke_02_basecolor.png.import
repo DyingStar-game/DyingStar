@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7enujbgtyeqi"
-path="res://.godot/imported/mountain_dyke_02_mountain_dyke_02_basecolor.png-1cb689736c9473fc2432ba84745ef575.ctex"
+path.bptc="res://.godot/imported/mountain_dyke_02_mountain_dyke_02_basecolor.png-1cb689736c9473fc2432ba84745ef575.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "edab1b58e6e4b991ae4a7135d854cd65"
@@ -14,12 +15,12 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/planets/tarsis_3/environment/raw_mountain/mountain_dyke_02_mountain_dyke_02_basecolor.png"
-dest_files=["res://.godot/imported/mountain_dyke_02_mountain_dyke_02_basecolor.png-1cb689736c9473fc2432ba84745ef575.ctex"]
+dest_files=["res://.godot/imported/mountain_dyke_02_mountain_dyke_02_basecolor.png-1cb689736c9473fc2432ba84745ef575.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
