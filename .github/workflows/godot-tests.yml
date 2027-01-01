@@ -81,6 +81,31 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  # A shader the warm-up does not compile ahead (scenes/globals/warmup.gd) holds the picture the first time it is drawn, and
+  # nothing else says so. The job names each one left out, and where it goes. It also fails when the resource that shows the
+  # export every shader (scenes/globals/shader_bake.tres) is not up to date.
+  shader-warmup:
+    name: Every shader is warmed up
+    runs-on: dyingstar-runners
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # First: it takes a second, and needs nothing prepared
+      - name: The export sees every shader
+        run: python3 tools/generate_shader_bake.py --check
+
+      - name: Prepare the project
+        uses: ./.github/actions/prepare-tests
+
+      # The line it prints, not the engine's exit code alone: a script that does not compile would end well, having checked nothing.
+      - name: The warm-up compiles every shader
+        run: |
+          set -o pipefail
+          "$GODOT" --headless --path . res://tools/ci/shader_warmup_check.tscn 2>&1 | tee .godot/shader_warmup.log
+          grep -q "SHADER_WARMUP pass=true" .godot/shader_warmup.log
+
   # The C# twins reproduce GDScript bit for bit only while .NET's Math.Sin / Math.Atan2 return the
   # engine's own sin / atan2 bits. On Linux both are glibc; on Windows both should be the UCRT, and
   # this job is what says so. A Windows client whose terrain moved by one ulp would stand on a surface

@@ -228,3 +228,23 @@ func test_the_sky_shaders_are_loaded_and_compiled_ahead() -> void:
 
 func test_the_railway_module_is_loaded_ahead() -> void:
 	assert_has(Warmup.SCENES, RailwaySettings.MODULE_PATH, "the module RailwayTrack reads as a body is made")
+
+
+## The count shown at the first launch: its total is the lists' own, and it gets there.
+func test_it_counts_each_thing_once_all_of_it_is_compiled() -> void:
+	var warmup: Warmup = autofree(Warmup.new())
+	assert_eq(warmup.count(), Vector2i.ZERO, "before it knows what it has to do")
+	warmup._requested = true
+	warmup._wanted = 2
+	var total: int = 2 + 1 + Warmup.PERSON_DONE
+	assert_eq(warmup.count(), Vector2i(0, total), "two to load, the fixed surfaces, the person")
+	warmup._queue("nothing to compile", [], [], [])
+	assert_eq(warmup.count().x, 1)
+	warmup._queue("two", [[null, []]], [], [["compute", ""]])
+	warmup._queue(Warmup.FIXED, [[null, []]], [], [])
+	assert_eq(warmup.count().x, 1, "loaded is not compiled")
+	assert_eq(warmup._to_draw.size() + warmup._computes.size(), 3)
+	for entry: Array in warmup._to_draw + warmup._computes:
+		warmup._settle(entry[2])
+	warmup._person_step = Warmup.PERSON_DONE
+	assert_eq(warmup.count(), Vector2i(total, total), "all of it")

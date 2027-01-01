@@ -31,7 +31,7 @@ func test_what_an_arrival_draws_is_put_out_in_its_own_vertex_formats() -> void:
 func test_a_mesh_is_made_in_the_format_asked_for() -> void:
 	for format: int in [Surfaces.V, Surfaces.VUC, Surfaces.VU | Surfaces.COMPRESSED, Surfaces.CHUNK | Surfaces.SKIRT,
 			Surfaces.CHUNK | Surfaces.SKIRT_CRACKS | Surfaces.ROCKS]:
-		var made: int = Surfaces.mesh_of(format).surface_get_format(0)
+		var made: int = Surfaces.Formats.mesh_of(format).surface_get_format(0)
 		assert_eq(made & ~FORMAT_VERSION, format)
 
 

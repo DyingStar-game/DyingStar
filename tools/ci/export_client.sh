@@ -50,8 +50,8 @@ shared="$(dirname "$RUNNER_WORKSPACE")"
 image=dyingstar-export-bake
 stage="$RUNNER_TEMP/export-bake"
 log="$RUNNER_TEMP/export-$(basename "$output").log"
-# A baked export stores ~200 of these; a headless one none.
-min_baked=100
+# A baked export stores ~430 of these, 242 before scenes/globals/shader_bake.tres showed it every shader; a headless one none.
+min_baked=300
 case "${EXPORT_MODE:-release}" in
     release) export_flag=--export-release ;;
     debug) export_flag=--export-debug ;;
@@ -131,6 +131,6 @@ if [ "$status" -ne 0 ]; then
     exit "$status"
 fi
 if [ "$baked" -lt "$min_baked" ]; then
-    echo "::error::The export stored $baked baked shader files (~200 expected)"
+    echo "::error::The export stored $baked baked shader files (~430 expected)"
     exit 1
 fi

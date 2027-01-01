@@ -31,6 +31,18 @@ for every change, not the state of a feature.
   `intersect_ray()` and its siblings, which build a Dictionary or an Array at every call. A query that finds
   nothing returns false and leaves the result as the last hit wrote it: read it only on true. Enforced by
   `test/unit/test_no_legacy_space_queries.gd`.
+- **Every shader is compiled ahead by the warm-up.** One left out compiles the first time it is drawn and freezes the
+  game then. A new `.gdshader`, `.glsl` or shader written in a script goes in `scenes/globals/world_surfaces.gd`, unless a
+  scene `Warmup` loads already draws it:
+  - drawn on a mesh our code or a model makes: `BY_FORMAT`, with **every vertex format** it is drawn in (a pipeline is made
+    for one format: another one compiles in the game), checked on the real mesh in `test/unit/test_world_surfaces.gd`;
+  - drawn on one of Godot's own meshes: `BY_PRIMITIVE`; `particles`, `sky` or `canvas_item`: `BY_USE`;
+  - written in a script: `IN_CODE`; compute: `COMPUTE` / `COMPUTE_IN_CODE`.
+
+  Then `python3 tools/generate_shader_bake.py` (`scenes/globals/shader_bake.tres`, never edited by hand): the export only
+  bakes the shaders of a saved material, and this one holds them all. Enforced by the PR job "Every shader is warmed up";
+  locally `godot --headless --path . res://tools/ci/shader_warmup_check.tscn`. A shader the game never draws goes in that
+  check's `EXEMPT`, with the reason.
 - Lint with `gdlint` (rules in `gdlintrc`, 140 characters per line).
 - Unit tests are GUT, in `test/unit/`.
 
