@@ -17,7 +17,13 @@ extends RefCounted
 ## Nothing is added to the layouts for this: the cabin is read from the layout scene's own data,
 ## without instantiating it. A layout with no cabin, or a destination that is not a village's centre,
 ## is left to TeleportGround as before.
+##
+## The server that sends somebody does not know every village: it holds those near its players, and never
+## another server's. Horizon is asked for the one at the destination before leaving ([method ask]): without
+## it the trip ended on the centre again, in the depot.
 
+## The type of a village among the networked objects.
+const VILLAGE_TYPE: String = "poi_village"
 ## The cabin a layout is searched for.
 const CABIN_SCENE: String = "res://scenes/_universe/structures/buildings/teleporter/teleporter.tscn"
 ## From the cabin's origin to its doorway, along its own -Z (teleporter.tscn: Blockout / Doorway).
@@ -36,14 +42,18 @@ static var _cabins: Dictionary = {}
 ## Where a trip to [param dest] on [param planet] lands when it is a village's centre:
 ## {dest: the same destination moved in front of the village's cabin, cabin: that cabin's Transform3D
 ## in the planet's frame}. {} for anything else -- a typed-in point, a village without a cabin, a body
-## whose terrain knows no village.
-static func resolve(planet: Planet, dest: TeleportDestination) -> Dictionary:
+## whose terrain knows no village. [param told]: the village Horizon told of (ask), for one this server
+## does not know.
+static func resolve(planet: Planet, dest: TeleportDestination, told: Dictionary = {}) -> Dictionary:
 	if planet == null or planet.planet_terrain == null or planet.planet_data == null:
 		return {}
 	if dest.height_mode != TeleportDestination.Height.GROUND:
 		return {}  # an orbit over a village is not a visit to it
 	var dir: Vector3 = HEALPix.lonlat2vec(dest.lon, dest.lat)
-	var zone: Dictionary = zone_at(planet.planet_terrain.village_zones(), dir, planet.planet_data.radius)
+	var zones: Array = planet.planet_terrain.village_zones()
+	if not told.is_empty():
+		zones.append(told)
+	var zone: Dictionary = zone_at(zones, dir, planet.planet_data.radius)
 	if zone.is_empty():
 		return {}
 	var cabin: Variant = cabin_in_planet(zone)
@@ -53,6 +63,58 @@ static func resolve(planet: Planet, dest: TeleportDestination) -> Dictionary:
 	var moved := TeleportDestination.new(dest.label, dest.planet_name, front.x, front.y, dest.height,
 			dest.height_mode, dest.kind, dest.detail)
 	return {"dest": moved, "cabin": cabin}
+
+
+## Ask Horizon, through [param agent] (the game server), for the village [param dest] is the centre of.
+## [param told] is called once, later: with the village as [method resolve] takes it, its layout read, or
+## with {} when there is none. False, and nothing asked, when the trip cannot end in a village or there is
+## nobody to ask.
+static func ask(agent: Object, planet: Planet, dest: TeleportDestination, told: Callable) -> bool:
+	if agent == null or not agent.has_method("locate") or dest.height_mode != TeleportDestination.Height.GROUND:
+		return false
+	if planet == null or planet.planet_terrain == null or planet.planet_data == null:
+		return false
+	var at: Vector3 = HEALPix.lonlat2vec(dest.lon, dest.lat) * planet.planet_data.radius
+	agent.locate(VILLAGE_TYPE, planet.uuid, at, CENTRE_REACH_M, _on_located.bind(told))
+	return true
+
+
+static func _on_located(found: Dictionary, told: Callable) -> void:
+	var zone: Dictionary = zone_of(found)
+	if not zone.is_empty():
+		await _read_ahead(zone["layout"])
+	if told.is_valid():  # the cabin may have gone to sleep meanwhile
+		told.call(zone)
+
+
+## The village Horizon describes in [param found] (ServerInterest.locate), as PlanetTerrain.village_zones
+## gives one; {} when it is none, or has no layout.
+static func zone_of(found: Dictionary) -> Dictionary:
+	var data: Dictionary = found.get("object_data", {})
+	var layout: String = str(data.get("spawn_scene", ""))
+	var at: Vector3 = _vec(data.get("position"))
+	if layout == "" or at.is_zero_approx():
+		return {}
+	return {"local_pos": at, "basis": Basis.from_euler(_vec(data.get("rotation"))), "layout": layout}
+
+
+static func _vec(v: Variant) -> Vector3:
+	if not v is Dictionary:
+		return Vector3.ZERO
+	return Vector3(float(v.get("x", 0.0)), float(v.get("y", 0.0)), float(v.get("z", 0.0)))
+
+
+## Have the cabin of [param layout] known without stopping the server: a layout never read yet takes more
+## than a second, read on the spot.
+static func _read_ahead(layout: String) -> void:
+	var path: String = _res(layout)
+	if _cabins.has(path) or not ResourceLoader.exists(path) or ResourceLoader.load_threaded_request(path) != OK:
+		return
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	var packed := ResourceLoader.load_threaded_get(path) as PackedScene  # held until cabin_of has read it
+	if packed != null:
+		cabin_of(path)
 
 
 ## The village of [param zones] (PlanetTerrain.village_zones) whose centre [param dir] points at, on
@@ -106,7 +168,7 @@ static func landing_of(cabin: Transform3D) -> Vector3:
 static func cabin_of(scene_path: String) -> Variant:
 	if scene_path == "":
 		return null
-	var path: String = scene_path if scene_path.begins_with("res://") else "res://" + scene_path
+	var path: String = _res(scene_path)
 	if _cabins.has(path):
 		return _cabins[path]
 	var found: Variant = null
@@ -115,6 +177,10 @@ static func cabin_of(scene_path: String) -> Variant:
 		found = _cabin_in(packed.get_state())
 	_cabins[path] = found
 	return found
+
+
+static func _res(scene_path: String) -> String:
+	return scene_path if scene_path.begins_with("res://") else "res://" + scene_path
 
 
 ## The transform of the first node of [param state] that instances the cabin directly under the root.

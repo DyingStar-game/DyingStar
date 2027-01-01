@@ -160,3 +160,41 @@ func test_publishes_never_acknowledged_are_bounded() -> void:
 		_interest._publish({}, i)
 	assert_eq(_interest._in_flight.size(), _interest.IN_FLIGHT_MAX)
 	assert_true(_interest._in_flight.has(_interest._seq), "the latest is kept")
+
+
+# ---------------------------------------------------------------------------
+# What stands at a point, whoever simulates it (props/locate)
+# ---------------------------------------------------------------------------
+
+func test_a_locate_is_asked_and_its_answer_reaches_who_asked_once() -> void:
+	var got: Array = []
+	_interest.locate("poi_village", "p1", Vector3(1, 2, 3), 30.0, func(o: Dictionary) -> void: got.append(o))
+	var sent: Dictionary = _sent.filter(func(m: Dictionary) -> bool: return m["event"] == "locate")[0]
+	assert_eq(sent["namespace"], "props")
+	assert_eq(sent["data"]["object_type"], "poi_village")
+	assert_eq(sent["data"]["point"], {"planet": "p1", "x": 1.0, "y": 2.0, "z": 3.0})
+	assert_eq(sent["data"]["within"], 30.0)
+	_interest.on_located({"request_id": "someone else's", "object": {"object_uuid": "x"}})
+	assert_eq(got, [])
+	_interest.on_located({"request_id": sent["data"]["request_id"], "object": {"object_uuid": "v"}})
+	_interest._on_locate_late(sent["data"]["request_id"])
+	assert_eq(got, [{"object_uuid": "v"}], "once: the delay finds it answered")
+
+
+func test_a_given_object_is_asked_by_its_uuid_alone() -> void:
+	var got: Array = []
+	_interest.locate_object("u1", func(o: Dictionary) -> void: got.append(o))
+	var data: Dictionary = _sent[-1]["data"]
+	assert_eq(data, {"object_uuid": "u1", "request_id": data["request_id"]})
+	_interest.on_located({"request_id": data["request_id"], "object": {"world": {"planet": ""}}})
+	assert_eq(got, [{"world": {"planet": ""}}])
+
+
+func test_a_locate_finding_nothing_or_never_answered_says_so() -> void:
+	var got: Array = []
+	_interest.locate("poi_village", "p1", Vector3.ONE, 30.0, func(o: Dictionary) -> void: got.append(o))
+	_interest.on_located({"request_id": _sent[-1]["data"]["request_id"], "object": null})
+	assert_eq(got, [{}], "nothing there")
+	_interest.locate("poi_village", "p1", Vector3.ONE, 30.0, func(o: Dictionary) -> void: got.append(o))
+	_interest._on_locate_late(_sent[-1]["data"]["request_id"])
+	assert_eq(got, [{}, {}], "an older Horizon: the trip goes on without it")

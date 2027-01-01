@@ -161,3 +161,89 @@ func test_the_nearest_of_two_villages_answers() -> void:
 			"layout": FACTORY}
 	var found: Dictionary = VillageArrival.zone_at([other, near], CENTRE.normalized(), RADIUS_M)
 	assert_eq(found.get("layout", ""), VILLAGE)
+
+
+# ---------------------------------------------------------------------------
+# A village this server does not know: Horizon is asked
+# ---------------------------------------------------------------------------
+
+## The game server as VillageArrival sees it: what it was asked, and who waits.
+class _Agent extends Node:
+	var asked: Array = []
+	var told: Callable
+
+	func locate(type: String, planet_uuid: String, local: Vector3, within: float, done: Callable) -> void:
+		asked.append([type, planet_uuid, local, within])
+		told = done
+
+
+## A planet whose terrain knows no village.
+func _planet_without_villages() -> Planet:
+	var planet: Planet = autofree(Planet.new())
+	planet.uuid = "planet-a"
+	planet.planet_data = PlanetData.new()
+	planet.planet_data.radius = RADIUS_M
+	planet.planet_terrain = autofree(PlanetTerrain.new())
+	return planet
+
+
+func _centre_dest(mode := TeleportDestination.Height.GROUND) -> TeleportDestination:
+	var at: Vector2 = HEALPix.vec2lonlat(CENTRE.normalized())
+	return TeleportDestination.new("M0017", "a", at.x, at.y, 2.0, mode)
+
+
+## What Horizon says of the village: its data as it stores them, its ground 2 km above the radius.
+func _from_horizon() -> Dictionary:
+	var at: Vector3 = CENTRE.normalized() * (RADIUS_M + 2000.0)
+	return {"object_uuid": "v", "object_type": "poi_village", "object_data": {
+		"position": {"x": at.x, "y": at.y, "z": at.z}, "rotation": {"x": -0.3, "y": 0.545, "z": -1.117},
+		"spawn_scene": VILLAGE.trim_prefix("res://")}}
+
+
+## THE regression: nobody near M0017, or another server's, and the trip ended on its centre, in the depot.
+func test_an_unknown_village_is_asked_for_and_the_trip_ends_at_its_cabin() -> void:
+	var planet := _planet_without_villages()
+	var dest := _centre_dest()
+	assert_eq(VillageArrival.resolve(planet, dest), {}, "this server knows no village there")
+	var agent: _Agent = autofree(_Agent.new())
+	var got: Array = []
+	assert_true(VillageArrival.ask(agent, planet, dest, func(zone: Dictionary) -> void: got.append(zone)))
+	assert_eq(agent.asked[0][0], "poi_village")
+	assert_eq(agent.asked[0][1], "planet-a")
+	assert_almost_eq((agent.asked[0][2] as Vector3).normalized().distance_to(CENTRE.normalized()), 0.0, 1e-6)
+	VillageArrival._cabins.clear()  # a layout this server never read: read by a loader thread
+	agent.told.call(_from_horizon())
+	assert_eq(got, [], "the server goes on meanwhile")
+	await wait_until(func() -> bool: return not got.is_empty(), 30.0)
+	assert_eq(got.size(), 1)
+	assert_true(VillageArrival._cabins.has(VILLAGE), "its cabin is known by then")
+	var arrival: Dictionary = VillageArrival.resolve(planet, dest, got[0])
+	var moved: TeleportDestination = arrival["dest"]
+	var away_m: float = HEALPix.lonlat2vec(moved.lon, moved.lat).angle_to(CENTRE.normalized()) * RADIUS_M
+	var in_layout: Vector3 = VillageArrival.landing_of(VillageArrival.cabin_of(VILLAGE))
+	assert_almost_eq(away_m, Vector2(in_layout.x, in_layout.z).length(), 0.5, "before the cabin's door")
+
+
+func test_no_village_there_and_the_trip_goes_where_it_was_asked() -> void:
+	var agent: _Agent = autofree(_Agent.new())
+	var planet := _planet_without_villages()
+	var got: Array = []
+	VillageArrival.ask(agent, planet, _centre_dest(), func(zone: Dictionary) -> void: got.append(zone))
+	agent.told.call({})
+	assert_eq(got, [{}])
+	assert_eq(VillageArrival.resolve(planet, _centre_dest(), {}), {})
+
+
+func test_nothing_is_asked_for_an_orbit_or_without_a_server() -> void:
+	var agent: _Agent = autofree(_Agent.new())
+	var planet := _planet_without_villages()
+	var nobody := func(_zone: Dictionary) -> void: pass
+	assert_false(VillageArrival.ask(agent, planet, _centre_dest(TeleportDestination.Height.SEA), nobody))
+	assert_false(VillageArrival.ask(null, planet, _centre_dest(), nobody))
+	assert_eq(agent.asked, [])
+
+
+func test_what_is_not_a_placed_village_is_none() -> void:
+	assert_eq(VillageArrival.zone_of({}), {})
+	assert_eq(VillageArrival.zone_of({"object_data": {"position": {"x": 1.0, "y": 2.0, "z": 3.0}}}), {}, "no layout")
+	assert_eq(VillageArrival.zone_of({"object_data": {"spawn_scene": VILLAGE, "position": null}}), {})
