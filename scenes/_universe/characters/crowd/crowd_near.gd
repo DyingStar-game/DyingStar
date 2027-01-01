@@ -272,6 +272,8 @@ static var _reserve_seed := 0
 
 func _ready() -> void:
 	for slot in _reserve:
+		if not is_instance_valid(slot.puppet):
+			continue  # a release build does not check: adding a freed puppet crashes the game
 		add_child(slot.puppet)
 		slot.anim.pause()
 		_slots.append(slot)
@@ -280,18 +282,34 @@ func _ready() -> void:
 	_reserve = []
 
 
+## Keep the puppets for the next village, this one is going. The client calls it before it takes the village apart a leaf at a
+## time (client.gd _retire): at PREDELETE they would be freed already. Nothing when a reserve is kept: these go with the village.
+func set_aside() -> void:
+	if not _reserve.is_empty():
+		return
+	_waiting.clear()
+	_by_citizen.clear()
+	_covered.clear()
+	var kept: Array[Slot] = []
+	for slot in _slots:
+		if not is_instance_valid(slot.puppet) or slot.puppet.get_parent() != self:
+			continue
+		if slot.citizen >= 0:
+			slot.citizen = -1
+			slot.shown = false
+			slot.clip = &""
+			slot.puppet.visible = false
+		remove_child(slot.puppet)
+		kept.append(slot)
+	_slots = []
+	_reserve = kept
+	_reserve_seed = _seed
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE and _reserve.is_empty() and Engine.get_main_loop() is SceneTree \
+	if what == NOTIFICATION_PREDELETE and Engine.get_main_loop() is SceneTree \
 			and (Engine.get_main_loop() as SceneTree).root.is_inside_tree():
-		for slot in _slots:
-			if slot.citizen >= 0:
-				slot.citizen = -1
-				slot.shown = false
-				slot.clip = &""
-				slot.puppet.visible = false
-			remove_child(slot.puppet)
-		_reserve = _slots
-		_reserve_seed = _seed
+		set_aside()
 
 
 ## Free the puppets kept from a village that is gone (the game leaves the world).
