@@ -3685,6 +3685,14 @@ func locate(object_type: String, planet_uuid: String, local: Vector3, within: fl
 	_interest.locate(object_type, planet_uuid, local, within, told)
 
 
+## Where the object [param uuid] is, whichever server simulates it (ServerInterest.locate_object).
+func locate_object(uuid: String, told: Callable) -> void:
+	if _interest == null:
+		told.call({})
+		return
+	_interest.locate_object(uuid, told)
+
+
 ## server/located (ServerNetwork).
 func interest_located(message: Dictionary) -> void:
 	_interest.on_located(message.get("data", {}))
@@ -4676,6 +4684,16 @@ func is_ours(planet: Planet, local: Vector3, margin: float = 0.0) -> bool:
 		if _zone_contains_node(zone, planet, local, margin):
 			return true
 	return false
+
+
+## The same for a place as Horizon tells it ([method locate_object]): {planet: its uuid, "" for space, x, y, z}.
+## On a planet we do not hold, it is not ours.
+func is_ours_at(world: Dictionary) -> bool:
+	var uuid: String = str(world.get("planet", ""))
+	var planet := props_list["planets"].get(uuid) as Planet
+	if uuid != "" and planet == null:
+		return false
+	return is_ours(planet, _stream_vec(world))
 
 
 ## A prop frozen because ANOTHER server simulates it. The meta remembers the state the freeze

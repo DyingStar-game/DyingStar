@@ -65,6 +65,18 @@ func test_what_is_ours_is_read_from_the_zones() -> void:
 	assert_true(_srv.is_ours(null, Vector3.ZERO), "no zone told yet: a single server")
 
 
+## The same, for a place as Horizon tells it.
+func test_a_place_told_by_horizon_is_ours_or_not() -> void:
+	_srv.props_list["planets"]["planet-a"] = _planet
+	assert_true(_srv.is_ours_at({"planet": "planet-a", "x": 0.0, "y": 0.0, "z": -10.0}))
+	assert_false(_srv.is_ours_at({"planet": "planet-a", "x": 0.0, "y": 0.0, "z": 10.0}))
+	assert_false(_srv.is_ours_at({"planet": "unknown", "x": 0.0, "y": 0.0, "z": -10.0}), "a planet we do not hold")
+	assert_false(_srv.is_ours_at({"planet": "", "x": 0.0, "y": -1.5e11, "z": 0.0}), "space")
+	_srv.server_zones.append({"id": "s", "world": "space", "bounds": null})
+	assert_true(_srv.is_ours_at({"planet": "", "x": 0.0, "y": -1.5e11, "z": 0.0}))
+	_srv.props_list["planets"].erase("planet-a")
+
+
 func test_a_player_handed_to_a_frame_we_do_not_hold() -> void:
 	var player := _player("p1")
 	_srv.hand_over_to(player, "station-1", Vector3(1, 2, 3))

@@ -181,6 +181,15 @@ func test_a_locate_is_asked_and_its_answer_reaches_who_asked_once() -> void:
 	assert_eq(got, [{"object_uuid": "v"}], "once: the delay finds it answered")
 
 
+func test_a_given_object_is_asked_by_its_uuid_alone() -> void:
+	var got: Array = []
+	_interest.locate_object("u1", func(o: Dictionary) -> void: got.append(o))
+	var data: Dictionary = _sent[-1]["data"]
+	assert_eq(data, {"object_uuid": "u1", "request_id": data["request_id"]})
+	_interest.on_located({"request_id": data["request_id"], "object": {"world": {"planet": ""}}})
+	assert_eq(got, [{"world": {"planet": ""}}])
+
+
 func test_a_locate_finding_nothing_or_never_answered_says_so() -> void:
 	var got: Array = []
 	_interest.locate("poi_village", "p1", Vector3.ONE, 30.0, func(o: Dictionary) -> void: got.append(o))

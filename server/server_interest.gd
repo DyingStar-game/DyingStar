@@ -229,15 +229,25 @@ func on_fetch_done(data: Dictionary) -> void:
 
 ## Ask Horizon which object of [param object_type] stands within [param within] m of the vertical of
 ## [param local] on [param planet_uuid], in our zones or not: [param told] is called once with {object_uuid,
-## object_type, object_data}, or {} when there is none or no answer in time (an older Horizon). Only told:
-## nothing is created here. Needed whatever the mode: whole zones are still only ours.
+## object_type, world: {planet ("" = space), x, y, z}, object_data}, or {} when there is none or no answer in
+## time (an older Horizon). Only told: nothing is created here. Needed whatever the mode: whole zones are
+## still only ours.
 func locate(object_type: String, planet_uuid: String, local: Vector3, within: float, told: Callable) -> void:
+	_ask_where({"object_type": object_type, "within": within,
+		"point": {"planet": planet_uuid, "x": local.x, "y": local.y, "z": local.z}}, told)
+
+
+## The same for a given object, [param uuid]: whether it still exists, and in which world it is.
+func locate_object(uuid: String, told: Callable) -> void:
+	_ask_where({"object_uuid": uuid}, told)
+
+
+func _ask_where(what: Dictionary, told: Callable) -> void:
 	_locates_asked += 1
 	var request_id: String = str(_locates_asked)
 	_locates[request_id] = told
-	ServerNetwork.send_message({"namespace": "props", "event": "locate", "data": {"request_id": request_id,
-		"object_type": object_type, "within": within,
-		"point": {"planet": planet_uuid, "x": local.x, "y": local.y, "z": local.z}}}, "locate")
+	what["request_id"] = request_id
+	ServerNetwork.send_message({"namespace": "props", "event": "locate", "data": what}, "locate")
 	var timer: SceneTreeTimer = (Engine.get_main_loop() as SceneTree).create_timer(LOCATE_TIMEOUT_S)
 	timer.timeout.connect(_on_locate_late.bind(request_id))
 
@@ -249,7 +259,7 @@ func on_located(data: Dictionary) -> void:
 
 func _on_locate_late(request_id: String) -> void:
 	if _locates.has(request_id):
-		push_warning("[Interest] Horizon did not say what stands there within %.0f s" % LOCATE_TIMEOUT_S)
+		push_warning("[Interest] Horizon did not say within %.0f s what stands there, or where it is" % LOCATE_TIMEOUT_S)
 		_tell(request_id, {})
 
 
