@@ -49,6 +49,12 @@ const HTTP_CLIENT := preload("res://ui/services/http_client.gd")
 ## Seconds between two full re-pushes. The service expires a state after 30 s, so one beat of slack
 ## absorbs a single failed call without every standing player dropping out of their mission list.
 const INTERVAL_S: float = 10.0
+## Seconds between two looks for a move ordered from the admin map (PlayerMoves): short, someone waits for it.
+const MOVES_INTERVAL_S: float = 3.0
+const PLAYER_MOVES_SCRIPT := "res://server/player_moves.gd"
+## Seconds between two reports of what this server holds to the admin map (MapReport).
+const MAP_INTERVAL_S: float = 20.0
+const MAP_REPORT_SCRIPT := "res://server/map_report.gd"
 ## Seconds between two looks at the simulator's inspection sites to lay on the ground (InspectionGround),
 ## and before the first, once the planets are there: sites are made once per village, rarely one waits.
 const GROUND_INTERVAL_S: float = 300.0
@@ -128,6 +134,9 @@ var _timer: Timer = null
 ## player uuid -> {onFoot: bool, passenger: bool}. The authority for the two seat flags: set when
 ## the player becomes live, flipped by the seat hooks, never read back off the node.
 var _seat: Dictionary = {}
+## player uuid -> their body, for the moves ordered from the admin map.
+var _bodies: Dictionary = {}
+var _moving := false
 ## player uuid -> {goodType: quantity}. What this player physically has with them RIGHT NOW (in hand,
 ## or in a bay of the vehicle they are in) — NOT what they own. The owning quantity is
 ## service-inventory's `carried` column and answers to `available`; the two answer different
@@ -176,6 +185,8 @@ func _ready() -> void:
 	_timer.autostart = true
 	_timer.timeout.connect(_on_timer)
 	add_child(_timer)
+	_every(MOVES_INTERVAL_S, _take_moves)
+	_every(MAP_INTERVAL_S, _report_map)
 	get_tree().create_timer(GROUND_FIRST_S).timeout.connect(_lay_inspection_sites)
 	var ground := Timer.new()
 	ground.wait_time = GROUND_INTERVAL_S
@@ -257,6 +268,7 @@ func on_player_live(player_id: String, node: Node3D) -> void:
 	if not _accepts(player_id, node):
 		return
 	_seat[player_id] = seat_state_of(node)
+	_bodies[player_id] = node
 	_request_flush()
 
 
@@ -282,6 +294,7 @@ func on_player_dismounted(player_id: String) -> void:
 ## A player left this server for good: clean quit, or a hand-over freeing the body here. Their state
 ## must not linger — the next server pushes their own.
 func forget(player_id: String) -> void:
+	_bodies.erase(player_id)
 	_seat.erase(player_id)
 	_carried.erase(player_id)
 	_sent.erase(player_id)
@@ -440,6 +453,29 @@ func mission_internal(method: HTTPClient.Method, path: String, body: Variant) ->
 ## The same, for the universe simulator's internal API.
 func usim_internal(method: HTTPClient.Method, path: String, body: Variant) -> Dictionary:
 	return await _internal(_usim_url != "" and _is_active(), _usim_url, method, path, body)
+
+
+func _every(seconds: float, what: Callable) -> void:
+	var timer := Timer.new()
+	timer.wait_time = seconds
+	timer.autostart = true
+	timer.timeout.connect(what)
+	add_child(timer)
+
+
+## Say what this server holds (zones, caves) to the admin map.
+func _report_map() -> void:
+	if _usim_url != "" and _is_active():
+		await load(MAP_REPORT_SCRIPT).sync(usim_internal, NetworkOrchestrator.network_agent)
+
+
+## Carry out the moves ordered from the admin map for the players this server holds.
+func _take_moves() -> void:
+	if _usim_url == "" or not _is_active() or _moving:
+		return
+	_moving = true
+	await load(PLAYER_MOVES_SCRIPT).sync(usim_internal, _bodies)
+	_moving = false
 
 
 ## Tell the simulator the machines loaded and take which are broken down (services ADR 0020).
