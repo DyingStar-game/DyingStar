@@ -1262,20 +1262,29 @@ func _arrays_spec() -> Array:
 			["nova_normal", _normal_paths, Color(0.5, 0.5, 1.0)]]
 
 
-## The arrays of [param spec] (_arrays_spec): shader parameter -> Texture2DArray. Any thread.
+## The arrays of [param spec] (_arrays_spec): shader parameter -> Texture2DArray. Any thread. One whose textures are all
+## compressed alike keeps their own blocks (_compressed_layers), the others are fitted in RGBA8: those of tarsis_3 and
+## tarsis_4 alone took 450 MB of a card of 6 GB that way (2027-01-02).
 static func _texture_arrays(spec: Array) -> Dictionary:
-	var paths := PackedStringArray()
-	var fallbacks: Array[Color] = []
-	for a: Array in spec:
-		for path: String in a[1]:
-			paths.append(path)
-			fallbacks.append(a[2])
-	var layers := _layer_images(paths, fallbacks)
 	var made := {}
-	var at := 0
+	var sources: Array[Image] = []
+	var fallbacks: Array[Color] = []
+	var fitted: Array = []
 	for a: Array in spec:
+		var read := _read_layers(a[1])
+		var layers := _compressed_layers(read)
+		if not layers.is_empty():
+			made[a[0]] = _texture_array(layers, a[2])
+			continue
+		fitted.append(a)
+		for image in read:
+			sources.append(image)
+			fallbacks.append(a[2])
+	var images := _layer_images(sources, fallbacks)
+	var at := 0
+	for a: Array in fitted:
 		var n := (a[1] as PackedStringArray).size()
-		made[a[0]] = _texture_array(layers.slice(at, at + n), a[2])
+		made[a[0]] = _texture_array(images.slice(at, at + n), a[2])
 		at += n
 	return made
 
@@ -1298,18 +1307,44 @@ static func _texture_array(images: Array[Image], fallback: Color) -> Texture2DAr
 	return arr
 
 
-## The layer of every texture of [param paths], TEX_SIZE square with its mipmaps; [param fallbacks]' flat colour
-## for one that does not load. Read on the calling thread, fitted on the workers, all at once: one at a time on
-## the main thread, the 2048 and 4096 px ones took 2.1 s when the body opened (tarsis_3, 2026-11-24). Called from
+## The image of every texture of [param paths], read on the calling thread; null for one that does not load. Called from
 ## a worker, the main thread must not wait for it without flushing the RenderingServer (join_textures).
-static func _layer_images(paths: PackedStringArray, fallbacks: Array[Color]) -> Array[Image]:
+static func _read_layers(paths: PackedStringArray) -> Array[Image]:
+	var images: Array[Image] = []
+	for path in paths:
+		var tex := load(path) as Texture2D
+		images.append(tex.get_image() if tex != null else null)
+	return images
+
+
+## [param sources] as the layers of one array without working a pixel out: the blocks the import made, from the mipmap
+## TEX_SIZE wide down. None when one of them is missing, too small, without mipmaps, not square, or in another format than
+## the first (an array has one): a game that is exported cannot compress an image itself.
+static func _compressed_layers(sources: Array[Image]) -> Array[Image]:
+	var layers: Array[Image] = []
+	for source in sources:
+		if source == null or not source.is_compressed() or not source.has_mipmaps() or source.get_format() != sources[0].get_format() \
+				or source.get_width() != source.get_height():
+			return []
+		var level := 0
+		while source.get_width() >> level > TEX_SIZE:
+			level += 1
+		if source.get_width() >> level != TEX_SIZE:
+			return []
+		layers.append(source if level == 0 else Image.create_from_data(TEX_SIZE, TEX_SIZE, true, source.get_format(),
+				source.get_data().slice(source.get_mipmap_offset(level))))
+	return layers
+
+
+## The layer of every image of [param sources], TEX_SIZE square with its mipmaps, in RGBA8; [param fallbacks]' flat colour
+## for a null one. Fitted on the workers, all at once: one at a time on the main thread, the 2048 and 4096 px ones took
+## 2.1 s when the body opened (tarsis_3, 2026-11-24).
+static func _layer_images(sources: Array[Image], fallbacks: Array[Color]) -> Array[Image]:
 	var slots: Array = []  # [image] per layer, each its own array: a worker writes its slot alone
 	var read: Array[bool] = []  # false: the flat colour, already a layer
-	for i in paths.size():
-		var tex := load(paths[i]) as Texture2D
-		var img: Image = tex.get_image() if tex != null else null
+	for img in sources:
 		read.append(img != null)
-		slots.append([img if img != null else _flat_image(fallbacks[i])])
+		slots.append([img if img != null else _flat_image(fallbacks[slots.size()])])
 	var fit := func(i: int) -> void:
 		if read[i]:
 			slots[i][0] = _fit_layer(slots[i][0])

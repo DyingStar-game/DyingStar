@@ -387,6 +387,17 @@ treizième flou de la texture, et un mélange large des projections y laissait d
 - Ce que les rayons ne savent pas : la couleur exacte d'une matière (ils en ont une seule par surface), la lueur des
   shaders faits maison, les objets de moins de 25 cm environ. Ils traversent le verre, et un personnage est pour eux une capsule.
 
+### Le sol et les forêts tiennent moins de place (02/01/2027)
+
+- Les tableaux de textures du sol gardent les blocs compressés par l'import, à partir du mipmap de 1 024 px
+  (`NovaBody._compressed_layers`), au lieu d'être refaits en RGBA8 au lancement. Un tableau n'a qu'un format :
+  une seule texture importée en « Lossless », ou dans un autre format que les autres, et tout le tableau repasse
+  en RGBA8, huit fois plus lourd en couleur (`test_nova_ground_arrays.gd` le vérifie pour Tarsis 3 et Tarsis 4).
+- Un dossier de plantes (`coast`, `jungle`, `temperate`) dont plus aucun bloc n'est dans le champ depuis 30 s
+  (`LEFT_MS`, `foliage_field.gd`) rend ses images, ses listes et ses matières. Elles sont relues quand on y revient.
+- Mesuré sur une RTX 3080 en 1080p, « Moyen », après la jungle puis la forêt tempérée : 4 555 Mo avant,
+  3 668 Mo après à la Cascade géante. Les deux forêts voisines d'un même lieu restent chargées ensemble.
+
 ### Objets posés sur le triangle affiché
 
 - Le scatter prenait la hauteur du sol par un mélange lissé des quatre coins de la maille ; le terrain

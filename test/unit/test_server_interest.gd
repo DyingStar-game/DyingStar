@@ -77,6 +77,110 @@ func test_points_are_published_when_they_change_enough() -> void:
 	assert_eq(_published().size(), 3, "a new player")
 
 
+## A body of the physics world going at [param velocity], child of [param parent] (the world when null).
+func _rolling(velocity: Vector3, parent: Node = null) -> RigidBody3D:
+	var body := RigidBody3D.new()
+	(parent if parent != null else _agent).add_child(body)
+	body.linear_velocity = velocity
+	return body
+
+
+## A walking player at [param at]: they go by themselves, or as what carries them.
+func _walker(at: Vector3, velocity: Vector3, carrier: Node = null) -> CharacterBody3D:
+	var body := CharacterBody3D.new()
+	(carrier if carrier != null else _agent).add_child(body)
+	body.global_position = at
+	body.velocity = velocity
+	_agent.players_list[str(body.get_instance_id())] = body
+	_agent.planet_of[body] = "p1"
+	return body
+
+
+## Horizon reads what lies ahead from its database before the player gets there: it must know how fast they go.
+func test_each_point_says_how_fast_it_goes() -> void:
+	var truck := _rolling(Vector3(30, 0, 0))
+	var ship := _rolling(Vector3(0, 0, -83))
+	_walker(Vector3.ZERO, Vector3(0, 0, 5))  # on foot
+	_walker(Vector3.ZERO, Vector3(0, 9000, 0))  # god mode: its own velocity too
+	_walker(Vector3.ZERO, Vector3(1, 1, 1), truck)  # at the wheel
+	_walker(Vector3.ZERO, Vector3.ZERO, _rolling(Vector3.ZERO, ship))  # in a truck parked in a ship that flies
+	_walker(Vector3.ZERO, Vector3(0.5, 0, 0))  # as good as still
+	_walker(Vector3.ZERO, Vector3(NAN, 0, 0))
+	_interest.tick()
+	var told: Array = (_published()[0]["data"]["points"] as Array).map(func(p: Dictionary) -> Variant:
+		return Vector3(p["vx"], p["vy"], p["vz"]) if p.has("vx") else null)
+	assert_eq(told, [Vector3(0, 0, 5), Vector3(0, 9000, 0), Vector3(30, 0, 0), Vector3(0, 0, -83), null, null])
+
+
+## Nothing is read around who flies too fast. When they stop dead they have not moved since the last publish,
+## and nothing else would ask for what stands around them.
+func test_who_stops_is_published_again_without_having_moved() -> void:
+	var flying := _walker(Vector3(100, 0, 0), Vector3(10000, 0, 0))
+	_interest.tick()
+	flying.velocity = Vector3(9990, 0, 0)
+	_interest.tick()
+	assert_eq(_published().size(), 1, "about as fast")
+	flying.velocity = Vector3.ZERO
+	_interest.tick()
+	assert_eq(_published().size(), 2, "stopped")
+	assert_false((_published()[1]["data"]["points"][0] as Dictionary).has("vx"))
+
+
+## Horizon could not read what stands around some points: that is not "nothing stands there".
+func test_skipped_points_are_not_covered_and_are_asked_again() -> void:
+	_player(Vector3(100, 0, 0))
+	_player(Vector3(5000, 0, 0))
+	_interest.tick()
+	# As JSON brings it: every number is a float.
+	_interest.on_ready(JSON.parse_string('{"seq": %d, "mode": "near", "skipped": [1]}' % _interest._seq))
+	assert_true(_interest.covered("p1", Vector3(100, 0, 0)))
+	assert_false(_interest.covered("p1", Vector3(5000, 0, 0)), "skipped: what stands there is not known")
+	_interest.min_interval_ms = 1000
+	_interest.tick()
+	assert_eq(_published().size(), 1, "not before the usual delay")
+	_interest._last_publish_ms -= 1000
+	_interest.tick()
+	assert_eq(_published().size(), 2, "asked again, though nobody moved")
+	assert_eq(_published()[1]["data"]["points"].size(), 2, "the whole set, as ever")
+	_interest.on_ready({"seq": _interest._seq, "mode": "near", "skipped": []})
+	assert_true(_interest.covered("p1", Vector3(5000, 0, 0)))
+	_interest._last_publish_ms -= 1000
+	_interest.tick()
+	assert_eq(_published().size(), 2, "nothing left to ask")
+
+
+## Horizon restarted, and nobody moves: it must get the points all the same, and what the previous one had
+## sent says nothing of what this one has read.
+func test_a_horizon_that_connects_again_gets_everything_again() -> void:
+	_player(Vector3(100, 0, 0))
+	_interest.tick()
+	_interest.on_ready({"seq": 1, "mode": "near"})
+	_interest.tick()
+	assert_eq(_published().size(), 1)
+	_interest.reset()
+	assert_false(_interest.covered("p1", Vector3(100, 0, 0)))
+	assert_true(_interest.active, "still by interest: nothing is taken for missing meanwhile")
+	_interest.tick()
+	assert_eq(_published().size(), 2)
+	assert_gt(int(_published()[1]["data"]["seq"]), 1, "a late answer to the previous one acknowledges nothing")
+	_interest.on_ready({"seq": 2, "mode": "near"})
+	assert_true(_interest.covered("p1", Vector3(100, 0, 0)))
+
+
+## What a server makes for itself at start (LdSandbox) comes before Horizon tells its mode, and would replace
+## the one of the database.
+func test_a_spawn_replaces_nothing_until_horizon_said_it_sends_everything() -> void:
+	assert_true(_interest.may_hold_back(), "nothing said yet")
+	_interest.tick()
+	assert_true(_interest.may_hold_back(), "asked, not answered")
+	_interest._first_publish_ms -= _interest.ANSWER_GRACE_MS + 1
+	assert_false(_interest.may_hold_back(), "an older Horizon, which does not know if_absent")
+	_interest.on_ready({"seq": 1, "mode": "near"})
+	assert_true(_interest.may_hold_back())
+	_interest.on_ready({"seq": 1, "mode": "zones"})
+	assert_false(_interest.may_hold_back())
+
+
 func test_covered_waits_for_the_acknowledgement_in_interest_mode() -> void:
 	_player(Vector3(100, 0, 0))
 	_interest.tick()

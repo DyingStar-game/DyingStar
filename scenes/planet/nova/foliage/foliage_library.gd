@@ -10,6 +10,7 @@ const SHADE_SHADER := preload("res://scenes/planet/nova/foliage/foliage_shade.gd
 const CARD_SHADER := preload("res://scenes/planet/nova/foliage/foliage_card.gdshader")
 ## The pictures of a folder's two materials, parameter -> file. Read when a plant of the folder is first drawn (dressed),
 ## not with the plants: a body names folders the player never comes near, and one holds up to 750 MiB of them.
+## They go once its forest is left (undress).
 const NEAR_PICTURES := {"sheet_color": "flore_couleur.webp", "sheet_nte": "flore_nte.webp", "sheet_ro": "flore_roc.png",
 		"season": "teintes.png",  # for a folder whose trees turn, each to its own colour
 		# the far carpet's, for a folder that has one
@@ -67,6 +68,20 @@ static func dressed(of: Dictionary, now := false) -> bool:
 		(want[0] as ShaderMaterial).set_shader_parameter(want[1], ResourceLoader.load_threaded_get(want[2]))
 	_undressed[dir] = []
 	return true
+
+
+## Takes their pictures off the materials of the folder [param dir], of which nothing is drawn any more: dressed asks for them
+## again. Nothing while they are still being read. Main thread.
+static func undress(dir: String) -> void:
+	_mutex.lock()
+	var of: Dictionary = _materials.get(dir, {})
+	_mutex.unlock()
+	if of.get("near") == null or not (_undressed.get(dir, [null]) as Array).is_empty():
+		return
+	for worn: Array in [[of.near, NEAR_PICTURES], [of.card, CARD_PICTURES]]:
+		for key: String in worn[1]:
+			(worn[0] as ShaderMaterial).set_shader_parameter(key, null)
+	_undressed.erase(dir)
 
 
 static func _pictures(mat: ShaderMaterial, files: Dictionary, dir: String) -> Array:
