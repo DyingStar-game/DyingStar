@@ -31,6 +31,7 @@ const WEAK_MAX_THREADS : int = 4
 ##   tier        GpuTier's guess for this GPU
 ##   adapter     the GPU's name, for the "Recommended for" line
 ##   threads     the CPU's hardware threads (OS.get_processor_count()), 0 when unknown
+##   ray_query   whether the GPU can throw rays from a shader
 var caps : Dictionary = {}
 
 var _config : ConfigFile
@@ -57,12 +58,14 @@ static func current_caps() -> Dictionary:
 			if ClientConfig.has_key(ini_key):
 				overridden.append(option["key"])
 				break
+	var rd : RenderingDevice = RenderingServer.get_rendering_device()
 	return {
 		"method": RenderingServer.get_current_rendering_method(),
 		"overridden": overridden,
 		"tier": GpuTier.detect(),
 		"adapter": RenderingServer.get_video_adapter_name(),
 		"threads": OS.get_processor_count(),
+		"ray_query": rd != null and rd.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY),
 	}
 
 
@@ -250,6 +253,9 @@ func _compute_effective() -> Dictionary:
 func _block(option: Dictionary) -> Dictionary:
 	if option.has("renderers") and not _method() in option["renderers"]:
 		return {"why": GraphicsOptions.WHY_RENDERER, "force": true}
+	var need : Dictionary = option.get("needs", {})
+	if not need.is_empty() and not caps.get(need["cap"], false):
+		return {"why": need["why"], "force": true}
 	if is_overridden(option["key"]):
 		return {"why": GraphicsOptions.WHY_CLIENT_INI, "force": false}
 	var rule : Dictionary = option.get("blocked_by", {})
