@@ -30,6 +30,8 @@ const MAX_CARDS := 98304
 const MAX_NEAR: Array[int] = [384, 512, 1024, 3072]
 const MAX_SHADOW := 1536
 const FIELD_META := &"nova_foliage_field"
+## Every field there is: two of them share their folders' materials.
+const FIELDS := &"foliage_fields"
 ## The level one stands before, all in volume (leaves, bark, roots): a tree's ends so far from it (m), whatever its size.
 const TREE_CLOSE_M := 14.0
 ## Where a tree's next levels end, in times the radius of the sphere round it (the lens factor moves all of them with the screen
@@ -93,6 +95,9 @@ const FADE_MS := 600
 ## The lists are made this long a frame at most (ms, _made_ready): all at once, those of a new land's plants froze the game for a
 ## fifth of a second on the way down from orbit (2026-12-23).
 const LISTS_MS := 3.0
+## A folder of plants none of which has stood in the field for this long (ms) goes, its pictures and its lists (_leave): up to
+## 450 MB each, kept for the whole session before (2027-01-02). Who turns back sooner finds it as it was.
+const LEFT_MS := 30000
 ## The eye opens when the sun is low over the forest, more so under it: the exposure is raised by (EYE_REF / the sun on the crowns)
 ## to this power, at most so much over the crowns and under them; not at night, whose dark is wanted.
 const EYE_REF := 1.3
@@ -144,6 +149,8 @@ var _lists_stale := true
 var _lists: Array[Dictionary] = []
 var _pool: Dictionary = {}  # every list made, _lists' and those getting ready: [mesh, most, shadow, layers] -> list
 var _card_meshes: Dictionary = {}  # a folder's card material -> the postcard that wears it
+var _standing: Dictionary = {}  # folder -> how many of its blocks are in the field
+var _left: Dictionary = {}  # folder -> since when it has none (ms)
 var _known := 0  # plants the lists were built for: the blocks of the later ones wait, with nothing in them
 var _buf: Dictionary = {}
 var _uset := RID()
@@ -210,6 +217,7 @@ static func at(parent: Node) -> Node3D:
 
 func _init() -> void:
 	process_priority = 1000  # after the camera has moved
+	add_to_group(FIELDS)
 	_pages.resize(MAX_PAGES * 32)
 
 
@@ -268,6 +276,9 @@ func add_block(id: int, path: String, rows: PackedFloat32Array, spot: Vector3, v
 		_fading[id] = true
 	_say_block(_blocks[id])
 	_keep_cell(id, _blocks[id], true)
+	var dir := path.get_base_dir()
+	_standing[dir] = int(_standing.get(dir, 0)) + 1
+	_left.erase(dir)
 
 
 static func _cell(p: Vector3, wide: float) -> Vector3i:
@@ -332,6 +343,73 @@ func remove_block(id: int) -> void:
 		_pages.encode_u32(p * 32 + 12, 0)  # no plant in it
 		_free.append(p)
 	_pages_dirty = true
+	var dir := str(_plants[b.plant].path).get_base_dir()
+	_standing[dir] = int(_standing[dir]) - 1
+	if _standing[dir] == 0:
+		_left[dir] = Time.get_ticks_msec()
+
+
+## The folders left for LEFT_MS go: their plants, the lists made for them on the card and their pictures. Not while the lists of a
+## new plant are being made: the card knows the plants by their place among them, which changes here.
+func _leave() -> void:
+	if _lists_stale or _known < _plants.size():
+		return
+	var now := Time.get_ticks_msec()
+	var gone := _left.keys().filter(func(dir: String) -> bool: return now - int(_left[dir]) >= LEFT_MS)
+	if gone.is_empty():
+		return
+	var plants := _plants
+	var views := _views
+	var places := PackedInt32Array()  # where each plant is now
+	_plants = []
+	_views = PackedFloat32Array()
+	_plant_index.clear()
+	for i in plants.size():
+		places.append(_plants.size())
+		if gone.has(str(plants[i].path).get_base_dir()):
+			continue
+		_plant_index[plants[i].path] = _plants.size()
+		_plants.append(plants[i])
+		_views.append(views[i])
+	for dir: String in gone:
+		_left.erase(dir)
+		_standing.erase(dir)
+	for b: Dictionary in _blocks.values():
+		b.plant = places[b.plant]
+	_drop_unwanted()
+	_known = 0
+	if _plants.is_empty():
+		_put_away()
+		_ground = Transform3D()  # laid flat again where the next forest is
+		_ground_known = false
+		_feet_at = Vector3.INF
+		_laid = Vector2.ZERO
+	else:
+		_build_lists()
+	var others := get_tree().get_nodes_in_group(FIELDS).filter(func(f: Node) -> bool: return f != self)
+	for dir: String in gone:
+		if not others.any(func(f: Node) -> bool: return f._standing.has(dir)):
+			Library.undress(dir)
+
+
+## Frees the lists and the materials made for plants that are no longer among _plants.
+func _drop_unwanted() -> void:
+	var folders := {}
+	for p in _plants:
+		for mat: Material in [p.near, p.card, p.ground]:
+			folders[mat] = true
+	for made: Dictionary in [_card_meshes, _worn]:
+		for key: Variant in made.keys():
+			if not folders.has(key[0] if key is Array else key):
+				made.erase(key)
+	var wanted := {}
+	for w in _wanted():
+		wanted[[w[0], w[1], w[2], _layer_mask]] = true
+	for key: Array in _pool.keys():
+		if not wanted.has(key):
+			RenderingServer.free_rid(_pool[key].instance)
+			RenderingServer.free_rid(_pool[key].multimesh)
+			_pool.erase(key)
 
 
 ## [method remove_block], pixel by pixel for the trees (FADE_MS).
@@ -415,6 +493,10 @@ func _process(delta: float) -> void:
 		if _rd == null:
 			set_process(false)
 			return
+	if not _left.is_empty():
+		_leave()
+	if _plants.is_empty():
+		return
 	if _lists_stale and _made_ready():
 		_build_lists()
 	if _lists.is_empty():
@@ -791,7 +873,13 @@ func _find_ground(eye: Vector3) -> void:
 
 
 func _exit_tree() -> void:
+	_put_away()
+
+
+## Gives back all that is on the card, and what the forest does to the scene: made again with the next plant.
+func _put_away() -> void:
 	forest = 0.0
+	roofed = 0.0
 	_quiet_ground(false)
 	_close_eye()
 	if _beams.is_valid():
@@ -803,6 +891,8 @@ func _exit_tree() -> void:
 	_uset = RID()
 	_pipe = RID()
 	_free_lists()
+	for made: Array[ShaderMaterial] in [_near_mats, _card_mats, _ground_mats]:
+		made.clear()
 	_lists_stale = true
 	_rd = null
 	set_process(true)
@@ -1029,6 +1119,8 @@ func _wear(mat: ShaderMaterial, order: int) -> ShaderMaterial:
 
 func _make_buffers(models: PackedByteArray, lists: PackedByteArray, places: int, n_lists: int) -> void:
 	var rd := RenderingServer.get_rendering_device()
+	if rd == null:
+		return
 	if not _shader.is_valid():
 		_shader = rd.shader_create_from_spirv((load(CULL) as RDShaderFile).get_spirv())
 		_pipe = rd.compute_pipeline_create(_shader)
