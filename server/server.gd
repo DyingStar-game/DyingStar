@@ -18,6 +18,8 @@ var discoveries := Discoveries.new()
 var crowd_borrow := CrowdBorrowServer.new()
 ## The lava of the volcanoes' eruptions, simulated here and published as LavaFlow props (server/lava_eruptions.gd).
 var lava_eruptions := LavaEruptions.new()
+## The ways ships open through the forests, published as ForestScar props (server/forest_scars.gd).
+var forest_scars := ForestScars.new()
 ## Stops stepping the physics space of every planet with nothing in it that can move (see the class).
 var planet_spaces := PlanetSpaceGate.new()
 ## Max number of [Pin] log entries before suppressing further output.
@@ -272,6 +274,10 @@ func _ready() -> void:
 			(node as Node).queue_free()
 		_on_prop_delete(uuid, type)
 	add_child(lava_eruptions)
+	forest_scars.spawn_prop = lava_eruptions.spawn_prop
+	forest_scars.update_prop = discoveries.update_prop
+	forest_scars.delete_prop = lava_eruptions.delete_prop
+	add_child(forest_scars)
 	_send_metrics()
 	# Say it out loud at boot, both ways. A rig that is silently off looks exactly like a server with
 	# nothing to report, and that ambiguity is what a low-TPS log must never contain.

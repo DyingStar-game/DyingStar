@@ -2461,7 +2461,7 @@ func _log_knock() -> void:
 ## Where the physics runs (the game server, or this vehicle off the network on a bench): have CharpyWatch
 ## measure the blows the body takes ([param on]), or stop.
 func _charpy_watch(on: bool) -> void:
-	if Engine.is_editor_hint() or not is_inside_tree() or (_is_networked() and not GameOrchestrator.is_server()):
+	if not _feels_blows():
 		return
 	if on:
 		CharpyWatch.of(get_tree()).watch(self)
@@ -2470,6 +2470,11 @@ func _charpy_watch(on: bool) -> void:
 	else:
 		CharpyWatch.of(get_tree()).unwatch(self)
 		CharpyWeathering.of(get_tree()).unexpose(self)
+
+
+## Whether its blows are worked out here: on the game server, or off the network on a bench.
+func _feels_blows() -> bool:
+	return not Engine.is_editor_hint() and is_inside_tree() and (not _is_networked() or GameOrchestrator.is_server())
 
 
 ## SERVER (CharpyWeathering): the wind's sand wore [param amount] (0..1) more of the body, from
