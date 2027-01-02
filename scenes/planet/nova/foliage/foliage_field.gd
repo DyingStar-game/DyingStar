@@ -847,7 +847,7 @@ func _wanted() -> Array:
 		for i in levels:
 			out.append([p.meshes[i], _max_near(p.info, i + 4 - levels), false])
 		if _shade_m(p.info) > 0.0:
-			out.append([_shade_mesh(p), MAX_SHADOW, true])
+			out.append([shade_mesh(p), MAX_SHADOW, true])
 	return out
 
 
@@ -877,7 +877,8 @@ func _shade_m(info: Dictionary) -> float:
 	return float(info.get("ombre", SHADOW_M.get(str(info.etage), 0.0)))
 
 
-func _shade_mesh(p: Dictionary) -> Mesh:
+## What plant [param p] casts its shadow with.
+func shade_mesh(p: Dictionary) -> Mesh:
 	return p.shade if p.shade != null else p.meshes[1]
 
 
@@ -961,16 +962,8 @@ func _build_lists() -> void:
 		var mid := high * 0.5
 		var ball := Vector2(mid, float(info.rayon_h)).length()
 		var view: float = _views[index] * _reach
-		var ends: Array = (STOREY_LEVELS.get(storey, [12.0, 21.0, 36.0]) as Array) + [view]
-		if tree:
-			ends = [TREE_CLOSE_M] + (TREE_LEVELS[storey] as Array).map(func(k: float) -> float: return minf(k * float(info.vue.rayon), view))
+		var ends := level_ends(p, view)
 		var levels := (p.meshes as Array).size()
-		if levels == 3 and tree:
-			ends.remove_at(0)
-		if info.has("niveaux"):  # its own, one a level (m)
-			ends = (info.niveaux as Array).map(func(m: float) -> float: return minf(m, view))
-		while ends.size() < 4:
-			ends.append(view)
 		var first := _lists.size()
 		for i in levels:
 			var level := i + 4 - levels
@@ -980,7 +973,7 @@ func _build_lists() -> void:
 		var shade := -1
 		var shade_m := _shade_m(info)
 		if shade_m > 0.0:
-			shade = _add_list(_shade_mesh(p), MAX_SHADOW, true)
+			shade = _add_list(shade_mesh(p), MAX_SHADOW, true)
 			_lists[shade]["box"] = maxf(SHADOW_BOX_M, shade_m + 90.0)
 		for v: float in [mid, ball, high, float(info.rayon_h), ends[0], ends[1], ends[2], ends[3]]:
 			models.put_float(v)
@@ -1014,6 +1007,23 @@ func _build_lists() -> void:
 	var last: Dictionary = _lists[_lists.size() - 1]
 	RenderingServer.call_on_render_thread(_make_buffers.bind(models.data_array, lists.data_array,
 			int(last.from) + int(last.most), _lists.size()))
+
+
+## Where each level of detail of plant [param p] ends (m, at scale 1), the nearest first, when it is drawn as far as [param view]. A
+## tree (it has a photograph: view >= 0) changes by its size, the others by their storey.
+static func level_ends(p: Dictionary, view: float) -> Array:
+	var info: Dictionary = p.info
+	var storey := str(info.etage)
+	var ends: Array = (STOREY_LEVELS.get(storey, [12.0, 21.0, 36.0]) as Array) + [view]
+	if int(p.view) >= 0:
+		ends = [TREE_CLOSE_M] + (TREE_LEVELS[storey] as Array).map(func(k: float) -> float: return minf(k * float(info.vue.rayon), view))
+		if (p.meshes as Array).size() == 3:
+			ends.remove_at(0)
+	if info.has("niveaux"):  # its own, one a level (m)
+		ends = (info.niveaux as Array).map(func(m: float) -> float: return minf(m, view))
+	while ends.size() < 4:
+		ends.append(view)
+	return ends
 
 
 ## The folder's material [param mat] drawn in the place [param order] (DRAWN_...), told with the others what the frame needs.
@@ -1087,6 +1097,48 @@ func _sort(data: PackedByteArray, uploads: Array, pages: PackedByteArray, segs: 
 		var l: Dictionary = _lists[i]
 		rd.buffer_copy(_buf.drawn, l.rows, int(l.from) * ROW_BYTES, 0, int(l.most) * ROW_BYTES)
 		rd.buffer_copy(_buf.commands, l.command, i * 20, 0, 20)
+
+
+## The blocks whose plants may stand within [param reach] (m) of [param eye], in the chunks' frame: id -> {at, plant, pages…}. Not those
+## that wait for their lists, nor those that go (let_go).
+func blocks_near(eye: Vector3, reach: float) -> Dictionary:
+	var out := {}
+	for id: int in _blocks:
+		var b: Dictionary = _blocks[id]
+		var ball: Vector4 = b.ball
+		if int(b.plant) < _known and not b.get("going", false) \
+				and ((b.at as Vector3) + Vector3(ball.x, ball.y, ball.z)).distance_to(eye) - ball.w < reach:
+			out[id] = b
+	return out
+
+
+## Plant number [param number] of a block, as the library has it, and how far it is drawn (m).
+func plant(number: int) -> Dictionary:
+	return _plants[number]
+
+
+func view_of(number: int) -> float:
+	return _views[number] * _reach
+
+
+## The rows of block [param id], as add_block got them, read back from the card without waiting: they are kept nowhere else.
+## [param done] gets the bytes of a page at a time, some frames later, on the render thread.
+func read_rows(id: int, done: Callable) -> void:
+	var b: Dictionary = _blocks[id]
+	RenderingServer.call_on_render_thread(_read_rows.bind(b.pages, int(b.n), done))
+
+
+func _read_rows(pages: PackedInt32Array, n: int, done: Callable) -> void:
+	for i in pages.size():
+		RenderingServer.get_rendering_device().buffer_get_data_async(_buf.plants, done, pages[i] * PAGE * ROW_BYTES,
+				mini(PAGE, n - i * PAGE) * ROW_BYTES)
+
+
+## The light that lives under the canopy, as its plants are told of it (foliage_under).
+func shade_light() -> Vector3:
+	if _near_mats.is_empty():
+		return Vector3.ZERO
+	return (_near_mats[0].get_shader_parameter("day_light") as Vector3) * float(_near_mats[0].get_shader_parameter("under_light"))
 
 
 ## What was drawn last frame, for the measures: {list: count}, read back (slow: a stall).
