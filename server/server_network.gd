@@ -71,6 +71,9 @@ func _process(delta: float) -> void:
 			}
 			peer.send_text(JSON.stringify(handshake))
 			print("Sent check_server_started to Horizon.")
+			var agent: Node = NetworkOrchestrator.network_agent
+			if agent != null and agent.has_method("horizon_connected"):
+				agent.horizon_connected()
 		_read_packets()
 
 

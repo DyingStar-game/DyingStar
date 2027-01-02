@@ -153,6 +153,8 @@ var serverinfo_name: String = ""
 # on server, Horizon messages can arrives in not right order when have parent_id for players
 # so we store the message in this case in the goal to process them later
 var pending_messages_player_parenting: Array[Dictionary] = []
+## Before Horizon is asked again for what a joining player stands in (_fetch_waited_parent).
+const WAITED_PARENT_RETRY_MS := 5000
 # same for generic objects
 var pending_messages_generic_objects_parenting: Array[Dictionary] = []
 var pending_freeze_objects: Array[Dictionary] = []
@@ -766,6 +768,7 @@ func _process_impl() -> void:
 				_stream_force_live(waited_parent)
 				if not pending_messages_player_parenting.has(pending_message):
 					continue  # the parent, spawning, created the player itself (in bed): not a second time
+				_fetch_waited_parent(pending_message)
 			if _search_parent_node(waited_parent) != null:
 				print(
 					"Processing pending message for player %s now that parent_id %s is available" % [
@@ -2321,10 +2324,7 @@ func _create_player_untraced(event: Dictionary) -> void:
 		_stream_force_live(str(player_data["parent_id"]))
 
 	if player_data["parent_id"] != "" and _search_parent_node(player_data["parent_id"]) == null:
-		# Not held at all (interest mode: we let go of it, nobody was near): the player is no point of
-		# ours until they exist, so ask Horizon for it — they wait for it here meanwhile.
-		if not prop_registry.has(str(player_data["parent_id"])) and _interest != null:
-			_interest.fetch([str(player_data["parent_id"])])
+		_fetch_waited_parent(event)
 		# store pending message
 		pending_messages_player_parenting.append(event)
 		print("Pending message for player %s because parent_id %s not found yet" % [event["data"]["object_uuid"], player_data["parent_id"]])
@@ -3662,9 +3662,34 @@ func _release_for_good(player: Node) -> void:
 
 
 ## Horizon sends us what lies near our players, not our whole zones (server/server_interest.gd): what we do
-## not hold may still exist. Spawns then go `if_absent` (NetworkOrchestrator.spawn_prop_authoritative).
+## not hold may still exist.
 func interest_active() -> bool:
 	return _interest != null and _interest.active
+
+
+## Must a spawn go `if_absent` (NetworkOrchestrator._create_event)? In interest mode, and until Horizon told
+## its mode: what a server makes for itself at start (LdSandbox) comes before that answer.
+func spawns_if_absent() -> bool:
+	return _interest != null and _interest.may_hold_back()
+
+
+## Horizon just connected, for the first time or again (ServerNetwork).
+func horizon_connected() -> void:
+	if _interest != null:
+		_interest.reset()
+
+
+## The player of [param event] waits for what they stand in. Not held at all (interest mode: we let go of it,
+## nobody was near): they are no point of ours until they exist, so ask Horizon for it. And again while it does
+## not come: Horizon may have been unable to read it from its database in time.
+func _fetch_waited_parent(event: Dictionary) -> void:
+	var parent: String = str(event["data"]["object_data"]["parent_id"])
+	var now: int = Time.get_ticks_msec()
+	if _interest == null or prop_registry.has(parent) or _interest.fetching(parent) \
+			or now < int(event.get("_fetch_again_ms", 0)):
+		return
+	event["_fetch_again_ms"] = now + WAITED_PARENT_RETRY_MS
+	_interest.fetch([parent])
 
 
 ## server/interest_ready (ServerNetwork).
