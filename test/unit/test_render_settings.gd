@@ -39,6 +39,8 @@ func test_the_table_is_consistent() -> void:
 					assert_between(float(value), float(option["min"]), float(option["max"]), "%s in range" % key)
 		if option.has("blocked_by"):
 			assert_false(GraphicsOptions.find(option["blocked_by"]["key"]).is_empty(), "%s blocked by a real option" % key)
+		if option.has("needs"):
+			assert_has(RenderSettings.current_caps(), option["needs"]["cap"], "%s needs what the machine is asked for" % key)
 
 
 func test_a_preset_writes_every_option_with_one_save() -> void:

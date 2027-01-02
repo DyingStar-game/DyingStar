@@ -1,0 +1,41 @@
+// What the rays' three passes share: the frame's numbers, and where a pixel lies in the world. Everything is counted from the ANCHOR, a
+// point near the eye, in the home's axes (RayLight): a float stays exact there, on a planet of 5 875 km.
+layout(set = 0, binding = 0, std140) uniform Frame {
+	mat4 from_clip;      // clip -> view
+	mat4 to_anchor;      // view -> anchor
+	mat4 old_clip;       // the last frame's anchor -> its clip
+	mat4 to_world;       // the home's axes -> the world's
+	mat4 carried;        // from this frame's anchor to the last one's, for what moves with the eye: the vehicle it rides
+	vec4 sun_way;        // towards the sun
+	vec4 sun_light;      // what a white ground that faces it sends back
+	vec4 forest;         // the light that lives under the canopy (foliage.gdshaderinc: day_light * under_light), w: how much of a forest it is
+	vec4 haze;           // a light that comes alike from everywhere (dust), w: what is left of the sky's
+	vec4 least;          // no place is darker than this
+	vec4 up;             // away from the planet
+	vec4 ground;         // what the ground sends back farther than the rays know it, w: how high the horizon is (sine)
+	vec4 moved;          // from the last frame's anchor to this one's, w: 1 when the eye is carried
+	ivec4 size;          // width, height, the frame's number, how many lamps
+	ivec4 how;           // one ray for a block of so many pixels a side (2 or 4), and how many times its light bounces at most
+} f;
+
+const float MEMORY = 48.0;       // the longest a pixel remembers (frames)
+
+// The pixel of its block that throws this frame: each in its turn.
+ivec2 thrower(ivec2 block) {
+	ivec2 in_block = ivec2(f.size.z, f.size.z >> 1) & 1;
+	if (f.how.x > 2) { in_block = in_block * 2 + (ivec2(f.size.z >> 2, f.size.z >> 3) & 1); }
+	return min(block * f.how.x + in_block, f.size.xy - 1);
+}
+
+vec3 anchor_point(ivec2 px, float depth) {  // depth: 1 near, 0 without end
+	vec2 ndc = (vec2(px) + 0.5) / vec2(f.size.xy) * 2.0 - 1.0;
+	vec4 v = f.from_clip * vec4(ndc, depth, 1.0);
+	return (f.to_anchor * vec4(v.xyz / v.w, 1.0)).xyz;
+}
+
+vec3 anchor_normal(vec4 stored) { return normalize(mat3(f.to_anchor) * (stored.xyz * 2.0 - 1.0)); }
+
+// How far the eye is from a point (m).
+float from_eye(vec3 p) { return distance(p, f.to_anchor[3].xyz); }
+
+bool outside(ivec2 px) { return any(lessThan(px, ivec2(0))) || any(greaterThanEqual(px, f.size.xy)); }

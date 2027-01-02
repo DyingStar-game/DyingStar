@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://do87yk1tmnw48"
+path="res://.godot/imported/ray_look.glsl-841c6579a30e5caaef21c061cf8a67f2.res"
+
+[deps]
+
+source_file="res://scenes/planet/rays/ray_look.glsl"
+dest_files=["res://.godot/imported/ray_look.glsl-841c6579a30e5caaef21c061cf8a67f2.res"]
+
+[params]
+

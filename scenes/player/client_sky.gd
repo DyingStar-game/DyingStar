@@ -13,6 +13,7 @@ extends RefCounted
 ## By path, not by class name: a class added without a re-import is not known by its name yet.
 const InteriorGiDirectorScript := preload("res://scenes/common/interior_gi_director.gd")
 const CloudSkyScript := preload("res://scenes/planet/clouds/cloud_sky.gd")
+const RayLightScript := preload("res://scenes/planet/rays/ray_light.gd")
 
 static func attach(observer: Node3D) -> PlayerSunLight:
 	# A DirectionalLight aimed from the real system star toward the observer, for crisp shadows and
@@ -44,6 +45,11 @@ static func attach(observer: Node3D) -> PlayerSunLight:
 	clouds.atmosphere = atmosphere
 	clouds.sun = sun
 	observer.add_child(clouds)
+	# The light that comes from all round, found by rays (Graphics > Ray tracing); nothing while it is off.
+	var rays := RayLightScript.new()
+	rays.name = "RayLight"
+	rays.observer = observer
+	observer.add_child(rays)
 	# Bounce light inside the buildings the camera comes near (prototype, off unless switched on).
 	var interior_gi : Node = InteriorGiDirectorScript.new()
 	interior_gi.name = "InteriorGiDirector"

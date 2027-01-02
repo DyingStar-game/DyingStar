@@ -1312,6 +1312,7 @@ bool in_depth_pass(mat4 inv_view, mat4 projection) {
 #include "res://scenes/planet/nova/grass/grass_floor.gdshaderinc"
 #include "res://scenes/planet/nova/crash_ground.gdshaderinc"
 #endif
+#include "res://scenes/planet/rays/ray_light.gdshaderinc"
 void fragment() {
 	float crack_drop = crack_drop_alt.x;
 	float cor_alt = crack_drop_alt.y;
@@ -2311,4 +2312,5 @@ void fragment() {
 	// Replaces the old equirectangular normal_map lookup, which spanned the
 	// whole planet and so resolved to ~1 texel per chunk — effectively flat.
 	NORMAL = normalize((VIEW_MATRIX * vec4(shaded_normal, 0.0)).xyz);
+	RAY_LIT  // here, not by RayMaterials: this shader takes a minute to compile, once is enough
 }

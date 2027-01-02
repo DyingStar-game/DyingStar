@@ -67,6 +67,7 @@ const CHARPY := "res://scenes/common/charpy/"
 const CLOUDS := "res://scenes/planet/clouds/"
 const CROWDS := "res://scenes/_universe/characters/crowd/"
 const NOVA := "res://scenes/planet/nova/"
+const RAYS := "res://scenes/planet/rays/"
 const RIVERS := "res://scenes/planet/rivers/"
 const SEAS := "res://scenes/planet/sea/"
 const WATER := "res://scenes/planet/water/"
@@ -209,7 +210,10 @@ const COMPUTE: Array[String] = [
 	RIVERS + "river_flow_step.glsl",
 	NOVA + "foliage/foliage_cull.glsl",
 	NOVA + "grass/grass_grow.glsl",
+	RAYS + "ray_unpack.glsl", RAYS + "ray_look.glsl", RAYS + "ray_trace.glsl", RAYS + "ray_remember.glsl", RAYS + "ray_smooth.glsl",
 ]
+## Those that throw rays: a card that cannot (RenderSettings.caps, ray_query) has no pipeline to make of them.
+const WITH_RAYS: Array[String] = [RAYS + "ray_trace.glsl"]
 ## Scripts with compute shaders in their text: each gives them, put together as it compiles them, by its static
 ## compute_shaders() (name -> GLSL).
 const COMPUTE_IN_CODE: Array[String] = [
