@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bu3cutr10h5ga"
+path="res://.godot/imported/ray_trace.glsl-dee0db1d1b5a7aed53ddc64d8321a252.res"
+
+[deps]
+
+source_file="res://scenes/planet/rays/ray_trace.glsl"
+dest_files=["res://.godot/imported/ray_trace.glsl-dee0db1d1b5a7aed53ddc64d8321a252.res"]
+
+[params]
+

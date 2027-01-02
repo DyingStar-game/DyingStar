@@ -363,6 +363,30 @@ treizième flou de la texture, et un mélange large des projections y laissait d
 - Les images des rochers s'importent en « VRAM Compressed » : en « Lossless », une image de 2048 px prend
   21 Mo de la carte au lieu de 5 (`test_nova_scatter_let_go.gd` le vérifie).
 
+### Ray tracing (02/01/2027)
+
+- Option graphique « Ray tracing » (`ray_light`) : Désactivé, Bas, Élevé, dans aucun préréglage. Grisée sans carte capable
+  de lancer des rayons depuis un shader (`RenderSettings.caps`, `ray_query`) ou hors de Forward+. Seule la lumière qui
+  vient de tous côtés change, partout : le soleil, les lampes et leurs ombres restent ceux du moteur. SSAO et SSIL, qui
+  devinent cette lumière, se coupent tant qu'elle est allumée.
+- `scenes/planet/rays/ray_light.gd` (un nœud par observateur, créé par `ClientSky`) tient sur la carte graphique ce qui
+  est dessiné à moins de 120 m de l'œil : nœuds, CSG, MultiMesh, plantes, sol, lampes (`ray_survey.gd`). Ce monde est
+  refait à côté du jeu tous les 4 m, ou quand quelque chose apparaît ou part ; ce qui bouge y est suivi à chaque image
+  (`ray_watch.gd`). Plus loin que 90 à 114 m, la lumière du jeu reprend ; un rayon qui descend vers un sol plus
+  lointain, depuis un vaisseau, y trouve la lumière du soleil sur ce sol.
+- À chaque image, un rayon pour 4 pixels et quatre rebonds en Élevé, un pour 16 et deux rebonds en Bas (`LEVELS`), ajouté
+  à ce que les images d'avant ont trouvé (`ray_remember.glsl`), puis partagé entre voisins (`ray_smooth.glsl`).
+- Une matière reçoit cette lumière par `RAY_LIT` (`ray_light.gdshaderinc`), que `ray_materials.gd` ajoute à la fin de son
+  shader, sur la carte seulement, la première fois que l'option est allumée : aucun fichier du jeu n'est à changer. Un
+  shader très long à compiler l'écrit lui-même (`terrain_biome.gdshaderinc`), une plante aussi (`foliage.gdshader`).
+- Ne jamais changer le shader d'une matière visible avant que sa copie soit compilée ET dessinée par une copie cachée de la
+  même forme (MultiMesh compris), tâches des ouvriers finies (`ray_workers.gd`) : l'image se figeait jusqu'à 54 s.
+- La préparation dure une minute ou deux la toute première fois : le joueur en est averti par une ligne en haut de l'écran
+  (`RayLight.tell`), puis quand c'est prêt. Ensuite le cache des shaders la rend trop courte pour en parler (`LONG_S`).
+- Une pièce fermée sans lampe garde la moitié de la lumière du ciel (`LEAST`), que le jeu lui donne en entier.
+- Ce que les rayons ne savent pas : la couleur exacte d'une matière (ils en ont une seule par surface), la lueur des
+  shaders faits maison, les objets de moins de 25 cm environ. Ils traversent le verre, et un personnage est pour eux une capsule.
+
 ### Objets posés sur le triangle affiché
 
 - Le scatter prenait la hauteur du sol par un mélange lissé des quatre coins de la maille ; le terrain

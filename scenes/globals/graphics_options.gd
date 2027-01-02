@@ -24,6 +24,7 @@ extends RefCounted
 ##   presets   the value for each of PRESETS, in that order
 ##   off       the value forced when the option cannot apply (default: first choice / false)
 ##   renderers the rendering methods the option works on (absent = all)
+##   needs     {cap, why}: greyed and off on a machine whose RenderSettings.caps do not have `cap`
 ##   blocked_by  {key, values, why, force}: greyed while `key` is in `values`; `force` also applies
 ##             `off` (the stored choice is kept and comes back when the block lifts)
 ##   client_ini  client.ini debug keys that override this option (they win, the row is greyed)
@@ -70,6 +71,8 @@ const _QUALITY : Array = [[0, "%%MENU_GFX_LOW"], [1, "%%MENU_GFX_MEDIUM"], [2, "
 const _OFF_QUALITY : Array = [[0, "%%MENU_OFF"], [1, "%%MENU_GFX_LOW"], [2, "%%MENU_GFX_MEDIUM"],
 	[3, "%%MENU_GFX_HIGH"], [4, "%%MENU_GFX_ULTRA"]]
 const _ATLAS : Array = [[1024, "1024"], [2048, "2048"], [4096, "4096"], [8192, "8192"]]
+# Effects that guess from the picture what the rays find.
+const _RAYS_DO_IT : Dictionary = {"key": "ray_light", "values": [1, 2], "why": "%%MENU_GFX_WHY_RAY_LIGHT", "force": true}
 
 const OPTIONS : Array[Dictionary] = [
 	# ── Anti-aliasing & upscaling ──
@@ -153,14 +156,20 @@ const OPTIONS : Array[Dictionary] = [
 	{"key": "ssao", "section": SEC_EFFECTS, "label": "%%MENU_GFX_SSAO",
 		"help": "%%MENU_GFX_HELP_SSAO", "kind": CHOICE, "choices": _OFF_QUALITY,
 		"default": 0, "environment": true, "renderers": ["forward_plus", "gl_compatibility"],
-		"presets": [0, 0, 2, 3]},
+		"presets": [0, 0, 2, 3], "blocked_by": _RAYS_DO_IT},
 	{"key": "ssil", "section": SEC_EFFECTS, "label": "%%MENU_GFX_SSIL",
 		"help": "%%MENU_GFX_HELP_SSIL", "kind": CHOICE, "choices": _OFF_QUALITY,
-		"default": 0, "environment": true, "renderers": FORWARD_PLUS, "presets": [0, 0, 0, 2]},
+		"default": 0, "environment": true, "renderers": FORWARD_PLUS, "presets": [0, 0, 0, 2], "blocked_by": _RAYS_DO_IT},
 	{"key": "ssr", "section": SEC_EFFECTS, "label": "%%MENU_GFX_SSR",
 		"help": "%%MENU_GFX_HELP_SSR", "kind": CHOICE,
 		"choices": [[0, "%%MENU_OFF"], [1, "%%MENU_GFX_LOW"], [2, "%%MENU_GFX_MEDIUM"], [3, "%%MENU_GFX_HIGH"]],
 		"default": 0, "environment": true, "renderers": FORWARD_PLUS, "presets": [0, 0, 1, 2]},
+	# The light that comes from all round found by rays thrown on the graphics card (RayLight). In no preset: it costs milliseconds even
+	# on a RTX 3080, and few cards can.
+	{"key": "ray_light", "section": SEC_EFFECTS, "label": "%%MENU_GFX_RAY_LIGHT",
+		"help": "%%MENU_GFX_HELP_RAY_LIGHT", "kind": CHOICE,
+		"choices": [[0, "%%MENU_OFF"], [1, "%%MENU_GFX_LOW"], [2, "%%MENU_GFX_HIGH"]], "default": 0, "renderers": FORWARD_PLUS,
+		"needs": {"cap": "ray_query", "why": "%%MENU_GFX_WHY_RAY_QUERY"}, "presets": [0, 0, 0, 0]},
 	# Light spreading under the skin. Off in Low and Medium for the RAM it frees, about 3 GiB, not for the frames:
 	# see subsurface.gd. What it loses shows in close-ups of a face (creator, mirror), not in the caves. Read once, at
 	# boot; the help says a change waits for the next start.

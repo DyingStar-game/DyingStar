@@ -668,6 +668,9 @@ func _step_compute() -> void:
 		return
 	var entry: Array = _computes.pop_front()
 	_compute_from = entry[2]
+	if _compute_from in WorldSurfaces.WITH_RAYS and not rd.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY):
+		_settle(_compute_from)
+		return
 	_compute_task = PerfTasks.add_task("warmup:compute", _compile_compute.bind(rd, entry[0], entry[1], _compute_made), true,
 			"Warmup compute shader")
 

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://p8lum6jwp0ld"
+path="res://.godot/imported/ray_unpack.glsl-544c2dfe6f105f5e627ee606802ec048.res"
+
+[deps]
+
+source_file="res://scenes/planet/rays/ray_unpack.glsl"
+dest_files=["res://.godot/imported/ray_unpack.glsl-544c2dfe6f105f5e627ee606802ec048.res"]
+
+[params]
+

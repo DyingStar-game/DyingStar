@@ -6,6 +6,7 @@ shader_type spatial;
 // x the plant's whole number, yzw the eye in its frame.
 render_mode cull_disabled, depth_draw_opaque;
 #include "foliage.gdshaderinc"
+#include "res://scenes/planet/rays/ray_light.gdshaderinc"
 
 uniform sampler2DArray sheet_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;  // a: the cut-out, as a distance
 uniform sampler2DArray sheet_nte : filter_linear_mipmap_anisotropic, repeat_enable;  // normal xy, light through (barks: height), glow
@@ -247,6 +248,12 @@ void fragment() {
 		BACKLIGHT = foliage_through(col, thru) * (1.0 - mist);
 		leaf = vec3(1.35, 2.2, SPECULAR);
 		vec3 shade = foliage_under(col, sky, ro.g, nv, up_view, sun_view, thru);
+		float rays = ray_share(FRAGCOORD, VIEWPORT_SIZE);
+		vec3 found = ray_found(FRAGCOORD, rays);
+		RAY_LIGHT(rays, found)
+		if (rays > 0.0) {  // as much comes to a leaf's other side; under a forest, instead of it, but for what comes through a leaf seen from beneath
+			shade += rays * (col * found * ro.g * (1.0 + thru) - ray_forest() * foliage_under(col, sky, ro.g, nv, up_view, sun_view, 0.0));
+		}
 		// The openings of the canopy, mirrored on what is waxy or wet.
 		float gloss = clamp(1.0 - rough, 0.0, 1.0);
 		float open_ = max(dot(reflect(-VIEW, nv), up_view), 0.0);

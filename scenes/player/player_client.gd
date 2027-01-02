@@ -605,6 +605,7 @@ func setup() -> void:
 	player.camera.make_current()
 	# Client-only sun, atmosphere and moons around the player (see ClientSky).
 	var sun := ClientSky.attach(player)
+	(player.get_node(^"RayLight") as ClientSky.RayLightScript).tell = _notifications.inform
 	_me = _me_mark("sky", _me)
 	# Client-only orientation gizmos: labelled markers pointing at the star and each planet/moon,
 	# toggled from Settings > General (off by default). Parented UNDER the camera so the markers live

@@ -914,6 +914,14 @@ planet_hex_quality={
 "type": "int",
 "value": 2
 }
+ray_light={
+"type": "sampler2D",
+"value": ""
+}
+ray_light_ends={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 wet_ground={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
