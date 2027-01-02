@@ -71,6 +71,8 @@ const HOLD_FORWARD := "hold_forward"
 ## The engine trails: their nozzles' places at the back of the hull (its rear face at z 3.43), their width
 ## and their length at full thrust (m).
 const EngineTrailsScript := preload("res://scenes/_universe/vehicles/spaceship/engine_trails.gd")
+## What its hull does to the trees it flies into.
+const NovaClearing := preload("res://scenes/planet/nova/nova_clearing.gd")
 const TRAIL_MOUTHS: Array[Vector3] = [Vector3(-1.1, 1.2, 3.5), Vector3(1.1, 1.2, 3.5)]
 const TRAIL_WIDTH_M := 0.9
 const TRAIL_LENGTH_M := 40.0
@@ -87,6 +89,17 @@ func _ready() -> void:
 	_handbrake = false  # no parking brake: the hull rests on the ground, the hover holds it in the air
 	if not GameOrchestrator.is_server() and not OS.has_feature("dedicated_server"):
 		_add_engine_trails()
+
+
+## Where its physics runs: its blows, and the trees it goes through.
+func _charpy_watch(on: bool) -> void:
+	super._charpy_watch(on)
+	if not _feels_blows():
+		return
+	if on:
+		NovaClearing.of(get_tree()).watch(self, _nav_footprint_get())
+	else:
+		NovaClearing.of(get_tree()).unwatch(self)
 
 
 ## CLIENT: the trails out of the hull's back (EngineTrails), as long as the thrust asked (the power gauge's

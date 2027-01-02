@@ -258,6 +258,7 @@ void fell(inout Plant q, Model m) {
 		return;
 	}
 	float share = clamp(side / max(wide, 0.1), -1.0, 1.0);
+	float hull = min(g.up.w / 9.5, 1.0);  // a narrow hull clears less on each side than a wreck does
 	vec3 to = normalize(ahead * (1.0 - 0.35 * abs(share)) + out_ * (share * 0.9 + (r3 - 0.5) * 0.7));
 	vec3 axis = normalize(cross(own, to));
 	float lean;
@@ -267,10 +268,10 @@ void fell(inout Plant q, Model m) {
 		if (!tree) {
 			lean *= 2.5;
 		}
-	} else if (!tree && off > 9.0 && high < 0.5 * m.shape.y) {
+	} else if (!tree && off > 9.0 * hull && high < 0.5 * m.shape.y) {
 		return;  // a carpet of moss or an old log: turned on its edge, it showed its black underside
 	} else if (!tree) {
-		if (off < 9.0 || (off < 0.9 * wide && r2 < 0.55)) {
+		if (off < 9.0 * hull || (off < 0.9 * wide && r2 < 0.55)) {
 			q.gone = true;
 			return;
 		}
@@ -279,9 +280,9 @@ void fell(inout Plant q, Model m) {
 		float speed = len / max(g.when.x - g.when.y, 0.01);
 		bool low = belly < 2.0;
 		// In the trench itself no stump is left: it would stand over the hole.
-		float want = low ? (r2 < 0.28 || off < 7.5 ? 0.01 : 0.5 + 2.8 * r1 * r1) : belly + (r1 - 0.5) * 2.4;
+		float want = low ? (r2 < 0.28 || off < 7.5 * hull ? 0.01 : 0.5 + 2.8 * r1 * r1) : belly + (r1 - 0.5) * 2.4;
 		float thrown = min(speed * 0.11, 13.0) * (0.35 + 0.9 * r3) * (1.0 - 0.5 * abs(share));
-		vec3 shoved = out_ * (low ? (side < 0.0 ? -1.0 : 1.0) * max(14.0 + 6.0 * r3 - off, 0.0) : 0.0);  // out of the furrow
+		vec3 shoved = out_ * (low ? (side < 0.0 ? -1.0 : 1.0) * max((14.0 + 6.0 * r3) * hull - off, 0.0) : 0.0);  // out of the furrow
 		lean = topple(q, m, up, to, axis, want, age, thrown, shoved, r1, r2);
 	}
 	lay(q, axis, lean);

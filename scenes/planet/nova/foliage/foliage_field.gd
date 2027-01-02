@@ -483,8 +483,8 @@ func _say_count(b: Dictionary, i: int) -> void:
 	_pages.encode_u32(b.pages[i] * 32 + 12, int(b.plant) << 16 | int(b.mark) | int(b.missing) << 8 | n)
 
 
-func _process(delta: float) -> void:
-	Scars.clock += delta
+func _process(_delta: float) -> void:
+	Scars.tick(Globals.reference_time())
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or _plants.is_empty():
 		return

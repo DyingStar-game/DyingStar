@@ -15,6 +15,24 @@ func after_each() -> void:
 
 
 ## A straight way 300 m long over flat ground, the belly on the ground from its middle on.
+func test_a_straight_way_keeps_its_ends_and_its_bends() -> void:
+	var points := PackedVector3Array()
+	var belly := PackedFloat32Array()
+	var at := PackedFloat32Array()
+	for i in 21:  # straight, then off to one side from the eleventh on
+		points.append(Vector3(maxi(i - 10, 0) * 3.0, 1000.0, i * -8.0))
+		belly.append(4.0)
+		at.append(i * 0.1)
+	var scar := Scars.measured({"half_m": 4.0, "points": points, "belly": belly, "at": at})
+	var light := Scars.thinned(scar)
+	assert_eq(light.points, PackedVector3Array([points[0], points[10], points[20]]))
+	assert_eq(light.at, PackedFloat32Array([at[0], at[10], at[20]]))
+	assert_almost_eq(float(light.along[-1]), float(scar.along[-1]), 0.01)
+	belly[15] = 1.0  # it dips there
+	scar.belly = belly
+	assert_true((Scars.thinned(scar).points as PackedVector3Array).has(points[15]))
+
+
 func _add(keep_s := 0.0) -> Dictionary:
 	var points := PackedVector3Array()
 	var belly := PackedFloat32Array()

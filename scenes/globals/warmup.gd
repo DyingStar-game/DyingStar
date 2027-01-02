@@ -88,6 +88,8 @@ const SPAWNED_SCENES: Array[String] = [
 	LIFT + "platform/platform.tscn",
 	ELEVATOR + "truck_elevator.tscn",
 	ELEVATOR + "platform_system.tscn",
+	# What a ship's way through a forest brings (ForestScar): 30 to 58 ms as the first tree broke (2027-01-02).
+	"res://scenes/planet/nova/forest_scar.tscn",
 ]
 const LIFT := "res://scenes/_universe/structures/industrial/vehicle_lift/"
 ## What the intro is made of, when it will be played (GameOrchestrator.enter_universe): its scene, which brings its

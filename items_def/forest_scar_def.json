@@ -1,0 +1,40 @@
+{
+	"channels": [
+		{
+			"zone": 0,
+			"distance": 16000.0,
+			"frequency": 1.0,
+			"properties": [
+				"position",
+				"rotation",
+				"parent_id"
+			]
+		},
+		{
+			"zone": 6,
+			"distance": 16000.0,
+			"frequency": 1.0,
+			"properties": [
+				"scenename",
+				"id",
+				"body",
+				"half_m",
+				"start",
+				"keep_s",
+				"regrow_s",
+				"number",
+				"burn",
+				"burn_from"
+			]
+		},
+		{
+			"zone": 2,
+			"distance": 16000.0,
+			"frequency": 10.0,
+			"properties": [
+				"from",
+				"way"
+			]
+		}
+	]
+}

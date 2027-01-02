@@ -32,6 +32,8 @@ const NEAR_M := 100.0
 ## Which of a body's trunks the great cyclone has thrown down (NovaBlown), as its meta: a PackedByteArray, 1 each. "feet": where its
 ## colliders stand, "holds": the wind each stands up to (m/s, INF for a rock).
 const BLOWN := &"blown"
+## What crashes left of a body's trunks (method felled), as its meta: what its colliders are now.
+const CUT := &"cut"
 
 
 ## The layers of [param body] that can hold a colliding rock (NovaScatter.layer_descs, models without their
@@ -188,25 +190,81 @@ static func pieces_of(body: StaticBody3D) -> Array:
 	return out
 
 
-## Which of [param feet] (from [param origin]) stood in [param scars]: 1 a felled one. Pure, any thread.
+## What [param scars] left of the trunks at [param feet] (from [param origin]), a byte each: 0 whole, 1 down, more: a stump that many
+## metres high (NovaScars.TRUNK_M at least). Pure, any thread.
 static func felled(feet: PackedVector3Array, origin: Vector3, scars: Array[Dictionary]) -> PackedByteArray:
 	var out := PackedByteArray()
 	out.resize(feet.size())
 	for i in feet.size():
-		out[i] = int(not scars.is_empty() and Scars.felled(scars, origin + feet[i]))
+		out[i] = left_of(Scars.stump_m(scars, origin + feet[i])) if not scars.is_empty() else 0
 	return out
 
 
-## Puts out of the way the colliders of [param piece] that are [param down] (felled's) or that the wind has thrown down (BLOWN), and back
-## the others. Returns how many changed.
+## Works out on a worker what is left of every body of [param tree] that [param scar] goes through, and hands each to [param each] (its
+## piece, method felled's answer) on the main thread.
+static func follow(tree: SceneTree, scar: Dictionary, each: Callable = fell_more) -> void:
+	var scars := Scars.near(str(scar.body), scar.middle, FELL_M)
+	var through: Array[Dictionary] = [scar]
+	var pieces: Array = []
+	for node in tree.get_nodes_in_group(GROUP):
+		pieces.append_array(pieces_near(node as StaticBody3D, through))
+	if pieces.is_empty():
+		return
+	WorkerThreadPool.add_task(func() -> void:
+		for piece: Array in pieces:
+			var down := felled(piece[2], piece[1], scars)
+			(func() -> void:
+				if is_instance_valid(piece[0]) and Scars.holds(scar):  # else it grew meanwhile, and was followed again
+					each.call(piece[0], down)).call_deferred())
+
+
+## Fells those of [param piece]'s trunks that are [param down]. Worked out a moment ago, while a ship may have broken others: it puts
+## none back.
+static func fell_more(piece: StaticBody3D, down: PackedByteArray) -> void:
+	var cut: PackedByteArray = piece.get_meta(CUT, PackedByteArray())
+	for i in cut.size():
+		if cut[i] != 0 and (down[i] == 0 or cut[i] < down[i]):
+			down[i] = cut[i]
+	set_felled(piece, down)
+
+
+## Every trunk [param scar] goes through becomes at once what the scars say: for one that is over, or gone (its trees stand again).
+static func settle(tree: SceneTree, scar: Dictionary) -> void:
+	var left := Scars.near(str(scar.body), scar.middle, FELL_M)
+	var through: Array[Dictionary] = [scar]
+	for node in tree.get_nodes_in_group(GROUP):
+		for piece: Array in pieces_near(node as StaticBody3D, through):
+			var down := felled(piece[2], piece[1], left)
+			(func() -> void:
+				if is_instance_valid(piece[0]):  # else its ground went away meanwhile
+					set_felled(piece[0], down)).call_deferred()
+
+
+## A trunk broken [param stump_m] up (NovaScars.stump_m) as [method felled] says it.
+static func left_of(stump_m: float) -> int:
+	return 0 if stump_m == INF else clampi(floori(stump_m), 1, 255)
+
+
+## Puts out of the way the colliders of [param piece] that are [param down] (felled's) or that the wind has thrown down (BLOWN), cuts
+## short those a stump is left of, and puts back the others; a rock stays where it is. Returns how many changed.
 static func set_felled(piece: StaticBody3D, down: PackedByteArray) -> int:
 	var turned: Array[int] = []
 	var owners := piece.get_shape_owners()
 	var blown: PackedByteArray = piece.get_meta(BLOWN, PackedByteArray())
+	var cut: PackedByteArray = piece.get_meta(CUT, PackedByteArray())
+	cut.resize(owners.size())
+	var short: Array[int] = []
+	var holds: PackedFloat32Array = piece.get_meta(&"holds", PackedFloat32Array())
 	for i in mini(owners.size(), down.size()):
+		if i < holds.size() and holds[i] == INF:
+			continue
 		if (down[i] == 1 or (i < blown.size() and blown[i] == 1)) != piece.is_shape_owner_disabled(owners[i]):
 			turned.append(owners[i])
-	if turned.is_empty():
+		if maxi(down[i], 1) != maxi(cut[i], 1):
+			short.append(i)
+		cut[i] = down[i]
+	piece.set_meta(CUT, cut)
+	if turned.is_empty() and short.is_empty():
 		return 0
 	# Out of the world meanwhile: it is built again once, not once a shape.
 	var parent := piece.get_parent() if piece.is_inside_tree() else null
@@ -214,6 +272,41 @@ static func set_felled(piece: StaticBody3D, down: PackedByteArray) -> int:
 		parent.remove_child(piece)
 	for owner_id in turned:
 		piece.shape_owner_set_disabled(owner_id, not piece.is_shape_owner_disabled(owner_id))
+	for i in short:
+		_shorten(piece, owners[i], cut[i])
 	if parent != null:
 		parent.add_child(piece)
-	return turned.size()
+	return turned.size() + short.size()
+
+
+## Leaves [param high] (m) of the trunk of [param owner_id], or all of it (under 2). Its shape is shared: its place is pressed down.
+static func _shorten(piece: StaticBody3D, owner_id: int, high: int) -> void:
+	var at := piece.shape_owner_get_transform(owner_id)
+	var wide := at.basis.x.length()
+	var tall := high_of(piece.shape_owner_get_shape(owner_id, 0)) * wide
+	at.basis.y = at.basis.y.normalized() * wide * (clampf(high / maxf(tall, 0.1), 0.01, 1.0) if high > 1 else 1.0)
+	piece.shape_owner_set_transform(owner_id, at)
+
+
+## How high a trunk's [param shape] goes over its foot (m, at scale 1), and [method half_wide] half its width.
+static func high_of(shape: Shape3D) -> float:
+	return _measured(shape).y
+
+
+static func half_wide(shape: Shape3D) -> float:
+	return _measured(shape).x
+
+
+## [half its width, its top], measured once per shape. Any thread.
+static func _measured(shape: Shape3D) -> Vector2:
+	if shape.has_meta(&"trunk_size"):
+		return shape.get_meta(&"trunk_size")
+	var size := Vector2(0.3, 1.0)
+	if shape is ConvexPolygonShape3D:
+		size = Vector2.ZERO
+		for p in (shape as ConvexPolygonShape3D).points:
+			size = Vector2(maxf(size.x, maxf(absf(p.x), absf(p.z))), maxf(size.y, p.y))
+	elif shape is CylinderShape3D or shape is CapsuleShape3D:
+		size = Vector2(shape.radius, shape.height * 0.5)
+	shape.set_meta(&"trunk_size", size)
+	return size

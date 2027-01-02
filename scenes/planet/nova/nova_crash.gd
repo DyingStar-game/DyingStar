@@ -7,6 +7,7 @@ extends Node3D
 
 const Scars := preload("res://scenes/planet/nova/nova_scars.gd")
 const Rocks := preload("res://scenes/planet/nova/nova_rock_collision.gd")
+const Debris := preload("res://scenes/planet/nova/nova_debris.gd")
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
 const HERE := "res://scenes/planet/nova/"
 const SHIP := "res://assets/_universe/vehicles/spaceship/ares_shuttle.glb"
@@ -31,8 +32,6 @@ const GROUND_STEP_M := 4.0
 ## Lengths of trunk given to the physics engine, and how long they stay awake (s).
 const LOGS := 16
 const LOG_AWAKE_S := 14.0
-## The boughs and leaves torn off: their layers in the jungle's sheet.
-const BOUGHS: Array[int] = [4, 4, 4, 10, 10, 14, 5, 7, 7, 8]
 
 ## Ground heights read at a frame, while it gets ready (_get_ready).
 const GROUND_A_STEP := 60
@@ -292,10 +291,7 @@ func _lay_clouds() -> bool:
 
 
 func _lay_bits() -> bool:
-	var chip := BoxMesh.new()
-	chip.size = Vector3(0.13, 0.9, 0.09)
-	chip.subdivide_height = 5
-	_bits = _flying(2600, 9.0, chip, {}, {"gravity": 9.04, "drag": 0.12, "spin": 9.0})
+	_bits = _own(Debris.splinters(2600))
 	_lay_leaves()
 	return true
 
@@ -303,9 +299,7 @@ func _lay_bits() -> bool:
 ## The boughs and leaves it tears off, and the bark of the trunks it throws.
 func _lay_leaves() -> void:
 	var sheet: TextureLayered = _loaded[JUNGLE + "flore_couleur.webp"]
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.55, 0.55)
-	_leaves = _flying(5000, 11.0, quad, {"leaf": true, "sheet": sheet}, {"gravity": 9.04, "drag": 2.6, "sway": 1.3, "spin": 4.0})
+	_leaves = _own(Debris.leaves(5000))
 	for k in 3:
 		var m := ShaderMaterial.new()
 		m.shader = _loaded[HERE + "crash_log.gdshader"]
@@ -315,13 +309,8 @@ func _lay_leaves() -> void:
 
 
 func _exit_tree() -> void:
-	# The trunks stand again.
-	var gone: Array[Dictionary] = [_scar]
 	Scars.remove(scar_id)
-	var left := Scars.near(str(_scar.body), position, 2000.0)
-	for node in get_tree().get_nodes_in_group(Rocks.GROUP):
-		for piece: Array in Rocks.pieces_near(node as StaticBody3D, gone):
-			Rocks.set_felled.call_deferred(piece[0], Rocks.felled(piece[2], piece[1], left))
+	Rocks.settle(get_tree(), _scar)
 
 
 func _process(_delta: float) -> void:
@@ -334,49 +323,19 @@ func _process(_delta: float) -> void:
 
 
 func _puffs(amount: int, life: float, settle: float, drag: float, growth: float, uniforms: Dictionary) -> GPUParticles3D:
-	var process := ShaderMaterial.new()
-	process.shader = _loaded[DUST + "ground_dust_process.gdshader"]
-	for q: Array in [["settle", settle], ["drag", drag], ["growth", growth]]:
-		process.set_shader_parameter(q[0], q[1])
-	var look := ShaderMaterial.new()
-	look.shader = _loaded[HERE + "crash_puff.gdshader"]
-	for k: String in uniforms:
-		look.set_shader_parameter(k, uniforms[k])
-	_air.append(look)
-	var quad := QuadMesh.new()
-	quad.material = look
-	return _emitter(amount, life, process, quad)
+	return _own(Debris.puffs(amount, life, {"settle": settle, "drag": drag, "growth": growth}, uniforms))
 
 
 func _flying(amount: int, life: float, mesh: PrimitiveMesh, look: Dictionary, move: Dictionary) -> GPUParticles3D:
-	var process := ShaderMaterial.new()
-	process.shader = _loaded[HERE + "crash_bits_process.gdshader"]
-	for k: String in move:
-		process.set_shader_parameter(k, move[k])
-	var m := ShaderMaterial.new()
-	m.shader = _loaded[HERE + "crash_bits.gdshader"]
-	for k: String in look:
-		m.set_shader_parameter(k, look[k])
-	mesh.material = m
-	_air.append(m)
-	return _emitter(amount, life, process, mesh)
+	return _own(Debris.flying(amount, life, mesh, move, look))
 
 
-func _emitter(amount: int, life: float, process: ShaderMaterial, mesh: Mesh) -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.emitting = false
-	p.amount = amount
-	p.lifetime = life
-	p.local_coords = true
-	p.fixed_fps = 0
-	p.interpolate = false
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.process_material = process
-	p.draw_pass_1 = mesh
-	p.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH
-	p.visibility_aabb = AABB(Vector3(-400.0, -150.0, -_stop_m() - 300.0), Vector3(800.0, 900.0, _start_m() + _stop_m() + 600.0))
-	add_child(p)
-	return p
+## [param emitter] (Debris), seen all along the way and lit by the day.
+func _own(emitter: GPUParticles3D) -> GPUParticles3D:
+	_air.append(Debris.look_of(emitter))
+	emitter.visibility_aabb = AABB(Vector3(-400.0, -150.0, -_stop_m() - 300.0), Vector3(800.0, 900.0, _start_m() + _stop_m() + 600.0))
+	add_child(emitter)
+	return emitter
 
 
 ## The ploughed earth: marks on the ground (decals), and a bank on each side (_lay_bank).
@@ -510,11 +469,7 @@ func _settle(t: float) -> void:
 
 ## The daylight on the clouds: the sun's and, under clouds, the sky's; and the fire's on what is round it.
 func _light() -> void:
-	_day.read(self, global_basis.y.normalized())
-	var day := _day.sky + _day.sun * clampf(_day.to_sun.dot(global_basis.y) * 3.0 + 0.1, 0.0, 1.0)
-	for m in _air:
-		m.set_shader_parameter("sun_to", _day.to_sun)
-		m.set_shader_parameter("day_light", Vector3(day.r, day.g, day.b) * 0.5)
+	Debris.light(_day, self, _air)
 	_heat = move_toward(_heat, _smoulders(), get_process_delta_time() * 9.0)
 	_glow.light_energy = _heat * (0.85 + 0.15 * sin(_t * 23.0))
 
@@ -594,26 +549,19 @@ func _break_trees(from: float, ran: float, high: float, speed: float) -> void:
 
 
 func _puff(to: GPUParticles3D, at: Vector3, speed: Vector3, color: Color, size: float) -> void:
-	to.emit_particle(Transform3D(Basis.from_scale(Vector3.ONE * size), at), speed, color, Color(), GPUParticles3D.EMIT_FLAG_POSITION
-			| GPUParticles3D.EMIT_FLAG_ROTATION_SCALE | GPUParticles3D.EMIT_FLAG_VELOCITY | GPUParticles3D.EMIT_FLAG_COLOR)
+	Debris.puff(to, at, speed, color, size)
 
 
 func _bit(at: Vector3, speed: Vector3, color: Color, size: float, ground: float) -> void:
-	_fly(_bits, at, speed, color, size, ground, 9.0)
+	Debris.bit(_bits, _rng, at, speed, color, size, ground)
 
 
 func _leaf(at: Vector3, speed: Vector3, ground: float) -> void:
-	var layer: int = BOUGHS[_rng.randi() % BOUGHS.size()]
-	var light := _rng.randf_range(0.7, 1.3)
-	var size := _rng.randf_range(0.6, 1.4) if layer == 7 or layer == 8 else _rng.randf_range(1.2, 4.5)
-	_fly(_leaves, at, speed, Color(light, light, light, layer / 32.0), size, ground, 11.0)
+	Debris.leaf(_leaves, _rng, at, speed, ground)
 
 
 func _fly(to: GPUParticles3D, at: Vector3, speed: Vector3, color: Color, size: float, ground: float, life: float) -> void:
-	var turned := Basis.from_euler(Vector3(_rng.randf(), _rng.randf(), _rng.randf()) * TAU) * Basis.from_scale(Vector3.ONE * size)
-	to.emit_particle(Transform3D(turned, at), speed, color, Color(ground, 0.0, 0.0, life * _rng.randf_range(0.7, 1.0)),
-			GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_ROTATION_SCALE | GPUParticles3D.EMIT_FLAG_VELOCITY
-			| GPUParticles3D.EMIT_FLAG_COLOR | GPUParticles3D.EMIT_FLAG_CUSTOM)
+	Debris.bit(to, _rng, at, speed, color, size, ground, life)
 
 
 ## A length of trunk, given to the physics engine: it flies, hits the trees that stand and the ground, rolls, and stays there.
@@ -674,16 +622,10 @@ func _bend_solid() -> void:
 
 ## The colliders of the trunks that are down: which ones is worked out on a worker, then a body at a time is changed (_change_trunks).
 func _clear_trunks() -> void:
-	var scars := Scars.near(str(_scar.body), position, 2000.0)
-	var pieces: Array = []
-	for node in get_tree().get_nodes_in_group(Rocks.GROUP):
-		pieces.append_array(Rocks.pieces_near(node as StaticBody3D, scars))
 	var out := _trunks
-	WorkerThreadPool.add_task(func() -> void:
-		for piece: Array in pieces:
-			var down := Rocks.felled(piece[2], piece[1], scars)
-			if down.has(1):
-				out.append.call_deferred([piece[0], down]))
+	Rocks.follow(get_tree(), _scar, func(piece: StaticBody3D, down: PackedByteArray) -> void:
+		if down.has(1):
+			out.append([piece, down]))
 
 
 func _change_trunks() -> void:

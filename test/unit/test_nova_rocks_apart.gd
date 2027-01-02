@@ -23,7 +23,7 @@ func _body(key: String) -> StaticBody3D:
 	var trunk := BoxShape3D.new()
 	var parts: Array = []
 	for i in 900:
-		parts.append([Transform3D(Basis.IDENTITY, Vector3(float(i % 30) * 30.0 + 0.5, 0.0, float(i / 30) * 30.0 + 0.5)), trunk])
+		parts.append([Transform3D(Basis.IDENTITY, Vector3(float(i % 30) * 30.0 + 0.5, 0.0, float(i / 30) * 30.0 + 0.5)), trunk, null, null, 50.0])
 	return ROCKS.make_body(parts, key, Vector3(0.0, RADIUS, 0.0))
 
 

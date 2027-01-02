@@ -32,6 +32,7 @@ func _ready() -> void:
 	if forest:
 		_plant(planet)
 	var soil := ShaderMaterial.new()
+	Scars.held = true
 	Scars.clock = 1000.0
 	var flat := func(_d: Vector3) -> float: return 0.0
 	_crash = Crash.begin(planet, "bench", RADIUS, flat, Vector3.UP, Vector3.FORWARD, 0.0, 60.0, not forest, soil)
