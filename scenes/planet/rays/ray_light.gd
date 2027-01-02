@@ -279,6 +279,7 @@ func _round(eye: Vector3, home: Node3D) -> void:
 		while scene == _scene and not _all_rows(blocks):
 			await _frame()
 		if scene == _scene and _field != null:
+			blocks = _field.still_there(blocks)
 			survey.note_plants(_field, blocks, _pages_of(blocks))
 	_soil = _look_at_ground()
 	if scene == _scene:

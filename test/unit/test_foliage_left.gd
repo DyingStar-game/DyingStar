@@ -4,6 +4,7 @@ extends GutTest
 
 const Field := preload("res://scenes/planet/nova/foliage/foliage_field.gd")
 const Library := preload("res://scenes/planet/nova/foliage/foliage_library.gd")
+const RaySurvey := preload("res://scenes/planet/rays/ray_survey.gd")
 
 var _field: Node3D
 var _plants: Dictionary
@@ -158,3 +159,30 @@ func test_pictures_being_read_are_let_be() -> void:
 	Library.undress("res://a")
 	assert_true(_has_pictures("res://a"))
 	assert_eq((Library._undressed["res://a"] as Array).size(), 1)
+
+
+## The rays take the blocks round the eye, then wait for their plants' places (RayLight._round): meanwhile a block may go, and a
+## forest left behind, which gives the plants that stay other numbers.
+func test_the_rays_leave_out_a_block_that_went_while_they_waited() -> void:
+	_lay(_field, 1, "res://a/fern.glb")
+	_lay(_field, 2, "res://b/fern.glb")
+	_lay(_field, 3, "res://b/moss.glb")
+	_field.remove_block(1)
+	var blocks: Dictionary = _field.blocks_near(Vector3.ZERO, 1000.0)
+	assert_eq(blocks.keys(), [2, 3])
+	_field.remove_block(3)
+	_wait(_field)
+	assert_eq(int(blocks[3].plant), _field._plants.size(), "its number is nobody's now")
+	blocks = _field.still_there(blocks)
+	assert_eq(blocks.keys(), [2])
+	var survey := RaySurvey.new(Vector3.ZERO, 120.0)
+	survey.note_plants(_field, blocks, {2: []})
+	assert_eq(survey._noted.size(), 1)
+
+
+func test_a_block_laid_again_under_the_same_number_is_another() -> void:
+	_lay(_field, 1, "res://a/fern.glb")
+	var blocks: Dictionary = _field.blocks_near(Vector3.ZERO, 1000.0)
+	_field.remove_block(1)
+	_lay(_field, 1, "res://a/moss.glb")
+	assert_eq(_field.still_there(blocks), {})

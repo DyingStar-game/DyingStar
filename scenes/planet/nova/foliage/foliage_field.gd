@@ -1204,6 +1204,16 @@ func blocks_near(eye: Vector3, reach: float) -> Dictionary:
 	return out
 
 
+## Those of [param blocks] (blocks_near, some frames ago) that are still in the field. One that went keeps the number its plant had:
+## another's, or nobody's, once a folder has gone (_leave).
+func still_there(blocks: Dictionary) -> Dictionary:
+	var out := {}
+	for id: int in blocks:
+		if is_same(_blocks.get(id), blocks[id]):
+			out[id] = blocks[id]
+	return out
+
+
 ## Plant number [param number] of a block, as the library has it, and how far it is drawn (m).
 func plant(number: int) -> Dictionary:
 	return _plants[number]
