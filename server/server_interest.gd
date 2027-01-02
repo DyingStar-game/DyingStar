@@ -7,9 +7,12 @@ extends RefCounted
 ## (test/perf/server_memory_soak, 2026-12-02). Now, as GORC does for the clients:
 ## * this server publishes where it needs the world ([code]props/interest[/code]: its players, its NPCs, the
 ##   players asleep for a hand-over, the vehicles still rolling), planet-local, whenever one of them moved
-##   [code][streaming] interest_min_move_m[/code] or the set changed, at most once a second;
+##   [code][streaming] interest_min_move_m[/code] (or changed its speed by as much a second) or the set
+##   changed, at most once a second. With how fast each goes: Horizon reads from its database what lies ahead;
 ## * Horizon sends what lies within 1.2 × its type's existence distance of a point that this server does not
-##   hold yet, whole subtrees, then [code]server/interest_ready {seq}[/code];
+##   hold yet, whole subtrees, then [code]server/interest_ready {seq, skipped}[/code]. [code]skipped[/code]:
+##   the points (by index) whose surroundings it could not read yet, or that go too fast for it to. Not
+##   acknowledged, and published again;
 ## * the server lets go of what has been far from every point for a while (GameServer._interest_release_sweep,
 ##   [code]props/released[/code]) and gets it again when someone comes back.
 ## Until Horizon answers in that mode ([code]near[/code]), nothing changes: it sends the whole zones and the
@@ -18,6 +21,9 @@ extends RefCounted
 ## How long without any answer before the server takes Horizon for one that does not know interest (sends
 ## the whole zones): the gates (covered) stop waiting then.
 const ANSWER_GRACE_MS := 10000
+## Until Horizon answers, the points are published again this often: a publish sent before the link was up,
+## or before Horizon was ready for this server, is lost.
+const ASK_AGAIN_MS := 3000
 ## Bodies of these types still moving are points too: what they roll into must exist.
 const MOVING_TYPES: Array[String] = ["vehicle"]
 ## Most publishes kept waiting for their acknowledgement. Horizon answers the latest within a publish or
@@ -40,10 +46,13 @@ var check_interval_ms: int = 250
 var _seq: int = 0
 var _next_check_ms: int = 0
 var _last_publish_ms: int = -1000000
+## Since when an answer is waited for: the first publish to this Horizon. -1 before any.
 var _first_publish_ms: int = -1
-## Body key (instance id) -> [planet uuid, Vector3 local] as last published.
+## Body key (instance id) -> [planet uuid, Vector3 local, Vector3 velocity] as last published.
 var _published: Dictionary = {}
-## seq -> points it carried, until acknowledged.
+## Horizon skipped some of the last points: publish them again, moved or not.
+var _republish: bool = false
+## seq -> points it carried, in the order published, until acknowledged.
 var _in_flight: Dictionary = {}
 ## The points of the last acknowledged publish: [planet uuid, Vector3 local].
 var _acked: Array = []
@@ -64,6 +73,20 @@ static func announced() -> bool:
 	return SettingsManager._server_ini_number("streaming", "interest", 1.0) != 0.0
 
 
+## Horizon just connected — another one, or the same restarted: it knows none of our points, and what the
+## previous one acknowledged says nothing of what this one has read. All published again at the next tick.
+func reset() -> void:
+	answered = false
+	_published = {}
+	_acked = []
+	_in_flight.clear()
+	_fetches.clear()
+	_next_check_ms = 0
+	_last_publish_ms = -1000000
+	if _first_publish_ms != -1:
+		_first_publish_ms = Time.get_ticks_msec()
+
+
 ## Every frame: publish the points when they changed enough.
 func tick() -> void:
 	if agent == null or not announced():
@@ -73,18 +96,18 @@ func tick() -> void:
 		return
 	_next_check_ms = now + check_interval_ms
 	var points: Dictionary = current_points()
-	# Until Horizon answers once, ask again every ANSWER_GRACE_MS even with nothing to publish: a server
-	# that starts empty has no point that could change, and without an answer it never learns Horizon is
-	# in interest mode — a joining player's building was then never fetched (the player waited for it
-	# forever, 2026-12-02 minikube). A message sent before the link is up is lost: the next one goes.
-	var ask: bool = not answered and now - _last_publish_ms >= ANSWER_GRACE_MS
+	# Until Horizon answers once, ask again even with nothing to publish: a server that starts empty has no
+	# point that could change, and without an answer it never learns Horizon is in interest mode — a joining
+	# player's building was then never fetched (the player waited for it forever, 2026-12-02 minikube).
+	var ask: bool = not answered and now - _last_publish_ms >= ASK_AGAIN_MS
 	if not ask and (not _changed(points) or now - _last_publish_ms < min_interval_ms):
 		return
 	_publish(points, now)
 
 
 ## Where this server needs the world: key -> [planet uuid ("" in space), Vector3 planet-local (universe
-## in space)]. Players, players asleep for a hand-over, and the MOVING_TYPES bodies still awake.
+## in space), Vector3 velocity]. Players, players asleep for a hand-over, and the MOVING_TYPES bodies still
+## awake.
 func current_points() -> Dictionary:
 	var out: Dictionary = {}
 	var bodies: Array = agent.players_list.values()
@@ -97,7 +120,7 @@ func current_points() -> Dictionary:
 	for b in bodies:
 		if not is_instance_valid(b) or not (b is Node3D) or not (b as Node).is_inside_tree():
 			continue
-		out[(b as Object).get_instance_id()] = frame_of(b as Node3D)
+		out[(b as Object).get_instance_id()] = frame_of(b as Node3D) + [velocity_of(b as Node3D)]
 	return out
 
 
@@ -109,8 +132,20 @@ func frame_of(node: Node3D) -> Array:
 	return [str(planet.uuid), node.global_position]
 
 
+## How fast [param node] goes in its world, m/s: as what carries it, the outermost (a truck parked in a ship
+## goes with the ship), else by itself (on foot, god mode).
+static func velocity_of(node: Node3D) -> Vector3:
+	var velocity: Vector3 = (node as CharacterBody3D).velocity if node is CharacterBody3D else Vector3.ZERO
+	var above: Node = node
+	while above != null:
+		if above is RigidBody3D:
+			velocity = (above as RigidBody3D).linear_velocity
+		above = above.get_parent()
+	return velocity if velocity.is_finite() else Vector3.ZERO
+
+
 func _changed(points: Dictionary) -> bool:
-	if points.size() != _published.size():
+	if _republish or points.size() != _published.size():
 		return true
 	var limit2: float = min_move_m * min_move_m
 	for k in points:
@@ -119,20 +154,28 @@ func _changed(points: Dictionary) -> bool:
 			return true
 		if (was[1] as Vector3).distance_squared_to(points[k][1]) > limit2:
 			return true
+		# Nothing is read around who goes too fast: one that stops dead must say so, moved or not.
+		if (was[2] as Vector3).distance_squared_to(points[k][2]) > limit2:
+			return true
 	return false
 
 
 func _publish(points: Dictionary, now: int) -> void:
 	_seq += 1
 	_published = points
+	_republish = false
 	_last_publish_ms = now
-	if _first_publish_ms < 0:
+	if _first_publish_ms == -1:
 		_first_publish_ms = now
 	var wire: Array = []
 	var frames: Array = []
 	for k in points:
 		var p: Vector3 = points[k][1]
-		wire.append({"planet": str(points[k][0]), "x": p.x, "y": p.y, "z": p.z})
+		var point: Dictionary = {"planet": str(points[k][0]), "x": p.x, "y": p.y, "z": p.z}
+		var v: Vector3 = points[k][2]
+		if v.length_squared() > 1.0:  # most stand still: nothing to say
+			point.merge({"vx": v.x, "vy": v.y, "vz": v.z})
+		wire.append(point)
 		frames.append(points[k])
 	_in_flight[_seq] = frames
 	_in_flight.erase(_seq - IN_FLIGHT_MAX)  # one in, the oldest out: seqs are consecutive
@@ -140,8 +183,8 @@ func _publish(points: Dictionary, now: int) -> void:
 		"data": {"seq": _seq, "points": wire}}, "interest")
 
 
-## server/interest_ready: Horizon sent what lies near the points of [code]seq[/code] (mode "near"), or it
-## sends whole zones ("zones").
+## server/interest_ready: Horizon sent what lies near the points of [code]seq[/code] (mode "near") but those
+## of [code]skipped[/code], or it sends whole zones ("zones").
 func on_ready(data: Dictionary) -> void:
 	answered = true
 	var mode: String = str(data.get("mode", "near"))
@@ -156,18 +199,34 @@ func on_ready(data: Dictionary) -> void:
 	active = true
 	var seq: int = int(data.get("seq", 0))
 	if _in_flight.has(seq):
-		_acked = _in_flight[seq]
+		var skipped: Dictionary = {}
+		for index in data.get("skipped", []):
+			skipped[int(index)] = true  # JSON brings floats
+		_acked = []
+		for i in (_in_flight[seq] as Array).size():
+			if not skipped.has(i):
+				_acked.append(_in_flight[seq][i])
+		_republish = _republish or not skipped.is_empty()
 	for s in _in_flight.keys():
 		if int(s) <= seq:
 			_in_flight.erase(s)
 
 
-## Has Horizon sent everything it holds near planet-local [param pos] of [param planet_uuid] ("" = space)?
+## May an object this server does not hold exist all the same? Not once Horizon said it sends whole zones, nor
+## when it never answered within ANSWER_GRACE_MS (an older Horizon). A spawn must not replace it then
+## (NetworkOrchestrator._create_event).
+func may_hold_back() -> bool:
+	if not announced() or active or answered:
+		return announced() and active
+	return _first_publish_ms == -1 or Time.get_ticks_msec() - _first_publish_ms <= ANSWER_GRACE_MS
+
+
+## Has Horizon sent everything that lies near planet-local [param pos] of [param planet_uuid] ("" = space)?
 ## True when it sends whole zones (or never answered within ANSWER_GRACE_MS: an older Horizon). The decisions
 ## that create an object when they find none (a chunk's mining zone) wait for it.
 func covered(planet_uuid: String, pos: Vector3) -> bool:
 	if not announced() or not active:
-		if answered or _first_publish_ms < 0:
+		if answered or _first_publish_ms == -1:
 			return true
 		return Time.get_ticks_msec() - _first_publish_ms > ANSWER_GRACE_MS
 	var reach2: float = (min_move_m * 2.0) * (min_move_m * 2.0)
@@ -219,6 +278,11 @@ func fetch(uuids: Array) -> void:
 	ServerNetwork.send_message({"namespace": "props", "event": "fetch",
 		"data": {"request_id": request_id, "uuids": uuids}}, "fetch")
 	print("[Interest] fetching %s" % [uuids])
+
+
+## Is [param uuid] asked for, and not answered yet?
+func fetching(uuid: String) -> bool:
+	return _fetches.values().any(func(uuids: Array) -> bool: return uuids.has(uuid))
 
 
 func on_fetch_done(data: Dictionary) -> void:

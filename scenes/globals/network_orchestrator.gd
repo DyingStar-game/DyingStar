@@ -186,7 +186,7 @@ func spawn_prop_authoritative(data: Dictionary, immediate: bool = true) -> void:
 ## it, and otherwise sends its current state back to us (update_prop). A random uuid never exists: same as a
 ## plain create.
 func _create_event() -> String:
-	if network_agent != null and network_agent.has_method("interest_active") and network_agent.interest_active():
+	if network_agent != null and network_agent.has_method("spawns_if_absent") and network_agent.spawns_if_absent():
 		return "create_if_absent"
 	return "create_object"
 
